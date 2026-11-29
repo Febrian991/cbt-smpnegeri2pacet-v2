@@ -14336,6 +14336,88 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const btnTriggerMergeFullBackup = document.getElementById('btnTriggerMergeFullBackup');
+  const fileMergeFullBackup = document.getElementById('fileMergeFullBackup');
+  if (btnTriggerMergeFullBackup && fileMergeFullBackup) {
+    btnTriggerMergeFullBackup.addEventListener('click', () => fileMergeFullBackup.click());
+    fileMergeFullBackup.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const origBtnHtml = btnTriggerMergeFullBackup.innerHTML;
+      const reader = new FileReader();
+      reader.onload = async (evt) => {
+        btnTriggerMergeFullBackup.disabled = true;
+        btnTriggerMergeFullBackup.innerText = '⏳ Mengambil Data Terbaru & Menggabung...';
+        try {
+          let latestCloudRows = null;
+          if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+            const remoteQ = await window.supabaseSync.fetchAllQuestionRows();
+            if (remoteQ && remoteQ.success && Array.isArray(remoteQ.rows) && remoteQ.rows.length > 0) {
+              latestCloudRows = remoteQ.rows;
+            }
+          }
+
+          const res = window.cbtAdmin.mergeAppDataFromBackup(evt.target.result, latestCloudRows);
+          if (!res.success) {
+            alert(res.message);
+            return;
+          }
+
+          renderAdminDashboard();
+          renderConfigInfoOnLogin();
+          updateCloudBadge();
+
+          let cloudNote = '';
+          if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+            const toUpload = Array.isArray(res.changedQuestions) && res.changedQuestions.length > 0
+              ? res.changedQuestions
+              : [];
+            if (toUpload.length > 0 && typeof window.supabaseSync.upsertQuestionRows === 'function') {
+              const upRes = await window.supabaseSync.upsertQuestionRows(toUpload, { skipMigrationCheck: true });
+              if (upRes && upRes.success) {
+                cloudNote = `\n• Cloud Database: ✅ ${upRes.count} soal/kunci berhasil disinkronkan ke server (soal terbaru guru tetap utuh!).`;
+                if (typeof syncQuestionsFromCloud === 'function') {
+                  await syncQuestionsFromCloud(true, true);
+                }
+              } else {
+                cloudNote = `\n• Cloud Database: ⚠️ Tersimpan lokal (${(upRes && upRes.message) || 'cek koneksi'}). Klik "☁️ Kirim Semua Data ke Cloud" saat koneksi stabil.`;
+              }
+            } else {
+              cloudNote = '\n• Cloud Database: Tidak ada perubahan baru yang perlu dikirim.';
+            }
+          } else {
+            cloudNote = '\n• Cloud Database: Belum terhubung (hasil penggabungan tersimpan di perangkat ini).';
+          }
+
+          if (typeof refreshSupabaseTablesHealthUI === 'function') refreshSupabaseTablesHealthUI();
+          if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
+          if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
+          if (typeof renderAdminSchedulesList === 'function') renderAdminSchedulesList();
+          if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
+
+          const missingNote = res.activeMissingKeys > 0
+            ? `\n• Sisa soal tanpa kunci jawaban: ${res.activeMissingKeys} soal (cek di Bank Soal → 🛡️ Cek Pra-Ujian).`
+            : '\n• Semua soal skor kini sudah memiliki kunci jawaban!';
+
+          alert(
+            `Penggabungan Backup Berhasil (Aman)!\n` +
+            `• Soal saat ini dipertahankan utuh: ${res.preservedCurrentCount} soal\n` +
+            `• Kunci jawaban dipulihkan dari backup: ${res.restoredKeysCount} soal\n` +
+            `• Soal lama yang ditambahkan kembali: ${res.addedOldQuestionsCount} soal\n` +
+            `• Total Bank Soal sekarang: ${res.totalQuestionsCount} soal` +
+            cloudNote +
+            missingNote
+          );
+        } finally {
+          btnTriggerMergeFullBackup.disabled = false;
+          btnTriggerMergeFullBackup.innerHTML = origBtnHtml;
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+  }
+
   const btnTriggerImportFullBackup = document.getElementById('btnTriggerImportFullBackup');
   const fileImportFullBackup = document.getElementById('fileImportFullBackup');
   if (btnTriggerImportFullBackup && fileImportFullBackup) {
@@ -14346,6 +14428,24 @@ document.addEventListener('DOMContentLoaded', () => {
       const origBtnHtml = btnTriggerImportFullBackup.innerHTML;
       const reader = new FileReader();
       reader.onload = async (evt) => {
+        try {
+          const parsedPreview = JSON.parse(evt.target.result);
+          const dPreview = (parsedPreview && parsedPreview.data) ? parsedPreview.data : parsedPreview;
+          const bakQs = Array.isArray(dPreview && dPreview.cbt_questions) ? dPreview.cbt_questions : [];
+          const curQs = (window.examEngine && Array.isArray(window.examEngine.questions)) ? window.examEngine.questions : [];
+          const bakIds = new Set(bakQs.map(q => q && q.id !== undefined && q.id !== null ? String(q.id) : ''));
+          const newerCount = curQs.filter(q => q && q.id !== undefined && q.id !== null && !bakIds.has(String(q.id))).length;
+          if (newerCount > 0) {
+            const proceedOverwrite = confirm(
+              `⚠️ PERINGATAN: Saat ini ada ${newerCount} soal di Bank Soal yang TIDAK ADA di file backup ini (kemungkinan baru diinput guru).\n\n` +
+              `Tombol "Pulihkan Penuh" akan MENIMPA semua data dan menghapus ${newerCount} soal baru tersebut.\n\n` +
+              `Jika ingin memulihkan kunci/soal lama TANPA menghapus soal terbaru guru, klik "Batal" lalu pakai tombol hijau "🔀 Gabung Backup + Pertahankan Soal Baru".\n\n` +
+              `Tetap timpa seluruh data sekarang?`
+            );
+            if (!proceedOverwrite) return;
+          }
+        } catch (errParse) {}
+
         btnTriggerImportFullBackup.disabled = true;
         btnTriggerImportFullBackup.innerText = '⏳ Memulihkan & Sinkron ke Cloud...';
         try {

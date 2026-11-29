@@ -3827,22 +3827,25 @@ class CBTAdmin {
     return { success: true, activeCount: remainingActive.length };
   }
 
+  _hasQuestionKeyMaterial(q) {
+    if (!q || typeof q !== 'object') return false;
+    if (this.isPassageItem(q)) return true;
+    const t = q.type || 'single';
+    if (t === 'true_false') {
+      const stmts = Array.isArray(q.statements) ? q.statements : [];
+      return stmts.length > 0 && stmts.every(s => s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()));
+    }
+    if (t === 'multiple') {
+      const ans = Array.isArray(q.correctAnswer)
+        ? q.correctAnswer.filter(Boolean)
+        : (q.correctAnswer ? [q.correctAnswer] : []);
+      return ans.length > 0;
+    }
+    return Boolean(String(q.correctAnswer || '').trim());
+  }
+
   _countMissingKeysQuestions(list = []) {
-    return (Array.isArray(list) ? list : []).filter(q => {
-      if (!q || this.isPassageItem(q)) return false;
-      const t = q.type || 'single';
-      if (t === 'true_false') {
-        const stmts = Array.isArray(q.statements) ? q.statements : [];
-        return stmts.length === 0 || stmts.some(s => !s || !['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()));
-      }
-      if (t === 'multiple') {
-        const ans = Array.isArray(q.correctAnswer)
-          ? q.correctAnswer.filter(Boolean)
-          : (q.correctAnswer ? [q.correctAnswer] : []);
-        return ans.length === 0;
-      }
-      return !String(q.correctAnswer || '').trim();
-    }).length;
+    return (Array.isArray(list) ? list : []).filter(q => q && !this.isPassageItem(q) && !this._hasQuestionKeyMaterial(q)).length;
   }
 
   // ===================== BACKUP & PULIHKAN SELURUH DATA SEKOLAH =====================
@@ -3980,6 +3983,181 @@ class CBTAdmin {
         questionsCount: activeQs.length,
         restoredQuestionsCount: restoredQuestions.length,
         missingKeysCount,
+        localQuestionsPersisted
+      };
+    } catch (err) {
+      return { success: false, message: "Gagal membaca file backup: " + err.message };
+    }
+  }
+
+  // Gabung & pulihkan soal/kunci jawaban dari file backup TANPA menghapus soal terbaru yang baru diinput guru
+  mergeAppDataFromBackup(jsonString, currentQuestionsOverride = null) {
+    if (!this.isSuperAdminUser()) {
+      return { success: false, message: "Hanya Admin yang dapat menggabungkan data backup!" };
+    }
+
+    try {
+      const parsed = JSON.parse(jsonString);
+      const d = (parsed && parsed.data) ? parsed.data : parsed;
+      if (!d || typeof d !== 'object') {
+        return { success: false, message: "Format file backup tidak valid." };
+      }
+
+      const normTxt = (txt) => String(txt || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const buildTextKey = (q) => {
+        if (!q || typeof q !== 'object') return '';
+        const qt = normTxt(q.question);
+        if (qt.length < 8) return '';
+        return `${normTxt(q.subject || 'umum')}__${String(q.type || 'single').trim().toLowerCase()}__${qt}`;
+      };
+
+      const rawCurrent = Array.isArray(currentQuestionsOverride)
+        ? currentQuestionsOverride
+        : (window.examEngine && Array.isArray(window.examEngine.questions) ? window.examEngine.questions : []);
+      const orderedCurrent = (window.examEngine && typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+        ? window.examEngine.ensureQuestionsSortOrder(rawCurrent, { preserveExisting: true })
+        : [...rawCurrent];
+
+      const backupQuestions = Array.isArray(d.cbt_questions) ? d.cbt_questions : [];
+      const backupById = new Map();
+      const backupByText = new Map();
+
+      backupQuestions.forEach(bq => {
+        if (!bq || bq.id === undefined || bq.id === null) return;
+        backupById.set(String(bq.id), bq);
+        const tk = buildTextKey(bq);
+        if (tk && this._hasQuestionKeyMaterial(bq) && !backupByText.has(tk)) {
+          backupByText.set(tk, bq);
+        }
+      });
+
+      const nowIso = new Date().toISOString();
+      const currentTextSet = new Set();
+      const mergedList = [];
+      const changedQuestions = [];
+      let restoredKeysCount = 0;
+
+      orderedCurrent.forEach(cq => {
+        if (!cq || cq.id === undefined || cq.id === null) return;
+        const tk = buildTextKey(cq);
+        if (tk) currentTextSet.add(tk);
+
+        if (!this.isPassageItem(cq) && !this._hasQuestionKeyMaterial(cq)) {
+          const donor = backupById.get(String(cq.id)) || (tk ? backupByText.get(tk) : null);
+          if (donor && this._hasQuestionKeyMaterial(donor)) {
+            const patched = { ...cq, updatedAt: nowIso };
+            if (donor.correctAnswer !== undefined && donor.correctAnswer !== null) {
+              patched.correctAnswer = Array.isArray(donor.correctAnswer) ? [...donor.correctAnswer] : donor.correctAnswer;
+            }
+            if (Array.isArray(patched.statements) && Array.isArray(donor.statements)) {
+              const donorStmtMap = new Map(donor.statements.map(s => [String(s && s.id || ''), s && s.correct]));
+              patched.statements = patched.statements.map((s, sIdx) => ({
+                ...s,
+                correct: (s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()))
+                  ? s.correct
+                  : (donorStmtMap.get(String(s && s.id || '')) ?? (donor.statements[sIdx] && donor.statements[sIdx].correct))
+              }));
+            }
+            if (this._hasQuestionKeyMaterial(patched)) {
+              restoredKeysCount++;
+              mergedList.push(patched);
+              changedQuestions.push(patched);
+              return;
+            }
+          }
+        }
+        mergedList.push(cq);
+      });
+
+      const mergedIdSet = new Set(mergedList.map(q => String(q.id)));
+      let nextOrder = this._getNextQuestionSortOrder(mergedList);
+      let addedOldQuestionsCount = 0;
+
+      const orderedBackup = (window.examEngine && typeof window.examEngine.sortQuestionsByOrder === 'function')
+        ? window.examEngine.sortQuestionsByOrder(backupQuestions)
+        : backupQuestions;
+
+      orderedBackup.forEach(bq => {
+        if (!bq || bq.id === undefined || bq.id === null) return;
+        const sid = String(bq.id);
+        if (mergedIdSet.has(sid)) return;
+        const tk = buildTextKey(bq);
+        if (tk && currentTextSet.has(tk)) return;
+        const added = {
+          ...bq,
+          sortOrder: nextOrder++,
+          updatedAt: bq.updatedAt || nowIso
+        };
+        mergedIdSet.add(sid);
+        if (tk) currentTextSet.add(tk);
+        mergedList.push(added);
+        changedQuestions.push(added);
+        addedOldQuestionsCount++;
+      });
+
+      // Gabungkan guru & siswa yang belum ada tanpa menghapus data saat ini
+      let addedTeachersCount = 0;
+      if (Array.isArray(d.cbt_teachers_list) && d.cbt_teachers_list.length > 0) {
+        const curTeacherKeys = new Set(this.teachers.map(t => String(t.nip || t.id || '').trim().toLowerCase()).filter(Boolean));
+        const missingTeachers = d.cbt_teachers_list.filter(t => {
+          const k = String(t && (t.nip || t.id) || '').trim().toLowerCase();
+          return k && !curTeacherKeys.has(k);
+        });
+        if (missingTeachers.length > 0) {
+          this.saveTeachers([...this.teachers, ...missingTeachers], true);
+          addedTeachersCount = missingTeachers.length;
+        }
+      }
+
+      let addedStudentsCount = 0;
+      if (Array.isArray(d.cbt_students_list) && d.cbt_students_list.length > 0 && window.studentManager) {
+        const curStudents = window.studentManager.getAllStudents();
+        const curNisn = new Set(curStudents.map(s => String(s && s.nisn || '').trim().toUpperCase()).filter(Boolean));
+        const missingStudents = d.cbt_students_list.filter(s => {
+          const n = String(s && s.nisn || '').trim().toUpperCase();
+          return n && !curNisn.has(n);
+        });
+        if (missingStudents.length > 0) {
+          window.studentManager.saveStudents([...curStudents, ...missingStudents], true);
+          addedStudentsCount = missingStudents.length;
+        }
+      }
+
+      let finalMerged = mergedList;
+      let localQuestionsPersisted = true;
+      if (window.examEngine) {
+        if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+          finalMerged = window.examEngine.ensureQuestionsSortOrder(finalMerged, { preserveExisting: true });
+        }
+        if (typeof window.examEngine.sortQuestionsByOrder === 'function') {
+          finalMerged = window.examEngine.sortQuestionsByOrder(finalMerged);
+        }
+        if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
+          const bound = window.examEngine.bindImplicitPassagesInOrder(finalMerged);
+          if (bound && Array.isArray(bound.list)) {
+            finalMerged = bound.list;
+          }
+        }
+        window.examEngine.saveQuestions(finalMerged, true);
+        localQuestionsPersisted = window.examEngine.lastQuestionsPersistOk !== false;
+        if (changedQuestions.length > 0 && typeof window !== 'undefined' && window.supabaseSync) {
+          if (typeof window.supabaseSync.markQuestionsPendingUpsert === 'function') {
+            window.supabaseSync.markQuestionsPendingUpsert(changedQuestions);
+          }
+        }
+      }
+
+      const activeMissingKeys = this._countMissingKeysQuestions(finalMerged);
+      return {
+        success: true,
+        preservedCurrentCount: orderedCurrent.length,
+        restoredKeysCount,
+        addedOldQuestionsCount,
+        addedTeachersCount,
+        addedStudentsCount,
+        totalQuestionsCount: finalMerged.length,
+        changedQuestions,
+        activeMissingKeys,
         localQuestionsPersisted
       };
     } catch (err) {
