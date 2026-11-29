@@ -586,13 +586,15 @@ class ExamEngine {
       _hydrateOfflineFallbackKeys();
     }
 
+    const orderedSource = this.sortQuestionsByOrder(
+      this.ensureQuestionsSortOrder(sourceList, { preserveExisting: true })
+    );
+
     if (isStaff) {
-      const orderedSource = this.ensureQuestionsSortOrder(sourceList, { preserveExisting: true });
       this._persistQuestionsSafe(orderedSource);
       return orderedSource;
     }
 
-    const orderedSource = this.ensureQuestionsSortOrder(sourceList, { preserveExisting: true });
     const stripped = orderedSource.map(q => this.stripQuestionKeys(q));
     this._persistQuestionsSafe(stripped);
     return stripped;
@@ -748,6 +750,14 @@ class ExamEngine {
     return candidate;
   }
 
+  _parseValidSortOrder(q) {
+    if (!q || typeof q !== 'object') return NaN;
+    const raw = q.sortOrder;
+    if (raw === undefined || raw === null || String(raw).trim() === '') return NaN;
+    const n = Math.floor(Number(raw));
+    return (Number.isFinite(n) && n >= 1) ? n : NaN;
+  }
+
   ensureQuestionsSortOrder(questionsList, options = {}) {
     const arr = Array.isArray(questionsList) ? questionsList : [];
     const preserveExisting = options.preserveExisting !== false;
@@ -756,57 +766,64 @@ class ExamEngine {
     if (resequence) {
       return arr.map((q, idx) => {
         if (!q || typeof q !== 'object') return q;
-        return Number(q.sortOrder) === (idx + 1) ? q : { ...q, sortOrder: idx + 1 };
+        return this._parseValidSortOrder(q) === (idx + 1) && q.sortOrder === (idx + 1)
+          ? q
+          : { ...q, sortOrder: idx + 1 };
       });
     }
 
+    const usedOrders = new Set();
     let maxOrder = 0;
+    const keepIndexSet = new Set();
+
     if (preserveExisting) {
-      arr.forEach(q => {
-        const s = Number(q && q.sortOrder);
-        if (Number.isFinite(s) && s > maxOrder) {
-          maxOrder = s;
+      arr.forEach((q, idx) => {
+        const s = this._parseValidSortOrder(q);
+        if (Number.isFinite(s) && !usedOrders.has(s)) {
+          usedOrders.add(s);
+          keepIndexSet.add(idx);
+          if (s > maxOrder) maxOrder = s;
         }
       });
     }
 
-    const allHaveOrder = preserveExisting && arr.every(q => q && Number.isFinite(Number(q.sortOrder)));
-    if (allHaveOrder) {
-      return arr;
-    }
-
-    // Backfill missing sortOrder while keeping existing ordered items intact and appending/preserving array positions
-    let cursor = 0;
-    const usedOrders = new Set();
-    if (preserveExisting) {
-      arr.forEach(q => {
-        const s = Number(q && q.sortOrder);
-        if (Number.isFinite(s)) usedOrders.add(s);
-      });
-    }
-
-    return arr.map((q) => {
-      if (!q || typeof q !== 'object') return q;
-      const existingOrder = Number(q.sortOrder);
-      if (preserveExisting && Number.isFinite(existingOrder)) {
-        cursor = Math.max(cursor, existingOrder);
+    if (preserveExisting && keepIndexSet.size === arr.filter(q => q && typeof q === 'object').length) {
+      // Pastikan nilai sortOrder tersimpan sebagai integer bersih
+      let changed = false;
+      const cleaned = arr.map((q) => {
+        if (!q || typeof q !== 'object') return q;
+        const s = this._parseValidSortOrder(q);
+        if (q.sortOrder !== s) {
+          changed = true;
+          return { ...q, sortOrder: s };
+        }
         return q;
+      });
+      return changed ? cleaned : arr;
+    }
+
+    // Tetapkan nomor urut otomatis (1, 2, 3...) secara berurutan bagi soal baru/lama yang belum bernomor atau terduplikasi
+    let cursor = maxOrder;
+    return arr.map((q, idx) => {
+      if (!q || typeof q !== 'object') return q;
+      if (preserveExisting && keepIndexSet.has(idx)) {
+        const s = this._parseValidSortOrder(q);
+        return q.sortOrder === s ? q : { ...q, sortOrder: s };
       }
-      let nextOrder = Math.max(cursor + 1, 1);
-      while (usedOrders.has(nextOrder)) {
-        nextOrder += 1;
+      cursor += 1;
+      while (usedOrders.has(cursor)) {
+        cursor += 1;
       }
-      usedOrders.add(nextOrder);
-      cursor = nextOrder;
-      return { ...q, sortOrder: nextOrder };
+      usedOrders.add(cursor);
+      return { ...q, sortOrder: cursor };
     });
   }
 
   sortQuestionsByOrder(questionsList) {
     const arr = Array.isArray(questionsList) ? [...questionsList] : [];
     return arr.sort((a, b) => {
-      const sa = Number(a && a.sortOrder);
-      const sb = Number(b && b.sortOrder);
+      const sa = this._parseValidSortOrder(a);
+      const sb = this._parseValidSortOrder(b);
       const hasSa = Number.isFinite(sa);
       const hasSb = Number.isFinite(sb);
       if (hasSa && hasSb && sa !== sb) return sa - sb;
@@ -901,12 +918,18 @@ class ExamEngine {
 
   applyRemoteQuestions(remoteQuestions) {
     if (!Array.isArray(remoteQuestions)) return this.questions;
+    if (this.isPrivilegedStaffMode() && Array.isArray(this.questions)) {
+      this.questions.forEach(q => _stashQuestionKey(q));
+    }
     let nextList = remoteQuestions;
     if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === 'function') {
       nextList = window.supabaseSync.applyPendingQuestionOverlay(remoteQuestions);
     }
     nextList = this.sortQuestionsByOrder(nextList);
     this.saveQuestions(nextList, true);
+    if (this.isPrivilegedStaffMode()) {
+      this.restorePrivilegedQuestionsMode();
+    }
     return this.questions;
   }
 
@@ -944,7 +967,9 @@ class ExamEngine {
   }
 
   saveQuestions(newQuestions, skipCloudPush = false) {
-    const normalized = this.ensureQuestionsSortOrder(this.normalizeQuestionsList(newQuestions), { preserveExisting: true });
+    const normalized = this.sortQuestionsByOrder(
+      this.ensureQuestionsSortOrder(this.normalizeQuestionsList(newQuestions), { preserveExisting: true })
+    );
     normalized.forEach(q => _stashQuestionKey(q));
 
     if (this.isPrivilegedStaffMode()) {

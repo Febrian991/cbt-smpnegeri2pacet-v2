@@ -1287,9 +1287,14 @@ class CBTAdmin {
     const pText = richFields.passageText || (isPassage ? String(rawText || '').trim() : '');
     const pTitle = richFields.passageTitle || '';
 
-    const rawSortOrder = questionData.sortOrder !== undefined
-      ? Number(questionData.sortOrder)
-      : Number(existingQuestion?.sortOrder);
+    const parseValidOrder = (v) => {
+      if (v === undefined || v === null || String(v).trim() === '') return NaN;
+      const n = Math.floor(Number(v));
+      return (Number.isFinite(n) && n >= 1) ? n : NaN;
+    };
+    const incomingOrder = parseValidOrder(questionData.sortOrder);
+    const existingOrder = parseValidOrder(existingQuestion?.sortOrder);
+    const rawSortOrder = Number.isFinite(incomingOrder) ? incomingOrder : existingOrder;
 
     const qObj = {
       id,
@@ -1433,8 +1438,9 @@ class CBTAdmin {
   _getNextQuestionSortOrder(existingList = []) {
     let maxOrder = 0;
     (Array.isArray(existingList) ? existingList : []).forEach((q, idx) => {
-      const s = Number(q && q.sortOrder);
-      if (Number.isFinite(s)) {
+      const raw = q && q.sortOrder;
+      const s = (raw !== undefined && raw !== null && String(raw).trim() !== '') ? Math.floor(Number(raw)) : NaN;
+      if (Number.isFinite(s) && s >= 1) {
         if (s > maxOrder) maxOrder = s;
       } else if (idx + 1 > maxOrder) {
         maxOrder = idx + 1;
@@ -1453,8 +1459,11 @@ class CBTAdmin {
       : (Date.now() * 1000 + Math.floor(Math.random() * 1000));
     const cur = this.getCurrentTeacher();
     const nowIso = new Date().toISOString();
-    const nextSortOrder = (questionData && Number.isFinite(Number(questionData.sortOrder)))
-      ? Number(questionData.sortOrder)
+    const rawProvidedOrder = questionData && questionData.sortOrder !== undefined && questionData.sortOrder !== null && String(questionData.sortOrder).trim() !== ''
+      ? Math.floor(Number(questionData.sortOrder))
+      : NaN;
+    const nextSortOrder = (Number.isFinite(rawProvidedOrder) && rawProvidedOrder >= 1)
+      ? rawProvidedOrder
       : this._getNextQuestionSortOrder(existing);
 
     const newQ = this._buildQuestionEntity({ ...questionData, sortOrder: nextSortOrder }, newId, cur, nowIso, null);
@@ -1546,7 +1555,10 @@ class CBTAdmin {
     if (!Array.isArray(questionUpdates) || questionUpdates.length === 0) {
       return { success: false, count: 0, skippedCount: 0, message: 'Tidak ada data pembaruan soal.' };
     }
-    const existingList = [...window.examEngine.questions];
+    const rawExistingList = [...window.examEngine.questions];
+    const existingList = (typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+      ? window.examEngine.ensureQuestionsSortOrder(rawExistingList, { preserveExisting: true })
+      : rawExistingList;
     const indexById = new Map();
     existingList.forEach((q, idx) => {
       if (q && q.id !== undefined && q.id !== null) indexById.set(String(q.id), idx);
@@ -1679,7 +1691,10 @@ class CBTAdmin {
   }
 
   updateQuestion(id, questionData) {
-    const existingList = [...window.examEngine.questions];
+    const rawExistingList = [...window.examEngine.questions];
+    const existingList = (typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+      ? window.examEngine.ensureQuestionsSortOrder(rawExistingList, { preserveExisting: true })
+      : rawExistingList;
     const targetIdx = existingList.findIndex(q => String(q.id) === String(id));
     if (targetIdx === -1) {
       return { success: false, message: "Butir soal tidak ditemukan di bank soal." };
@@ -3812,6 +3827,24 @@ class CBTAdmin {
     return { success: true, activeCount: remainingActive.length };
   }
 
+  _countMissingKeysQuestions(list = []) {
+    return (Array.isArray(list) ? list : []).filter(q => {
+      if (!q || this.isPassageItem(q)) return false;
+      const t = q.type || 'single';
+      if (t === 'true_false') {
+        const stmts = Array.isArray(q.statements) ? q.statements : [];
+        return stmts.length === 0 || stmts.some(s => !s || !['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()));
+      }
+      if (t === 'multiple') {
+        const ans = Array.isArray(q.correctAnswer)
+          ? q.correctAnswer.filter(Boolean)
+          : (q.correctAnswer ? [q.correctAnswer] : []);
+        return ans.length === 0;
+      }
+      return !String(q.correctAnswer || '').trim();
+    }).length;
+  }
+
   // ===================== BACKUP & PULIHKAN SELURUH DATA SEKOLAH =====================
   exportAllAppData() {
     if (!this.isSuperAdminUser()) {
@@ -3823,6 +3856,7 @@ class CBTAdmin {
           ? window.examEngine.ensureQuestionsSortOrder(window.examEngine.questions, { preserveExisting: true })
           : window.examEngine.questions)
       : [];
+    const missingKeysCount = this._countMissingKeysQuestions(exportedQuestions);
 
     const backup = {
       version: "3.1",
@@ -3851,7 +3885,7 @@ class CBTAdmin {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return { success: true };
+    return { success: true, questionsCount: exportedQuestions.length, missingKeysCount };
   }
 
   importAllAppData(jsonString, options = {}) {
@@ -3902,12 +3936,17 @@ class CBTAdmin {
       let restoredQuestions = Array.isArray(d.cbt_questions) ? d.cbt_questions : [];
       let localQuestionsPersisted = true;
       if (restoredQuestions.length > 0 && window.examEngine) {
-        const allHaveOrder = restoredQuestions.every(q => q && Number.isFinite(Number(q.sortOrder)));
-        if (allHaveOrder && typeof window.examEngine.sortQuestionsByOrder === 'function') {
-          restoredQuestions = window.examEngine.sortQuestionsByOrder(restoredQuestions);
-        } else if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
-          // Backup lama tanpa sortOrder: kunci urutan persis sesuai posisi array di file backup!
+        const hasAnyOrder = restoredQuestions.some(q => q && q.sortOrder !== undefined && q.sortOrder !== null && String(q.sortOrder).trim() !== '' && Number.isFinite(Number(q.sortOrder)) && Number(q.sortOrder) >= 1);
+        if (!hasAnyOrder && typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+          // Backup lama tanpa sortOrder: kunci urutan persis sesuai posisi array di file backup (1, 2, 3...)
           restoredQuestions = window.examEngine.ensureQuestionsSortOrder(restoredQuestions, { resequence: true });
+        } else {
+          if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+            restoredQuestions = window.examEngine.ensureQuestionsSortOrder(restoredQuestions, { preserveExisting: true });
+          }
+          if (typeof window.examEngine.sortQuestionsByOrder === 'function') {
+            restoredQuestions = window.examEngine.sortQuestionsByOrder(restoredQuestions);
+          }
         }
         if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
           const bound = window.examEngine.bindImplicitPassagesInOrder(restoredQuestions);
@@ -3931,13 +3970,16 @@ class CBTAdmin {
         this.syncRestoredBackupToCloud(window.examEngine ? window.examEngine.questions : restoredQuestions);
       }
 
+      const activeQs = window.examEngine ? window.examEngine.questions : [];
+      const missingKeysCount = this._countMissingKeysQuestions(restoredQuestions);
       return {
         success: true,
         teachersCount: this.teachers.length,
         studentsCount: window.studentManager ? window.studentManager.getStudentCount() : 0,
         schedulesCount: this.schedules.length,
-        questionsCount: window.examEngine ? window.examEngine.questions.length : 0,
+        questionsCount: activeQs.length,
         restoredQuestionsCount: restoredQuestions.length,
+        missingKeysCount,
         localQuestionsPersisted
       };
     } catch (err) {

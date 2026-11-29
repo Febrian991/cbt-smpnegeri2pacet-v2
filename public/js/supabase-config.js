@@ -841,9 +841,14 @@ class SupabaseSyncManager {
   }
 
   sortQuestionsList(list) {
+    const parseOrder = (q) => {
+      if (!q || typeof q !== 'object' || q.sortOrder === undefined || q.sortOrder === null || String(q.sortOrder).trim() === '') return NaN;
+      const n = Math.floor(Number(q.sortOrder));
+      return (Number.isFinite(n) && n >= 1) ? n : NaN;
+    };
     return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
-      const sa = Number(a && a.sortOrder);
-      const sb = Number(b && b.sortOrder);
+      const sa = parseOrder(a);
+      const sb = parseOrder(b);
       const hasSa = Number.isFinite(sa);
       const hasSb = Number.isFinite(sb);
       if (hasSa && hasSb && sa !== sb) {
@@ -859,6 +864,39 @@ class SupabaseSyncManager {
       }
       return String(a && a.id || '').localeCompare(String(b && b.id || ''));
     });
+  }
+
+  _hasQuestionKeyMaterial(q) {
+    if (!q || typeof q !== 'object') return false;
+    if (String(q.type || 'single') === 'passage') return true;
+    if (q.correctAnswer !== undefined && q.correctAnswer !== null) {
+      if (Array.isArray(q.correctAnswer)) return q.correctAnswer.filter(Boolean).length > 0;
+      if (String(q.correctAnswer).trim() !== '') return true;
+    }
+    if (Array.isArray(q.statements) && q.statements.length > 0) {
+      return q.statements.some(s => s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '');
+    }
+    return false;
+  }
+
+  _preserveQuestionKeys(targetQ, donorQ) {
+    if (!targetQ || !donorQ || this._hasQuestionKeyMaterial(targetQ) || !this._hasQuestionKeyMaterial(donorQ)) {
+      return targetQ;
+    }
+    const merged = { ...targetQ };
+    if (donorQ.correctAnswer !== undefined && donorQ.correctAnswer !== null) {
+      merged.correctAnswer = Array.isArray(donorQ.correctAnswer) ? [...donorQ.correctAnswer] : donorQ.correctAnswer;
+    }
+    if (Array.isArray(merged.statements) && Array.isArray(donorQ.statements)) {
+      const donorStmtMap = new Map(donorQ.statements.map(s => [String(s && s.id || ''), s && s.correct]));
+      merged.statements = merged.statements.map((s, idx) => {
+        const donorCorr = donorStmtMap.get(String(s && s.id || '')) ?? (donorQ.statements[idx] && donorQ.statements[idx].correct);
+        return (s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '')
+          ? s
+          : { ...s, correct: donorCorr };
+      });
+    }
+    return merged;
   }
 
   mergeQuestionListsById(baseList, overlayList) {
@@ -878,7 +916,9 @@ class SupabaseSyncManager {
         const prevTs = String(prev.updatedAt || '');
         const nextTs = String(q.updatedAt || '');
         if (!prevTs || (nextTs && nextTs >= prevTs)) {
-          map.set(key, q);
+          map.set(key, this._preserveQuestionKeys(q, prev));
+        } else {
+          map.set(key, this._preserveQuestionKeys(prev, q));
         }
       }
     });
@@ -1120,8 +1160,15 @@ class SupabaseSyncManager {
           }
           if (rpcRes && rpcRes.success) {
             chunkSaved = true;
-          } else if (rpcRes && rpcRes.message) {
-            lastErrorMsg = rpcRes.message;
+          } else {
+            if (rpcRes && rpcRes.message) {
+              lastErrorMsg = rpcRes.message;
+            }
+            if (rpcRes && !rpcRes.rpcUnavailable) {
+              failedChunks++;
+              this.markQuestionsPendingUpsert(chunk);
+              continue;
+            }
           }
         }
 
@@ -1602,7 +1649,19 @@ class SupabaseSyncManager {
     try {
       const creds = this.getPrivilegedCredentials();
       if (creds && !this.securityRpcMissing) {
-        const vaultRes = await this.fetchTeacherQuestionsRpc(creds.identifier, creds.pin);
+        let vaultRes = await this.fetchTeacherQuestionsRpc(creds.identifier, creds.pin);
+        if (
+          vaultRes &&
+          !vaultRes.success &&
+          vaultRes.not_seeded &&
+          typeof window !== 'undefined' &&
+          window.cbtAdmin &&
+          typeof window.cbtAdmin.isSuperAdminUser === 'function' &&
+          window.cbtAdmin.isSuperAdminUser()
+        ) {
+          await this.pushStateKey('cbt_teachers_list', window.cbtAdmin.getAllTeachers());
+          vaultRes = await this.fetchTeacherQuestionsRpc(creds.identifier, creds.pin);
+        }
         if (vaultRes && vaultRes.success && Array.isArray(vaultRes.rows)) {
           vaultRes.rows.forEach(q => putRow(q));
           if (rowMap.size > 0) {
@@ -1612,6 +1671,16 @@ class SupabaseSyncManager {
             success: true,
             rows: this.sortQuestionsList(Array.from(rowMap.values())),
             source: 'cbt_question_vault'
+          };
+        }
+        if (vaultRes && !vaultRes.rpcUnavailable && !options.allowStrippedFallback) {
+          return {
+            success: false,
+            vaultError: true,
+            unauthorized: Boolean(vaultRes.unauthorized),
+            cloudRestricted: Boolean(vaultRes.cloudRestricted),
+            message: vaultRes.message || 'Gagal membaca brankas kunci soal dari server.',
+            rows: []
           };
         }
       }
@@ -1889,11 +1958,14 @@ class SupabaseSyncManager {
 
     // Hanya gabungkan dari Cloud jika Cloud MEMILIKI soal (> 0) dan bukan mode otoritatif lokal (mis. baru pulihkan backup)
     if (alreadyMigrated && remoteRows.length > 0 && !this.isLocalQuestionsAuthoritative()) {
-      mergedQuestions = this.applyPendingQuestionOverlay(remoteRows);
+      const localById = new Map(localQuestions.filter(q => q && q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
+      mergedQuestions = this.applyPendingQuestionOverlay(remoteRows).map(q => {
+        const donor = q && q.id !== undefined && q.id !== null ? localById.get(String(q.id)) : null;
+        return donor ? this._preserveQuestionKeys(q, donor) : q;
+      });
       if (window.examEngine) {
-        const prevSig = JSON.stringify(localQuestions.map(q => [q.id, q.updatedAt || '']));
-        const nextSig = JSON.stringify(mergedQuestions.map(q => [q.id, q.updatedAt || '']));
-        if (prevSig !== nextSig) {
+        const sigOf = (arr) => JSON.stringify(arr.map(q => [q.id, q.updatedAt || '', q.correctAnswer ?? '', Array.isArray(q.statements) ? q.statements.map(s => s && s.correct || '') : '']));
+        if (sigOf(localQuestions) !== sigOf(mergedQuestions)) {
           window.examEngine.saveQuestions(mergedQuestions, true);
         }
       }

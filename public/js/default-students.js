@@ -1986,10 +1986,133 @@ class StudentManager {
     return stripped || rm;
   }
 
-  generateDeskCardsHtml(list = this.students) {
+  _resolveDeskCardBackgroundConfig(options = {}) {
+    const validStyles = ['school', 'school_corner', 'dinas', 'custom', 'none'];
+    let rawStyle = options && options.bgStyle ? String(options.bgStyle).trim() : '';
+    if (!rawStyle && typeof localStorage !== 'undefined') {
+      try {
+        rawStyle = String(localStorage.getItem('cbt_desk_card_bg_style') || '').trim();
+      } catch (e) {}
+    }
+    const bgStyle = validStyles.includes(rawStyle) ? rawStyle : 'school';
+
+    let rawOpacity = options && options.bgOpacity !== undefined && options.bgOpacity !== null
+      ? Number(options.bgOpacity)
+      : NaN;
+    if (!Number.isFinite(rawOpacity) && typeof localStorage !== 'undefined') {
+      try {
+        const storedOp = Number(localStorage.getItem('cbt_desk_card_bg_opacity'));
+        if (Number.isFinite(storedOp)) rawOpacity = storedOp;
+      } catch (e) {}
+    }
+    const bgOpacity = Number.isFinite(rawOpacity)
+      ? Math.min(0.45, Math.max(0.06, rawOpacity))
+      : 0.18;
+
+    const cfg = this.getSchoolConfig();
+    let customBg = options && options.customBg !== undefined ? String(options.customBg || '').trim() : '';
+    if (!customBg && bgStyle === 'custom' && typeof localStorage !== 'undefined') {
+      try {
+        customBg = String(localStorage.getItem('cbt_desk_card_custom_bg') || '').trim();
+      } catch (e) {}
+    }
+
+    let bgSrc = '';
+    if (bgStyle === 'none') {
+      bgSrc = '';
+    } else if (bgStyle === 'custom') {
+      bgSrc = customBg;
+    } else if (bgStyle === 'dinas') {
+      bgSrc = cfg.logoLeft || cfg.logoRight || cfg.logoCbt || '';
+    } else {
+      bgSrc = cfg.logoRight || cfg.logoLeft || cfg.logoCbt || '';
+    }
+
+    const cornerLogoSrc = bgStyle === 'school_corner'
+      ? (cfg.logoRight || cfg.logoLeft || cfg.logoCbt || '')
+      : '';
+
+    return {
+      bgStyle,
+      bgOpacity,
+      bgSrc,
+      cornerLogoSrc
+    };
+  }
+
+  _bakeFadedDeskCardWatermark(bgSrc, bgOpacity = 0.18, bgStyle = 'school') {
+    if (!bgSrc || typeof document === 'undefined') return Promise.resolve('');
+    return new Promise((resolve) => {
+      try {
+        const img = new Image();
+        if (!/^data:/i.test(bgSrc)) {
+          img.crossOrigin = 'anonymous';
+        }
+        img.onload = () => {
+          try {
+            const w = 265;
+            const h = 151;
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve('');
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+
+            const iw = img.naturalWidth || img.width || 100;
+            const ih = img.naturalHeight || img.height || 100;
+            ctx.save();
+            ctx.globalAlpha = Math.min(0.45, Math.max(0.06, Number(bgOpacity) || 0.18));
+            if (bgStyle === 'custom') {
+              const scale = Math.min((w - 8) / iw, (h - 8) / ih);
+              const dw = iw * scale;
+              const dh = ih * scale;
+              ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+            } else {
+              const targetBox = 112;
+              const scale = Math.min(targetBox / iw, targetBox / ih);
+              const dw = iw * scale;
+              const dh = ih * scale;
+              ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+            }
+            ctx.restore();
+
+            if (bgStyle === 'school_corner') {
+              ctx.fillStyle = '#1e3a8a';
+              ctx.fillRect(0, 0, w, 3);
+              ctx.save();
+              ctx.globalAlpha = 0.88;
+              const cBox = 30;
+              const cScale = Math.min(cBox / iw, cBox / ih);
+              const cw = iw * cScale;
+              const ch = ih * cScale;
+              ctx.drawImage(img, w - cw - 9, 8, cw, ch);
+              ctx.restore();
+            }
+
+            resolve(canvas.toDataURL('image/png'));
+          } catch (err) {
+            resolve('');
+          }
+        };
+        img.onerror = () => resolve('');
+        img.src = bgSrc;
+      } catch (e) {
+        resolve('');
+      }
+    });
+  }
+
+  generateDeskCardsHtml(list = this.students, options = {}) {
     if (!list || list.length === 0) {
       return '<div class="p-8 text-center text-slate-400 font-semibold">Belum ada data siswa untuk ditampilkan.</div>';
     }
+
+    const bgCfg = this._resolveDeskCardBackgroundConfig(options);
+    const isWordDoc = Boolean(options && options.isWordDoc);
+    const bakedBgSrc = options && options.bakedBgSrc ? String(options.bakedBgSrc) : '';
 
     const renderSingleCard = (s) => {
       const rawName = String(s?.name || '-').trim() || '-';
@@ -2005,19 +2128,56 @@ class StudentManager {
       const numFontSize = rawNum.length > 17 ? '14px' : (rawNum.length > 13 ? '16.5px' : '20px');
       const roomFontSize = rawRoom.length > 12 ? '11.5px' : '14px';
 
+      let watermarkLayerHtml = '';
+      let cornerAccentHtml = '';
+      let cardBgStyleCss = 'background:#ffffff;';
+      let wordCardAttr = '';
+
+      if (isWordDoc) {
+        if (bakedBgSrc) {
+          const safeBaked = this.escapeHtml(bakedBgSrc);
+          cardBgStyleCss = `background:#ffffff url('${safeBaked}') center center no-repeat; background-size:100% 100%;`;
+          wordCardAttr = ` background="${safeBaked}"`;
+        }
+      } else if (bgCfg.bgStyle !== 'none') {
+        if (bgCfg.bgSrc) {
+          const safeBgSrc = this.escapeHtml(bgCfg.bgSrc);
+          if (bgCfg.bgStyle === 'custom') {
+            watermarkLayerHtml = `<div style="position:absolute; inset:1mm; display:flex; align-items:center; justify-content:center; z-index:0; pointer-events:none; user-select:none;"><img src="${safeBgSrc}" alt="" style="max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; opacity:${bgCfg.bgOpacity}; display:block;"></div>`;
+          } else {
+            watermarkLayerHtml = `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:0; pointer-events:none; user-select:none;"><img src="${safeBgSrc}" alt="" style="width:2.95cm; height:2.95cm; object-fit:contain; opacity:${bgCfg.bgOpacity}; display:block;"></div>`;
+          }
+        }
+        if (bgCfg.bgStyle === 'school_corner') {
+          cornerAccentHtml = `<div style="position:absolute; top:0; left:0; right:0; height:2.5px; background:#1e3a8a; z-index:1; pointer-events:none;"></div>`;
+          if (bgCfg.cornerLogoSrc) {
+            cornerAccentHtml += `<img src="${this.escapeHtml(bgCfg.cornerLogoSrc)}" alt="" style="position:absolute; top:2.2mm; right:2.5mm; width:0.8cm; height:0.8cm; object-fit:contain; opacity:0.88; z-index:1; pointer-events:none; user-select:none;">`;
+          }
+        }
+      }
+
+      const nameRightPadding = (!isWordDoc && bgCfg.bgStyle === 'school_corner' && bgCfg.cornerLogoSrc)
+        ? 'padding:1.5px 0.9cm 1.5px 0;'
+        : 'padding:1.5px 0;';
+      const ttlMaxWidth = (!isWordDoc && bgCfg.bgStyle === 'school_corner' && bgCfg.cornerLogoSrc)
+        ? '122px'
+        : '148px';
+
       return `
-        <div class="desk-card-7x4 cbt-light-paper" style="width:7.0cm; height:4.0cm; max-width:7.0cm; max-height:4.0cm; border:2px solid #000000; border-radius:0; padding:2.5mm 3.2mm; background:#ffffff; color:#000000; box-sizing:border-box; font-family:Arial, Helvetica, sans-serif; overflow:hidden; display:flex; align-items:center; page-break-inside:avoid; break-inside:avoid;">
-          <table class="cbt-light-paper" style="width:100%; border-collapse:collapse; background:#ffffff; color:#000000;">
+        <div class="desk-card-7x4 cbt-light-paper"${wordCardAttr} style="position:relative; width:7.0cm; height:4.0cm; max-width:7.0cm; max-height:4.0cm; border:2px solid #000000; border-radius:0; padding:2.5mm 3.2mm; ${cardBgStyleCss} color:#000000; box-sizing:border-box; font-family:Arial, Helvetica, sans-serif; overflow:hidden; display:flex; align-items:center; page-break-inside:avoid; break-inside:avoid;">
+          ${watermarkLayerHtml}
+          ${cornerAccentHtml}
+          <table class="desk-card-inner-table naskah-clean-table" style="position:relative; z-index:2; width:100%; border-collapse:collapse; background:transparent; color:#000000;">
             <tbody>
               <tr>
                 <td style="width:82px; font-size:9.5px; font-weight:400; color:#000000; padding:1.5px 0; white-space:nowrap; vertical-align:top; line-height:1.2;">Nama Peserta</td>
                 <td style="width:10px; font-size:9.5px; font-weight:700; color:#000000; padding:1.5px 2px; text-align:center; vertical-align:top; line-height:1.2;">:</td>
-                <td style="font-size:${nameFontSize}; font-weight:700; color:#000000; padding:1.5px 0; vertical-align:top; line-height:1.2; word-break:break-word;">${safeName}</td>
+                <td style="font-size:${nameFontSize}; font-weight:700; color:#000000; ${nameRightPadding} vertical-align:top; line-height:1.2; word-break:break-word;">${safeName}</td>
               </tr>
               <tr>
                 <td style="font-size:9.5px; font-weight:400; color:#000000; padding:1.5px 0; white-space:nowrap; vertical-align:top; line-height:1.2;">Tempat, Tgl. Lahir</td>
                 <td style="font-size:9.5px; font-weight:700; color:#000000; padding:1.5px 2px; text-align:center; vertical-align:top; line-height:1.2;">:</td>
-                <td style="font-size:9.5px; font-weight:400; color:#000000; padding:1.5px 0; vertical-align:top; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:148px;">${safeTtl}</td>
+                <td style="font-size:9.5px; font-weight:400; color:#000000; padding:1.5px 0; vertical-align:top; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:${ttlMaxWidth};">${safeTtl}</td>
               </tr>
               <tr>
                 <td style="font-size:9.5px; font-weight:400; color:#000000; padding:1.5px 0; white-space:nowrap; vertical-align:top; line-height:1.2;">Kelas</td>
@@ -2043,17 +2203,17 @@ class StudentManager {
     const rowsHtml = [];
     for (let i = 0; i < list.length; i += 2) {
       const leftCard = renderSingleCard(list[i]);
-      const rightCard = list[i + 1] ? renderSingleCard(list[i + 1]) : '<div style="width:7.0cm; height:4.0cm;"></div>';
+      const rightCard = list[i + 1] ? renderSingleCard(list[i + 1]) : '<div style="width:7.0cm; height:4.0cm; box-sizing:border-box;"></div>';
       rowsHtml.push(`
         <tr>
-          <td style="padding:0; vertical-align:top; background:#ffffff;">${leftCard}</td>
-          <td style="padding:0; vertical-align:top; background:#ffffff;">${rightCard}</td>
+          <td class="desk-card-cell" style="width:7.0cm; height:4.0cm; padding:0; vertical-align:top; background:#ffffff;">${leftCard}</td>
+          <td class="desk-card-cell" style="width:7.0cm; height:4.0cm; padding:0; vertical-align:top; background:#ffffff;">${rightCard}</td>
         </tr>
       `);
     }
 
     return `
-      <table class="desk-cards-table-print cbt-light-paper" style="margin:0 auto; border-collapse:separate; border-spacing:6mm 3.2mm; background:#ffffff;">
+      <table class="desk-cards-table-print cbt-light-paper" style="margin:0 auto; border-collapse:separate; border-spacing:6mm 3.5mm; table-layout:fixed; background:#ffffff;">
         <tbody>
           ${rowsHtml.join('')}
         </tbody>
@@ -2112,12 +2272,14 @@ class StudentManager {
       for (let p = 0; p < secPages; p++) {
         const startIndex = p * perPage;
         const chunk = secItems.slice(startIndex, startIndex + perPage);
-        const tableHtml = this.generateDeskCardsHtml(chunk);
+        const tableHtml = this.generateDeskCardsHtml(chunk, options);
         const isLastPageOverall = globalPageIndex === totalPagesAll - 1;
         const breakStyle = !isLastPageOverall ? 'page-break-after:always; break-after:page;' : '';
 
+        const paperClass = paperSize === 'A4' ? 'desk-paper-a4' : 'desk-paper-f4';
+
         pages.push(`
-          <div class="cbt-desk-cards-page-sheet cbt-light-paper" style="width:210mm; min-height:${sheetMinH}; margin:0 auto 14px auto; padding:6mm 10mm; box-sizing:border-box; font-family:Arial, Helvetica, sans-serif; background:#ffffff; color:#000000; box-shadow:0 4px 16px rgba(15,23,42,0.12); ${breakStyle}">
+          <div class="cbt-desk-cards-page-sheet ${paperClass} cbt-light-paper" style="width:210mm; min-height:${sheetMinH}; margin:0 auto 14px auto; padding:6mm 8mm; box-sizing:border-box; font-family:Arial, Helvetica, sans-serif; background:#ffffff; color:#000000; box-shadow:0 4px 16px rgba(15,23,42,0.12); ${breakStyle}">
             ${tableHtml}
           </div>
         `);
@@ -2138,9 +2300,12 @@ class StudentManager {
       return;
     }
 
-    const pagesHtml = this.buildPaginatedDeskCardsPagesHtml(list, options);
+    const paperSize = String(options.paperSize || 'F4').toUpperCase() === 'A4' ? 'A4' : 'F4';
+    const pagesHtml = this.buildPaginatedDeskCardsPagesHtml(list, { ...options, paperSize });
     printArea.innerHTML = pagesHtml.join('');
 
+    printArea.classList.remove('desk-paper-a4', 'desk-paper-f4');
+    printArea.classList.add(paperSize === 'A4' ? 'desk-paper-a4' : 'desk-paper-f4');
     document.body.classList.add('printing-cards');
     printArea.classList.remove('hidden');
 
@@ -2148,6 +2313,7 @@ class StudentManager {
       window.print();
       setTimeout(() => {
         document.body.classList.remove('printing-cards');
+        printArea.classList.remove('desk-paper-a4', 'desk-paper-f4');
         printArea.classList.add('hidden');
       }, 1000);
     }, 250);
@@ -2310,7 +2476,7 @@ class StudentManager {
     }
   }
 
-  downloadDeskCardsDoc(studentsToPrint, options = {}) {
+  async downloadDeskCardsDoc(studentsToPrint, options = {}) {
     const list = studentsToPrint || this.students;
     if (list.length === 0) {
       alert("Belum ada data siswa untuk di-download kartu tempel mejanya.");
@@ -2320,7 +2486,18 @@ class StudentManager {
     const cfg = this.getSchoolConfig();
     const paperSize = String(options.paperSize || 'F4').toUpperCase() === 'A4' ? 'A4' : 'F4';
     const sizeCss = paperSize === 'A4' ? '21.0cm 29.7cm' : '21.0cm 33.0cm';
-    const pagesHtml = this.buildPaginatedDeskCardsPagesHtml(list, { ...options, paperSize })
+
+    const bgCfg = this._resolveDeskCardBackgroundConfig(options);
+    const bakedBgSrc = bgCfg.bgSrc
+      ? await this._bakeFadedDeskCardWatermark(bgCfg.bgSrc, bgCfg.bgOpacity, bgCfg.bgStyle)
+      : '';
+
+    const pagesHtml = this.buildPaginatedDeskCardsPagesHtml(list, {
+      ...options,
+      paperSize,
+      isWordDoc: true,
+      bakedBgSrc
+    })
       .map((pageHtml, idx) => {
         let cleaned = pageHtml
           .replace(/box-shadow:[^;"]+;?/gi, '')

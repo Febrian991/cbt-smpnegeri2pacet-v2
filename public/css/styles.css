@@ -806,7 +806,7 @@ html.dark .cbt-wacana-card {
     background-color: #f1f5f9 !important;
   }
   html.dark #printableTeacherReport tbody tr:nth-child(even),
-  html.dark .cbt-light-paper tbody tr:nth-child(even) {
+  html.dark .cbt-light-paper table:not(.desk-card-inner-table) tbody tr:nth-child(even) {
     background-color: #f8fafc !important;
   }
   html.dark #printableTeacherReport .text-slate-900,
@@ -839,6 +839,74 @@ html.dark .cbt-wacana-card {
   html.dark .cbt-light-paper .cbt-print-footer-note {
     color: #1d4ed8 !important;
   }
+}
+
+/* ==========================================================================
+   KARTU PESERTA TEMPEL MEJA (PRESISI 7,0 CM x 4,0 CM • 2 KOLOM A4 / F4)
+   ========================================================================== */
+.cbt-desk-cards-page-sheet {
+  width: 210mm;
+  box-sizing: border-box;
+  margin: 0 auto 14px auto;
+  padding: 6mm 8mm;
+  background: #ffffff;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+}
+.cbt-desk-cards-page-sheet.desk-paper-a4 {
+  min-height: 297mm;
+}
+.cbt-desk-cards-page-sheet.desk-paper-f4 {
+  min-height: 330mm;
+}
+.desk-cards-table-print {
+  margin: 0 auto !important;
+  border-collapse: separate !important;
+  border-spacing: 6mm 3.5mm !important;
+  table-layout: fixed !important;
+  width: auto !important;
+  background: #ffffff !important;
+}
+.desk-cards-table-print td.desk-card-cell {
+  width: 7.0cm !important;
+  height: 4.0cm !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  vertical-align: top !important;
+  background: #ffffff !important;
+  border: none !important;
+}
+.desk-card-7x4 {
+  position: relative;
+  width: 7.0cm !important;
+  min-width: 7.0cm !important;
+  max-width: 7.0cm !important;
+  height: 4.0cm !important;
+  min-height: 4.0cm !important;
+  max-height: 4.0cm !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 2.5mm 3.2mm;
+  border: 2px solid #000000;
+  border-radius: 0;
+  background: #ffffff;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  flex: none;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.desk-card-7x4 .desk-card-inner-table,
+.desk-card-7x4 .desk-card-inner-table tbody,
+.desk-card-7x4 .desk-card-inner-table tr,
+.desk-card-7x4 .desk-card-inner-table td {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
 }
 
 /* ==========================================================================
@@ -920,21 +988,65 @@ html.dark .cbt-wacana-card {
     page-break-after: auto !important;
     break-after: auto !important;
   }
-  body.printing-cards #printableCardsArea .desk-card-7x4 {
+  @page deskCardsA4 {
+    size: 210mm 297mm;
+    margin: 6mm 8mm;
+  }
+  @page deskCardsF4 {
+    size: 210mm 330mm;
+    margin: 6mm 8mm;
+  }
+  body.printing-cards #printableCardsArea.desk-paper-a4 {
+    position: static !important;
+    page: deskCardsA4;
+  }
+  body.printing-cards #printableCardsArea.desk-paper-f4 {
+    position: static !important;
+    page: deskCardsF4;
+  }
+  body.printing-cards #printableCardsArea .desk-cards-table-print {
+    margin: 0 auto !important;
+    border-collapse: separate !important;
+    border-spacing: 6mm 3.5mm !important;
+    table-layout: fixed !important;
+    width: auto !important;
+    background: #ffffff !important;
+  }
+  body.printing-cards #printableCardsArea .desk-cards-table-print td.desk-card-cell {
     width: 7.0cm !important;
     height: 4.0cm !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    border: none !important;
+  }
+  body.printing-cards #printableCardsArea .desk-card-7x4 {
+    width: 7.0cm !important;
+    min-width: 7.0cm !important;
     max-width: 7.0cm !important;
+    height: 4.0cm !important;
+    min-height: 4.0cm !important;
     max-height: 4.0cm !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 2.5mm 3.2mm !important;
+    border: 2px solid #000000 !important;
+    flex: none !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   body.printing-cards #printableCardsArea .cbt-desk-cards-page-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: auto !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
     page-break-after: always !important;
     break-after: page !important;
-    margin: 0 auto !important;
-    padding: 4mm 8mm !important;
-    min-height: auto !important;
-    box-shadow: none !important;
   }
   body.printing-cards #printableCardsArea .cbt-desk-cards-page-sheet:last-child {
     page-break-after: auto !important;

@@ -552,6 +552,8 @@ DECLARE
   v_q JSONB;
   v_qkey TEXT;
   v_qraw JSONB;
+  v_corr_ans JSONB;
+  v_has_stmt_keys BOOLEAN := false;
   v_stmts_keys JSONB;
   v_clean_raw JSONB;
   v_rows JSONB := '[]'::jsonb;
@@ -592,28 +594,53 @@ BEGIN
       v_qkey := BTRIM(COALESCE(v_q->>'question_key', v_qraw->>'id', ''));
       IF v_qkey = '' THEN CONTINUE; END IF;
 
-      v_stmts_keys := NULL;
-      IF jsonb_typeof(v_qraw->'statements') = 'array' THEN
-        SELECT COALESCE(
-          jsonb_agg(jsonb_build_object('id', s->'id', 'correct', s->'correct')),
-          '[]'::jsonb
-        ) INTO v_stmts_keys
-        FROM jsonb_array_elements(v_qraw->'statements') s;
+      v_corr_ans := NULL;
+      IF (v_qraw ? 'correctAnswer') AND jsonb_typeof(v_qraw->'correctAnswer') <> 'null' THEN
+        IF jsonb_typeof(v_qraw->'correctAnswer') = 'array' THEN
+          IF jsonb_array_length(v_qraw->'correctAnswer') > 0 THEN
+            v_corr_ans := v_qraw->'correctAnswer';
+          END IF;
+        ELSIF BTRIM(COALESCE(v_qraw->>'correctAnswer', '')) <> '' THEN
+          v_corr_ans := v_qraw->'correctAnswer';
+        END IF;
       END IF;
 
-      INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
-      VALUES (
-        v_qkey,
-        COALESCE(v_qraw->>'type', 'single'),
-        v_qraw->'correctAnswer',
-        v_stmts_keys,
-        NOW()
-      )
-      ON CONFLICT (question_key) DO UPDATE SET
-        q_type = EXCLUDED.q_type,
-        correct_answer = EXCLUDED.correct_answer,
-        statements = EXCLUDED.statements,
-        updated_at = NOW();
+      v_stmts_keys := NULL;
+      v_has_stmt_keys := false;
+      IF jsonb_typeof(v_qraw->'statements') = 'array' THEN
+        SELECT EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(v_qraw->'statements') s
+          WHERE (s ? 'correct')
+            AND jsonb_typeof(s->'correct') <> 'null'
+            AND BTRIM(COALESCE(s->>'correct', '')) <> ''
+        ) INTO v_has_stmt_keys;
+
+        IF v_has_stmt_keys THEN
+          SELECT COALESCE(
+            jsonb_agg(jsonb_build_object('id', s->'id', 'correct', s->'correct')),
+            '[]'::jsonb
+          ) INTO v_stmts_keys
+          FROM jsonb_array_elements(v_qraw->'statements') s;
+        END IF;
+      END IF;
+
+      -- Jangan pernah menimpa kunci jawaban yang sudah ada dengan NULL jika payload tidak membawa kunci
+      IF v_corr_ans IS NOT NULL OR v_stmts_keys IS NOT NULL THEN
+        INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
+        VALUES (
+          v_qkey,
+          COALESCE(v_qraw->>'type', 'single'),
+          v_corr_ans,
+          v_stmts_keys,
+          NOW()
+        )
+        ON CONFLICT (question_key) DO UPDATE SET
+          q_type = EXCLUDED.q_type,
+          correct_answer = COALESCE(EXCLUDED.correct_answer, cbt_question_keys.correct_answer),
+          statements = COALESCE(EXCLUDED.statements, cbt_question_keys.statements),
+          updated_at = NOW();
+      END IF;
 
       v_clean_raw := cbt_strip_question_keys(v_qraw);
 
@@ -681,7 +708,12 @@ BEGIN
             END
         END
       )
-      ORDER BY q.question_key
+      ORDER BY
+        CASE
+          WHEN (q.raw_data->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (q.raw_data->>'sortOrder')::numeric
+          ELSE 999999999
+        END ASC,
+        q.question_key ASC
     ),
     '[]'::jsonb
   ) INTO v_rows

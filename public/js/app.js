@@ -233,13 +233,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!Array.isArray(list)) return '[]';
     return JSON.stringify(list.map(q => [
       q && q.id,
+      q && q.sortOrder || '',
       q && q.updatedAt || '',
       q && q.subject || '',
       q && q.classLevel || '',
       q && q.type || '',
       q && q.isTrial ? 1 : 0,
       q && q.createdBy || '',
-      q && q.question || ''
+      q && q.question || '',
+      q && q.correctAnswer !== undefined ? q.correctAnswer : '',
+      Array.isArray(q && q.statements) ? q.statements.map(s => [s && s.id || '', s && s.text || '', s && s.correct || '']) : ''
     ]));
   }
 
@@ -333,6 +336,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderAdminQuestionList();
               } else {
                 renderAdminTeacherQuestionProgress();
+              }
+              if (typeof renderAdminOverviewDashboard === 'function') {
+                renderAdminOverviewDashboard();
               }
               renderAdminSchedulesList();
             }
@@ -10949,6 +10955,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const modalDeskCardsPreview = document.getElementById('modalDeskCardsPreview');
   const deskCardPreviewContainer = document.getElementById('deskCardPreviewContainer');
   const deskCardClassFilter = document.getElementById('deskCardClassFilter');
+  const deskCardBgStyle = document.getElementById('deskCardBgStyle');
+  const deskCardBgOpacityWrap = document.getElementById('deskCardBgOpacityWrap');
+  const deskCardBgOpacity = document.getElementById('deskCardBgOpacity');
+  const deskCardBgHintBar = document.getElementById('deskCardBgHintBar');
+  const deskCardBgStatusText = document.getElementById('deskCardBgStatusText');
+  const fileDeskCardCustomBg = document.getElementById('fileDeskCardCustomBg');
+  const btnUploadDeskCardCustomBg = document.getElementById('btnUploadDeskCardCustomBg');
+  const btnClearDeskCardCustomBg = document.getElementById('btnClearDeskCardCustomBg');
   const deskCardPaperSize = document.getElementById('deskCardPaperSize');
   const deskCardPreviewCountBadge = document.getElementById('deskCardPreviewCountBadge');
   const btnCloseDeskCardPreview = document.getElementById('btnCloseDeskCardPreview');
@@ -10958,6 +10972,121 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnDownloadDeskCardsPdf = document.getElementById('btnDownloadDeskCardsPdf');
   const btnExecuteDirectPrintDeskCards = document.getElementById('btnExecuteDirectPrintDeskCards');
   const btnPrintDeskCards = document.getElementById('btnPrintDeskCards');
+
+  const DESK_CARD_BG_STYLE_KEY = 'cbt_desk_card_bg_style';
+  const DESK_CARD_BG_OPACITY_KEY = 'cbt_desk_card_bg_opacity';
+  const DESK_CARD_CUSTOM_BG_KEY = 'cbt_desk_card_custom_bg';
+
+  function loadDeskCardBgPrefsToControls() {
+    if (deskCardBgStyle) {
+      let savedStyle = 'school';
+      try {
+        const s = localStorage.getItem(DESK_CARD_BG_STYLE_KEY);
+        if (s && ['school', 'school_corner', 'dinas', 'custom', 'none'].includes(s)) savedStyle = s;
+      } catch (e) {}
+      deskCardBgStyle.value = savedStyle;
+    }
+    if (deskCardBgOpacity) {
+      let savedOp = '0.18';
+      try {
+        const o = localStorage.getItem(DESK_CARD_BG_OPACITY_KEY);
+        if (o && ['0.12', '0.18', '0.28'].includes(o)) savedOp = o;
+      } catch (e) {}
+      deskCardBgOpacity.value = savedOp;
+    }
+  }
+
+  function getDeskCardBgOptions() {
+    const bgStyle = deskCardBgStyle ? deskCardBgStyle.value : 'school';
+    const bgOpacity = deskCardBgOpacity ? (Number(deskCardBgOpacity.value) || 0.18) : 0.18;
+    let customBg = '';
+    try {
+      customBg = String(localStorage.getItem(DESK_CARD_CUSTOM_BG_KEY) || '').trim();
+    } catch (e) {}
+    return {
+      bgStyle,
+      bgOpacity,
+      customBg
+    };
+  }
+
+  function updateDeskCardBgHintUI() {
+    const { bgStyle, customBg } = getDeskCardBgOptions();
+    if (deskCardBgOpacityWrap) {
+      deskCardBgOpacityWrap.classList.toggle('hidden', bgStyle === 'none');
+    }
+    if (!deskCardBgHintBar || !deskCardBgStatusText) return;
+
+    const cfg = window.studentManager && typeof window.studentManager.getSchoolConfig === 'function'
+      ? window.studentManager.getSchoolConfig()
+      : {};
+    const hasSchoolLogo = Boolean(cfg.logoRight || cfg.logoLeft || cfg.logoCbt);
+    const hasDinasLogo = Boolean(cfg.logoLeft || cfg.logoRight || cfg.logoCbt);
+
+    if (bgStyle === 'none') {
+      deskCardBgHintBar.classList.add('hidden');
+      return;
+    }
+
+    if (bgStyle === 'custom') {
+      deskCardBgHintBar.classList.remove('hidden');
+      if (customBg) {
+        deskCardBgStatusText.textContent = '✅ Gambar background custom aktif. Atur transparansi agar teks kartu tetap jelas terbaca.';
+        if (btnClearDeskCardCustomBg) btnClearDeskCardCustomBg.classList.remove('hidden');
+      } else {
+        deskCardBgStatusText.textContent = '🖼️ Belum ada gambar background custom. Pilih logo atau desain kartu dari perangkat Anda.';
+        if (btnClearDeskCardCustomBg) btnClearDeskCardCustomBg.classList.add('hidden');
+      }
+      if (btnUploadDeskCardCustomBg) btnUploadDeskCardCustomBg.classList.remove('hidden');
+      return;
+    }
+
+    if ((bgStyle === 'dinas' && !hasDinasLogo) || ((bgStyle === 'school' || bgStyle === 'school_corner') && !hasSchoolLogo)) {
+      deskCardBgHintBar.classList.remove('hidden');
+      deskCardBgStatusText.textContent = 'ℹ️ Logo sekolah belum diunggah di menu Pengaturan Sekolah. Anda dapat mengunggahnya di Pengaturan Sekolah atau upload langsung di sini.';
+      if (btnUploadDeskCardCustomBg) btnUploadDeskCardCustomBg.classList.remove('hidden');
+      if (btnClearDeskCardCustomBg) btnClearDeskCardCustomBg.classList.toggle('hidden', !customBg);
+      return;
+    }
+
+    deskCardBgHintBar.classList.add('hidden');
+  }
+
+  function compressDeskCardBgImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      reader.onload = () => {
+        const rawUrl = String(reader.result || '');
+        if (!rawUrl) return reject(new Error('File gambar kosong.'));
+        if (file.size <= 350 * 1024) {
+          return resolve(rawUrl);
+        }
+        const img = new Image();
+        img.onerror = () => resolve(rawUrl);
+        img.onload = () => {
+          try {
+            const maxDim = 900;
+            const iw = img.naturalWidth || img.width || maxDim;
+            const ih = img.naturalHeight || img.height || maxDim;
+            const scale = Math.min(1, maxDim / Math.max(iw, ih));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(iw * scale));
+            canvas.height = Math.max(1, Math.round(ih * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(rawUrl);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const isPng = /png|webp|svg/i.test(file.type || '');
+            resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.88));
+          } catch (e) {
+            resolve(rawUrl);
+          }
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
 
   function getFilteredDeskCardStudents() {
     const selectedFilter = deskCardClassFilter ? deskCardClassFilter.value : "ALL";
@@ -10975,9 +11104,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectedFilter = deskCardClassFilter ? deskCardClassFilter.value : "ALL";
     const paperSize = deskCardPaperSize && deskCardPaperSize.value === 'A4' ? 'A4' : 'F4';
     const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
+    const bgOpts = getDeskCardBgOptions();
     if (selectedFilter.startsWith("ROOM:")) {
       return {
         paperSize,
+        ...bgOpts,
         roomLabel: selectedFilter.slice(5),
         groupByClass: false,
         groupByRoom: false
@@ -10985,6 +11116,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     return {
       paperSize,
+      ...bgOpts,
       classLabel: selectedFilter === "ALL" ? "" : selectedFilter,
       groupByRoom: selectedFilter === "ALL" && rooms.length > 0,
       groupByClass: selectedFilter === "ALL" && rooms.length === 0
@@ -11015,6 +11147,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const students = getFilteredDeskCardStudents();
     const opts = getDeskCardPrintOptions();
 
+    updateDeskCardBgHintUI();
     updateDeskCardModalButtonLabels(selectedFilter);
 
     if (deskCardPreviewCountBadge) {
@@ -11035,6 +11168,8 @@ document.addEventListener('DOMContentLoaded', () => {
       alert("Belum ada data siswa. Silakan impor data siswa terlebih dahulu.");
       return;
     }
+
+    loadDeskCardBgPrefsToControls();
 
     if (deskCardClassFilter) {
       const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
@@ -11071,6 +11206,51 @@ document.addEventListener('DOMContentLoaded', () => {
   if (deskCardClassFilter) {
     deskCardClassFilter.addEventListener('change', renderDeskCardPreviewContent);
   }
+  if (deskCardBgStyle) {
+    deskCardBgStyle.addEventListener('change', () => {
+      try {
+        localStorage.setItem(DESK_CARD_BG_STYLE_KEY, deskCardBgStyle.value);
+      } catch (e) {}
+      renderDeskCardPreviewContent();
+    });
+  }
+  if (deskCardBgOpacity) {
+    deskCardBgOpacity.addEventListener('change', () => {
+      try {
+        localStorage.setItem(DESK_CARD_BG_OPACITY_KEY, deskCardBgOpacity.value);
+      } catch (e) {}
+      renderDeskCardPreviewContent();
+    });
+  }
+  if (btnUploadDeskCardCustomBg && fileDeskCardCustomBg) {
+    btnUploadDeskCardCustomBg.addEventListener('click', () => {
+      fileDeskCardCustomBg.value = '';
+      fileDeskCardCustomBg.click();
+    });
+    fileDeskCardCustomBg.addEventListener('change', async () => {
+      const file = fileDeskCardCustomBg.files && fileDeskCardCustomBg.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressDeskCardBgImageFile(file);
+        localStorage.setItem(DESK_CARD_CUSTOM_BG_KEY, dataUrl);
+        if (deskCardBgStyle) {
+          deskCardBgStyle.value = 'custom';
+          localStorage.setItem(DESK_CARD_BG_STYLE_KEY, 'custom');
+        }
+        renderDeskCardPreviewContent();
+      } catch (err) {
+        alert('Gagal memproses gambar background: ' + (err && err.message ? err.message : 'Format tidak didukung.'));
+      }
+    });
+  }
+  if (btnClearDeskCardCustomBg) {
+    btnClearDeskCardCustomBg.addEventListener('click', () => {
+      try {
+        localStorage.removeItem(DESK_CARD_CUSTOM_BG_KEY);
+      } catch (e) {}
+      renderDeskCardPreviewContent();
+    });
+  }
   if (deskCardPaperSize) {
     deskCardPaperSize.addEventListener('change', renderDeskCardPreviewContent);
   }
@@ -11078,10 +11258,18 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnCancelDeskCardPreview) btnCancelDeskCardPreview.addEventListener('click', closeDeskCardPreviewModal);
 
   if (btnDownloadDeskCardsDoc) {
-    btnDownloadDeskCardsDoc.addEventListener('click', () => {
+    btnDownloadDeskCardsDoc.addEventListener('click', async () => {
       const students = getFilteredDeskCardStudents();
       const opts = getDeskCardPrintOptions();
-      window.studentManager.downloadDeskCardsDoc(students, opts);
+      const prevHtml = btnDownloadDeskCardsDoc.innerHTML;
+      btnDownloadDeskCardsDoc.disabled = true;
+      btnDownloadDeskCardsDoc.innerHTML = '<span>⏳ Menyiapkan Word...</span>';
+      try {
+        await window.studentManager.downloadDeskCardsDoc(students, opts);
+      } finally {
+        btnDownloadDeskCardsDoc.disabled = false;
+        btnDownloadDeskCardsDoc.innerHTML = prevHtml;
+      }
     });
   }
 
@@ -11098,6 +11286,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnDownloadDeskCardsPerGroupPdf.addEventListener('click', async () => {
       const selectedFilter = deskCardClassFilter ? deskCardClassFilter.value : "ALL";
       const paperSize = deskCardPaperSize && deskCardPaperSize.value === 'A4' ? 'A4' : 'F4';
+      const bgOpts = getDeskCardBgOptions();
       const allStudents = window.studentManager.getAllStudents();
       const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
       const classes = window.studentManager.getAllClasses();
@@ -11121,6 +11310,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const students = getFilteredDeskCardStudents();
           await window.studentManager.downloadDeskCardsPdf(students, {
             paperSize,
+            ...bgOpts,
             roomLabel: rm,
             groupByClass: false,
             groupByRoom: false
@@ -11130,6 +11320,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const students = getFilteredDeskCardStudents();
           await window.studentManager.downloadDeskCardsPdf(students, {
             paperSize,
+            ...bgOpts,
             classLabel: selectedFilter,
             groupByClass: false,
             groupByRoom: false
@@ -11137,7 +11328,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (rooms.length > 0 && typeof window.studentManager.downloadDeskCardsPerRoomSeparatePdfs === 'function') {
           await window.studentManager.downloadDeskCardsPerRoomSeparatePdfs(
             allStudents,
-            { paperSize },
+            { paperSize, ...bgOpts },
             (done, total, rm) => {
               btnDownloadDeskCardsPerGroupPdf.innerHTML = `<span>⏳ PDF ${done}/${total} (${escapeHtmlSafe(rm)})...</span>`;
             }
@@ -11145,7 +11336,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           await window.studentManager.downloadDeskCardsPerClassSeparatePdfs(
             allStudents,
-            { paperSize },
+            { paperSize, ...bgOpts },
             (done, total, cls) => {
               btnDownloadDeskCardsPerGroupPdf.innerHTML = `<span>⏳ PDF ${done}/${total} (${escapeHtmlSafe(cls)})...</span>`;
             }
@@ -13917,6 +14108,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const res = await window.supabaseSync.pushAllSchoolState();
       await refreshSupabaseTablesHealthUI(url, key);
+      if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
       if (res.success) {
         alert("Konfigurasi Cloud disimpan & seluruh data sekolah (Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke Cloud!");
       } else {
@@ -13958,6 +14150,9 @@ document.addEventListener('DOMContentLoaded', () => {
       btnPushAllToCloud.disabled = false;
       btnPushAllToCloud.innerText = "☁️ Kirim Semua Data ke Cloud";
       refreshSupabaseTablesHealthUI();
+      if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
+      if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
+      if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
       if (res.success) {
         alert(`Sukses! ${res.count} kelompok data (Pengaturan/Token, Identitas/Logo, Jadwal, Bank Soal, Siswa, Guru) telah dikirim ke Cloud dan langsung terbaca di semua HP & Laptop.`);
       } else {
@@ -14082,6 +14277,9 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const res = await window.supabaseSync.migrateFallbackToDedicatedTables();
         await refreshSupabaseTablesHealthUI();
+        if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
+        if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
+        if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
         if (res && res.success) {
           alert(res.message);
         } else {
@@ -14130,7 +14328,11 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnExportFullBackup) {
     btnExportFullBackup.addEventListener('click', () => {
       const res = window.cbtAdmin.exportAllAppData();
-      if (!res.success) alert(res.message);
+      if (!res.success) {
+        alert(res.message);
+      } else if (res.missingKeysCount > 0) {
+        alert(`⚠️ Backup berhasil diunduh (${res.questionsCount} soal).\n\nPerhatian: Terdapat ${res.missingKeysCount} soal yang belum memiliki kunci jawaban di perangkat ini. Pastikan Anda mengunduh backup dalam keadaan Admin login & sinkronisasi Cloud hijau agar seluruh kunci jawaban ikut terbawa.`);
+      }
     });
   }
 
@@ -14163,6 +14365,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (cloudRes && cloudRes.cloudConnected) {
               if (cloudRes.questionsSynced) {
                 cloudNote = `\n• Cloud Database: ✅ Tersinkron (${cloudRes.syncedQuestionsCount} soal masuk ke cbt_questions)`;
+                if (typeof syncQuestionsFromCloud === 'function') {
+                  await syncQuestionsFromCloud(true, true);
+                }
               } else {
                 cloudNote = `\n• Cloud Database: ⚠️ Soal baru tersimpan lokal (${cloudRes.syncedQuestionsCount}/${res.questionsCount} terunggah: ${cloudRes.message || 'cek koneksi'}). Klik "☁️ Kirim Semua Data ke Cloud" setelah koneksi stabil.`;
               }
@@ -14177,15 +14382,22 @@ document.addEventListener('DOMContentLoaded', () => {
           if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
           if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
           if (typeof renderAdminSchedulesList === 'function') renderAdminSchedulesList();
+          if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
 
           btnTriggerImportFullBackup.disabled = false;
           btnTriggerImportFullBackup.innerHTML = origBtnHtml;
 
+          const activeMissingKeys = window.cbtAdmin && typeof window.cbtAdmin._countMissingKeysQuestions === 'function' && window.examEngine
+            ? window.cbtAdmin._countMissingKeysQuestions(window.examEngine.questions)
+            : (res.missingKeysCount || 0);
+          const keyWarn = activeMissingKeys > 0
+            ? `\n⚠️ Catatan Kunci Jawaban: File backup memuat ${res.missingKeysCount} soal tanpa kunci jawaban (${activeMissingKeys} soal saat ini masih belum berkunci). Cek menu Bank Soal → Cek Pra-Ujian.`
+            : '';
           const localWarn = res.localQuestionsPersisted === false
             ? '\n⚠️ Peringatan: Ukuran soal terlalu besar untuk cache browser lokal, pastikan Cloud tersinkron hijau!'
             : '';
 
-          alert(`Pemulihan Sukses!\n• Guru: ${res.teachersCount}\n• Siswa: ${res.studentsCount}\n• Jadwal: ${res.schedulesCount}\n• Soal: ${res.questionsCount}${cloudNote}${localWarn}`);
+          alert(`Pemulihan Sukses!\n• Guru: ${res.teachersCount}\n• Siswa: ${res.studentsCount}\n• Jadwal: ${res.schedulesCount}\n• Soal: ${res.questionsCount}${cloudNote}${keyWarn}${localWarn}`);
         } finally {
           btnTriggerImportFullBackup.disabled = false;
           btnTriggerImportFullBackup.innerHTML = origBtnHtml;
