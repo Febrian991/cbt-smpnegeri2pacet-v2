@@ -842,6 +842,16 @@ class SupabaseSyncManager {
 
   sortQuestionsList(list) {
     return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+      const sa = Number(a && a.sortOrder);
+      const sb = Number(b && b.sortOrder);
+      const hasSa = Number.isFinite(sa);
+      const hasSb = Number.isFinite(sb);
+      if (hasSa && hasSb && sa !== sb) {
+        return sa - sb;
+      }
+      if (hasSa !== hasSb) {
+        return hasSa ? -1 : 1;
+      }
       const na = Number(a && a.id);
       const nb = Number(b && b.id);
       if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) {
@@ -1028,9 +1038,10 @@ class SupabaseSyncManager {
 
         if (seedList.length > 0) {
           await this.upsertQuestionRows(seedList, { skipMigrationCheck: true, skipPendingMark: true });
+          await this.markQuestionsMigrationDoneRemote();
+          return true;
         }
-        await this.markQuestionsMigrationDoneRemote();
-        return true;
+        return false;
       } catch (e) {
         return false;
       } finally {
@@ -1347,8 +1358,12 @@ class SupabaseSyncManager {
   }
 
   async replaceAllQuestionRows(questionsArray) {
-    const validList = (Array.isArray(questionsArray) ? questionsArray : [])
+    let validList = (Array.isArray(questionsArray) ? questionsArray : [])
       .filter(q => q && q.id !== undefined && q.id !== null);
+
+    if (validList.length > 0 && typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+      validList = window.examEngine.ensureQuestionsSortOrder(validList, { preserveExisting: true });
+    }
 
     this.savePendingQuestionOps({ upserts: {}, deletes: {} });
     if (validList.length > 0) {
@@ -1887,6 +1902,18 @@ class SupabaseSyncManager {
     }
 
     if (mergedQuestions.length > 0) {
+      if (typeof window !== 'undefined' && window.examEngine) {
+        if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+          mergedQuestions = window.examEngine.ensureQuestionsSortOrder(mergedQuestions, { preserveExisting: true });
+        }
+        if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
+          const bound = window.examEngine.bindImplicitPassagesInOrder(mergedQuestions);
+          if (bound && Array.isArray(bound.list)) {
+            mergedQuestions = bound.list;
+          }
+        }
+        window.examEngine.saveQuestions(mergedQuestions, true);
+      }
       const qPush = await this.upsertQuestionRows(mergedQuestions, { skipMigrationCheck: true, skipPendingMark: true });
       try {
         const legacyMirror = !this.securityRpcMissing
@@ -1905,7 +1932,6 @@ class SupabaseSyncManager {
       }
     } else if (alreadyMigrated && remoteRows.length === 0 && localQuestions.length === 0) {
       await this.pushStateKey('cbt_questions', []);
-      await this.markQuestionsMigrationDoneRemote();
       pushed++;
     }
 
@@ -2066,9 +2092,6 @@ class SupabaseSyncManager {
             await this.upsertQuestionRows(stateMap.cbt_questions, { skipMigrationCheck: true, skipPendingMark: true });
             await this.markQuestionsMigrationDoneRemote();
           }
-          stateMap.cbt_questions_migrated = true;
-        } else if (qRes && qRes.success && remoteRows.length === 0 && localQuestions.length === 0 && await this.isQuestionsMigrationCompleted()) {
-          stateMap.cbt_questions = [];
           stateMap.cbt_questions_migrated = true;
         } else if (qRes && qRes.success && remoteRows.length === 0 && localQuestions.length > 0) {
           // PERLINDUNGAN ANTI-HAPUS: Cloud cbt_questions kosong (0 baris), JANGAN timpa soal lokal yang masih ada!

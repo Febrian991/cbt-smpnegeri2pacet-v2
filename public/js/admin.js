@@ -1287,8 +1287,13 @@ class CBTAdmin {
     const pText = richFields.passageText || (isPassage ? String(rawText || '').trim() : '');
     const pTitle = richFields.passageTitle || '';
 
+    const rawSortOrder = questionData.sortOrder !== undefined
+      ? Number(questionData.sortOrder)
+      : Number(existingQuestion?.sortOrder);
+
     const qObj = {
       id,
+      ...(Number.isFinite(rawSortOrder) ? { sortOrder: rawSortOrder } : {}),
       subject: String(questionData.subject || existingQuestion?.subject || "Umum").trim(),
       classLevel: String(questionData.classLevel || existingQuestion?.classLevel || "Semua Kelas").trim(),
       createdBy,
@@ -1348,18 +1353,25 @@ class CBTAdmin {
     const nowIso = new Date().toISOString();
     const span = Math.max(1, parseInt(passageSpan, 10) || 5);
     const updatedRows = [];
+    const updatedIdSet = new Set();
     let skippedCount = 0;
 
-    const nextList = [...window.examEngine.questions].map(q => {
+    const baseList = (window.examEngine && typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+      ? window.examEngine.ensureQuestionsSortOrder([...window.examEngine.questions], { preserveExisting: true })
+      : [...window.examEngine.questions];
+
+    const nextList = baseList.map(q => {
       if (!q || !idSet.has(String(q.id))) return q;
       if (!isAdmin && cur && !this._isQuestionOwnedByTeacher(q, cur)) {
         skippedCount += 1;
         return q;
       }
       const rawPassage = String(q.passageText || q.question || '').trim();
+      const gid = q.passageGroupId ? String(q.passageGroupId).trim() : `WACANA-${q.id}`;
       const converted = this._buildQuestionEntity({
         ...q,
         type: 'passage',
+        passageGroupId: gid,
         passageTitle: String(q.passageTitle || '').trim(),
         passageText: rawPassage,
         passageSpan: Math.max(1, parseInt(q.passageSpan || q.passageGroupSize || span, 10) || span),
@@ -1370,6 +1382,7 @@ class CBTAdmin {
       delete converted.statements;
       delete converted.optionTables;
       updatedRows.push(converted);
+      updatedIdSet.add(String(converted.id));
       return converted;
     });
 
@@ -1382,12 +1395,32 @@ class CBTAdmin {
       };
     }
 
-    window.examEngine.saveQuestions(nextList, true);
+    const finalList = (window.examEngine && typeof window.examEngine.bindImplicitPassagesInOrder === 'function')
+      ? (() => {
+          const bound = window.examEngine.bindImplicitPassagesInOrder(nextList);
+          if (bound && Array.isArray(bound.changedItems)) {
+            bound.changedItems.forEach(item => {
+              if (!item) return;
+              const k = String(item.id);
+              if (!updatedIdSet.has(k)) {
+                updatedIdSet.add(k);
+                updatedRows.push({ ...item, updatedAt: nowIso });
+              } else {
+                const idx = updatedRows.findIndex(r => String(r.id) === k);
+                if (idx !== -1) updatedRows[idx] = { ...item, updatedAt: nowIso };
+              }
+            });
+          }
+          return bound && Array.isArray(bound.list) ? bound.list : nextList;
+        })()
+      : nextList;
+
+    window.examEngine.saveQuestions(finalList, true);
     if (typeof window !== 'undefined' && window.supabaseSync) {
       if (typeof window.supabaseSync.upsertQuestionRows === 'function') {
-        window.supabaseSync.upsertQuestionRows(updatedRows, { seedFallback: nextList });
+        window.supabaseSync.upsertQuestionRows(updatedRows, { seedFallback: finalList });
       } else if (typeof window.supabaseSync.upsertQuestionRow === 'function') {
-        updatedRows.forEach(row => window.supabaseSync.upsertQuestionRow(row, nextList));
+        updatedRows.forEach(row => window.supabaseSync.upsertQuestionRow(row, finalList));
       }
     }
     return { success: true, count: updatedRows.length, skippedCount, questions: updatedRows };
@@ -1397,15 +1430,34 @@ class CBTAdmin {
     return this.convertQuestionsBatchToPassage([id], options.passageSpan || 5);
   }
 
+  _getNextQuestionSortOrder(existingList = []) {
+    let maxOrder = 0;
+    (Array.isArray(existingList) ? existingList : []).forEach((q, idx) => {
+      const s = Number(q && q.sortOrder);
+      if (Number.isFinite(s)) {
+        if (s > maxOrder) maxOrder = s;
+      } else if (idx + 1 > maxOrder) {
+        maxOrder = idx + 1;
+      }
+    });
+    return maxOrder + 1;
+  }
+
   addQuestion(questionData) {
-    const existing = [...window.examEngine.questions];
+    const rawExisting = [...window.examEngine.questions];
+    const existing = (typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+      ? window.examEngine.ensureQuestionsSortOrder(rawExisting, { preserveExisting: true })
+      : rawExisting;
     const newId = typeof window.examEngine.generateUniqueQuestionId === 'function'
       ? window.examEngine.generateUniqueQuestionId(existing)
       : (Date.now() * 1000 + Math.floor(Math.random() * 1000));
     const cur = this.getCurrentTeacher();
     const nowIso = new Date().toISOString();
+    const nextSortOrder = (questionData && Number.isFinite(Number(questionData.sortOrder)))
+      ? Number(questionData.sortOrder)
+      : this._getNextQuestionSortOrder(existing);
 
-    const newQ = this._buildQuestionEntity(questionData, newId, cur, nowIso, null);
+    const newQ = this._buildQuestionEntity({ ...questionData, sortOrder: nextSortOrder }, newId, cur, nowIso, null);
     const questions = [...existing, newQ];
     window.examEngine.saveQuestions(questions, true);
 
@@ -1419,7 +1471,10 @@ class CBTAdmin {
     if (!Array.isArray(questionsDataList) || questionsDataList.length === 0) {
       return { success: false, count: 0, questions: [], message: 'Daftar soal masih kosong.' };
     }
-    const existing = [...window.examEngine.questions];
+    const rawExisting = [...window.examEngine.questions];
+    const existing = (typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+      ? window.examEngine.ensureQuestionsSortOrder(rawExisting, { preserveExisting: true })
+      : rawExisting;
     const usedIds = new Set(existing.map(q => (q && q.id !== undefined && q.id !== null ? String(q.id) : '')));
     let nextId = Date.now() * 1000 + Math.floor(Math.random() * 500);
     const allocId = () => {
@@ -1431,8 +1486,23 @@ class CBTAdmin {
     };
     const cur = this.getCurrentTeacher();
     const nowIso = new Date().toISOString();
+    let nextOrder = this._getNextQuestionSortOrder(existing);
 
-    const createdList = questionsDataList.map(qd => this._buildQuestionEntity(qd, allocId(), cur, nowIso, null));
+    let createdList = questionsDataList.map(qd => {
+      const assignedOrder = (qd && Number.isFinite(Number(qd.sortOrder)))
+        ? Number(qd.sortOrder)
+        : nextOrder++;
+      if (assignedOrder >= nextOrder) nextOrder = assignedOrder + 1;
+      return this._buildQuestionEntity({ ...qd, sortOrder: assignedOrder }, allocId(), cur, nowIso, null);
+    });
+
+    if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
+      const bound = window.examEngine.bindImplicitPassagesInOrder(createdList);
+      if (bound && Array.isArray(bound.list)) {
+        createdList = bound.list;
+      }
+    }
+
     const merged = [...existing, ...createdList];
     window.examEngine.saveQuestions(merged, true);
 
@@ -1652,8 +1722,9 @@ class CBTAdmin {
 
   resetToDefaultQuestions() {
     const nowIso = new Date().toISOString();
-    const defaults = (typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : []).map(q => ({
+    const defaults = (typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : []).map((q, idx) => ({
       ...q,
+      sortOrder: idx + 1,
       options: Array.isArray(q.options) ? q.options.map(o => ({ ...o })) : undefined,
       correctAnswer: Array.isArray(q.correctAnswer) ? [...q.correctAnswer] : q.correctAnswer,
       statements: Array.isArray(q.statements) ? q.statements.map(s => ({ ...s })) : undefined,
@@ -1676,8 +1747,12 @@ class CBTAdmin {
     const onlyMissingSubjects = options.onlyMissingSubjects !== false;
     const targetSubjectFilter = options.targetSubject && options.targetSubject !== 'ALL' ? String(options.targetSubject).trim() : null;
 
-    const existing = Array.isArray(window.examEngine.questions) ? [...window.examEngine.questions] : [];
+    const rawExisting = Array.isArray(window.examEngine.questions) ? [...window.examEngine.questions] : [];
+    const existing = typeof window.examEngine.ensureQuestionsSortOrder === 'function'
+      ? window.examEngine.ensureQuestionsSortOrder(rawExisting, { preserveExisting: true })
+      : rawExisting;
     const workingList = [...existing];
+    let nextTrialSortOrder = this._getNextQuestionSortOrder(workingList);
     const usedIds = new Set(workingList.map(q => (q && q.id !== undefined && q.id !== null ? String(q.id) : '')));
     let nextId = Date.now() * 1000 + Math.floor(Math.random() * 500);
     const allocId = () => {
@@ -1781,6 +1856,7 @@ class CBTAdmin {
         matchedTemplates.forEach(tpl => {
           const clone = {
             id: allocId(),
+            sortOrder: nextTrialSortOrder++,
             subject: subj,
             classLevel,
             createdBy: creatorName,
@@ -1864,7 +1940,10 @@ class CBTAdmin {
   }
 
   exportQuestionsJSON(subjectFilter = 'ALL', classFilter = 'ALL', categoryFilter = 'ALL') {
-    const toExport = this.getQuestionsFiltered(subjectFilter, classFilter, categoryFilter);
+    const rawExport = this.getQuestionsFiltered(subjectFilter, classFilter, categoryFilter);
+    const toExport = (window.examEngine && typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+      ? window.examEngine.ensureQuestionsSortOrder(rawExport, { preserveExisting: true })
+      : rawExport;
     if (!toExport || toExport.length === 0) {
       alert("Tidak ada butir soal yang cocok dengan filter untuk diekspor.");
       return;
@@ -1888,15 +1967,23 @@ class CBTAdmin {
     try {
       const parsed = JSON.parse(jsonString);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const existing = [...window.examEngine.questions];
+        const rawExisting = [...window.examEngine.questions];
+        const existing = (typeof window.examEngine.ensureQuestionsSortOrder === 'function')
+          ? window.examEngine.ensureQuestionsSortOrder(rawExisting, { preserveExisting: true })
+          : rawExisting;
         const usedIds = new Set(existing.map(q => (q && q.id !== undefined && q.id !== null ? String(q.id) : '')));
         let nextId = Date.now() * 1000 + Math.floor(Math.random() * 500);
         const nowIso = new Date().toISOString();
         const fallbackSub = (defaultSubject && defaultSubject !== 'ALL' && defaultSubject !== 'UMUM') ? defaultSubject : 'Umum';
         const fallbackCls = (defaultClassLevel && defaultClassLevel !== 'ALL') ? defaultClassLevel : 'Semua Kelas';
+        let nextSortOrder = this._getNextQuestionSortOrder(existing);
+
+        const orderedParsed = parsed.every(it => it && Number.isFinite(Number(it.sortOrder)))
+          ? [...parsed].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))
+          : parsed;
 
         const cur = this.getCurrentTeacher();
-        const normalized = parsed.map(item => {
+        let normalized = orderedParsed.map(item => {
           while (usedIds.has(String(nextId))) {
             nextId += 1;
           }
@@ -1912,9 +1999,11 @@ class CBTAdmin {
               : es.toLowerCase() === itemSub.toLowerCase();
           });
           const fallbackWeight = matchedSubjQ ? (parseInt(matchedSubjQ.weight, 10) || 25) : 25;
+          const assignedSortOrder = nextSortOrder++;
           return {
             ...item,
             id: assignedId,
+            sortOrder: assignedSortOrder,
             weight: Math.max(1, parseInt(item.weight, 10) || fallbackWeight),
             subject: itemSub,
             classLevel: item.classLevel ? String(item.classLevel).trim() : fallbackCls,
@@ -1924,6 +2013,13 @@ class CBTAdmin {
             updatedAt: nowIso
           };
         });
+
+        if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
+          const bound = window.examEngine.bindImplicitPassagesInOrder(normalized);
+          if (bound && Array.isArray(bound.list)) {
+            normalized = bound.list;
+          }
+        }
 
         window.examEngine.saveQuestions([...existing, ...normalized], true);
         if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.upsertQuestionRows === 'function') {
@@ -3722,6 +3818,12 @@ class CBTAdmin {
       return { success: false, message: "Hanya Admin yang dapat mengekspor backup penuh!" };
     }
 
+    const exportedQuestions = window.examEngine
+      ? (typeof window.examEngine.ensureQuestionsSortOrder === 'function'
+          ? window.examEngine.ensureQuestionsSortOrder(window.examEngine.questions, { preserveExisting: true })
+          : window.examEngine.questions)
+      : [];
+
     const backup = {
       version: "3.1",
       exportedAt: new Date().toISOString(),
@@ -3730,7 +3832,7 @@ class CBTAdmin {
         cbt_teachers_list: this.teachers,
         cbt_students_list: window.studentManager ? window.studentManager.getAllStudents() : [],
         cbt_exam_schedules: this.schedules,
-        cbt_questions: window.examEngine ? window.examEngine.questions : [],
+        cbt_questions: exportedQuestions,
         cbt_config: window.examEngine ? window.examEngine.config : {},
         cbt_school_config: this.getSchoolConfig(),
         cbt_supabase_config: window.supabaseSync ? window.supabaseSync.getConfig() : {},
@@ -3797,9 +3899,22 @@ class CBTAdmin {
         } catch (eRes) {}
       }
 
-      const restoredQuestions = Array.isArray(d.cbt_questions) ? d.cbt_questions : [];
+      let restoredQuestions = Array.isArray(d.cbt_questions) ? d.cbt_questions : [];
       let localQuestionsPersisted = true;
       if (restoredQuestions.length > 0 && window.examEngine) {
+        const allHaveOrder = restoredQuestions.every(q => q && Number.isFinite(Number(q.sortOrder)));
+        if (allHaveOrder && typeof window.examEngine.sortQuestionsByOrder === 'function') {
+          restoredQuestions = window.examEngine.sortQuestionsByOrder(restoredQuestions);
+        } else if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+          // Backup lama tanpa sortOrder: kunci urutan persis sesuai posisi array di file backup!
+          restoredQuestions = window.examEngine.ensureQuestionsSortOrder(restoredQuestions, { resequence: true });
+        }
+        if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
+          const bound = window.examEngine.bindImplicitPassagesInOrder(restoredQuestions);
+          if (bound && Array.isArray(bound.list)) {
+            restoredQuestions = bound.list;
+          }
+        }
         window.examEngine.saveQuestions(restoredQuestions, true);
         localQuestionsPersisted = window.examEngine.lastQuestionsPersistOk !== false;
         if (typeof window !== 'undefined' && window.supabaseSync) {

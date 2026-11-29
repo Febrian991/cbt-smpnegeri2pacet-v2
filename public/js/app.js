@@ -164,8 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.cbtAdmin.saveSchedules(schedPayload, true);
       changed = true;
     }
-    const localQCount = (window.examEngine && Array.isArray(window.examEngine.questions)) ? window.examEngine.questions.length : 0;
-    if (!isPengawas && Array.isArray(stateMap.cbt_questions) && (stateMap.cbt_questions.length > 0 || (stateMap.cbt_questions_migrated === true && localQCount === 0)) && window.examEngine) {
+    if (!isPengawas && Array.isArray(stateMap.cbt_questions) && stateMap.cbt_questions.length > 0 && window.examEngine) {
       if (typeof window.examEngine.applyRemoteQuestions === 'function') {
         window.examEngine.applyRemoteQuestions(stateMap.cbt_questions);
       } else {
@@ -14175,6 +14174,9 @@ document.addEventListener('DOMContentLoaded', () => {
           if (typeof refreshSupabaseTablesHealthUI === 'function') {
             refreshSupabaseTablesHealthUI();
           }
+          if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
+          if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
+          if (typeof renderAdminSchedulesList === 'function') renderAdminSchedulesList();
 
           btnTriggerImportFullBackup.disabled = false;
           btnTriggerImportFullBackup.innerHTML = origBtnHtml;

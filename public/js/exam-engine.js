@@ -587,11 +587,13 @@ class ExamEngine {
     }
 
     if (isStaff) {
-      this._persistQuestionsSafe(sourceList);
-      return sourceList;
+      const orderedSource = this.ensureQuestionsSortOrder(sourceList, { preserveExisting: true });
+      this._persistQuestionsSafe(orderedSource);
+      return orderedSource;
     }
 
-    const stripped = sourceList.map(q => this.stripQuestionKeys(q));
+    const orderedSource = this.ensureQuestionsSortOrder(sourceList, { preserveExisting: true });
+    const stripped = orderedSource.map(q => this.stripQuestionKeys(q));
     this._persistQuestionsSafe(stripped);
     return stripped;
   }
@@ -746,12 +748,164 @@ class ExamEngine {
     return candidate;
   }
 
+  ensureQuestionsSortOrder(questionsList, options = {}) {
+    const arr = Array.isArray(questionsList) ? questionsList : [];
+    const preserveExisting = options.preserveExisting !== false;
+    const resequence = Boolean(options.resequence);
+
+    if (resequence) {
+      return arr.map((q, idx) => {
+        if (!q || typeof q !== 'object') return q;
+        return Number(q.sortOrder) === (idx + 1) ? q : { ...q, sortOrder: idx + 1 };
+      });
+    }
+
+    let maxOrder = 0;
+    if (preserveExisting) {
+      arr.forEach(q => {
+        const s = Number(q && q.sortOrder);
+        if (Number.isFinite(s) && s > maxOrder) {
+          maxOrder = s;
+        }
+      });
+    }
+
+    const allHaveOrder = preserveExisting && arr.every(q => q && Number.isFinite(Number(q.sortOrder)));
+    if (allHaveOrder) {
+      return arr;
+    }
+
+    // Backfill missing sortOrder while keeping existing ordered items intact and appending/preserving array positions
+    let cursor = 0;
+    const usedOrders = new Set();
+    if (preserveExisting) {
+      arr.forEach(q => {
+        const s = Number(q && q.sortOrder);
+        if (Number.isFinite(s)) usedOrders.add(s);
+      });
+    }
+
+    return arr.map((q) => {
+      if (!q || typeof q !== 'object') return q;
+      const existingOrder = Number(q.sortOrder);
+      if (preserveExisting && Number.isFinite(existingOrder)) {
+        cursor = Math.max(cursor, existingOrder);
+        return q;
+      }
+      let nextOrder = Math.max(cursor + 1, 1);
+      while (usedOrders.has(nextOrder)) {
+        nextOrder += 1;
+      }
+      usedOrders.add(nextOrder);
+      cursor = nextOrder;
+      return { ...q, sortOrder: nextOrder };
+    });
+  }
+
+  sortQuestionsByOrder(questionsList) {
+    const arr = Array.isArray(questionsList) ? [...questionsList] : [];
+    return arr.sort((a, b) => {
+      const sa = Number(a && a.sortOrder);
+      const sb = Number(b && b.sortOrder);
+      const hasSa = Number.isFinite(sa);
+      const hasSb = Number.isFinite(sb);
+      if (hasSa && hasSb && sa !== sb) return sa - sb;
+      if (hasSa !== hasSb) return hasSa ? -1 : 1;
+      const na = Number(a && a.id);
+      const nb = Number(b && b.id);
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+    });
+  }
+
+  bindImplicitPassagesInOrder(rawList = []) {
+    const arr = Array.isArray(rawList) ? rawList : [];
+    if (arr.length === 0) return { list: [], changedItems: [] };
+
+    const cloned = arr.map(item => (item && typeof item === 'object' ? { ...item } : item));
+    const changedIndices = new Set();
+
+    cloned.forEach((p, idx) => {
+      if (!this.isPassageItem(p)) return;
+      const explicitGid = p.passageGroupId ? String(p.passageGroupId).trim() : '';
+
+      if (explicitGid) {
+        const existingChildren = cloned.filter((cand, cIdx) =>
+          cIdx !== idx && cand && !this.isPassageItem(cand) && String(cand.passageGroupId || '').trim() === explicitGid
+        );
+        if (existingChildren.length > 0) {
+          existingChildren.forEach((child, cOrderIdx) => {
+            if (!child.passageOrder) {
+              child.passageOrder = cOrderIdx + 1;
+              const realIdx = cloned.indexOf(child);
+              if (realIdx !== -1) changedIndices.add(realIdx);
+            }
+          });
+          return;
+        }
+      }
+
+      const span = Math.max(1, parseInt(p.passageSpan || p.passageGroupSize, 10) || 5);
+      const pSub = String(p.subject || '').trim();
+      const targetIndices = [];
+
+      for (let j = idx + 1; j < cloned.length && targetIndices.length < span; j++) {
+        const cand = cloned[j];
+        if (!cand) continue;
+        if (this.isPassageItem(cand)) break;
+        const candSub = String(cand.subject || '').trim();
+        if (pSub && candSub && !this.matchesSubject(candSub, pSub)) {
+          if (targetIndices.length > 0) break;
+          continue;
+        }
+        const candGid = String(cand.passageGroupId || '').trim();
+        if (candGid && candGid !== explicitGid) {
+          if (targetIndices.length > 0) break;
+          continue;
+        }
+        targetIndices.push(j);
+      }
+
+      if (targetIndices.length > 0) {
+        const gid = explicitGid || `WACANA-${p.id || idx}`;
+        const pTitle = String(p.passageTitle || '').trim();
+        const pText = String(p.passageText || p.question || '').trim();
+        const pImg = p.passageImage || p.image || '';
+        const pTbl = p.passageTable || p.tableData || null;
+        const pChart = p.passageChart || p.chartData || null;
+
+        if (p.passageGroupId !== gid) {
+          p.passageGroupId = gid;
+          changedIndices.add(idx);
+        }
+
+        targetIndices.forEach((tIdx, orderIdx) => {
+          const target = cloned[tIdx];
+          if (!target) return;
+          target.passageGroupId = gid;
+          if (!target.passageTitle && pTitle) target.passageTitle = pTitle;
+          if (!target.passageText && pText) target.passageText = pText;
+          if (!target.passageImage && pImg) target.passageImage = pImg;
+          if (!target.passageTable && pTbl) target.passageTable = pTbl;
+          if (!target.passageChart && pChart) target.passageChart = pChart;
+          target.passageOrder = orderIdx + 1;
+          target.passageGroupSize = targetIndices.length;
+          changedIndices.add(tIdx);
+        });
+      }
+    });
+
+    const changedItems = Array.from(changedIndices).map(i => cloned[i]).filter(Boolean);
+    return { list: cloned, changedItems };
+  }
+
   applyRemoteQuestions(remoteQuestions) {
     if (!Array.isArray(remoteQuestions)) return this.questions;
     let nextList = remoteQuestions;
     if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === 'function') {
       nextList = window.supabaseSync.applyPendingQuestionOverlay(remoteQuestions);
     }
+    nextList = this.sortQuestionsByOrder(nextList);
     this.saveQuestions(nextList, true);
     return this.questions;
   }
@@ -775,8 +929,8 @@ class ExamEngine {
       return !this.matchesSubject(q.subject, cleanSub);
     });
 
-    const combined = [...preserved, ...nextSubjectRows];
-    const normalized = this.normalizeQuestionsList(combined);
+    const combined = this.sortQuestionsByOrder([...preserved, ...nextSubjectRows]);
+    const normalized = this.ensureQuestionsSortOrder(this.normalizeQuestionsList(combined), { preserveExisting: true });
     normalized.forEach(q => _stashQuestionKey(q));
 
     if (this.isPrivilegedStaffMode()) {
@@ -790,7 +944,7 @@ class ExamEngine {
   }
 
   saveQuestions(newQuestions, skipCloudPush = false) {
-    const normalized = this.normalizeQuestionsList(newQuestions);
+    const normalized = this.ensureQuestionsSortOrder(this.normalizeQuestionsList(newQuestions), { preserveExisting: true });
     normalized.forEach(q => _stashQuestionKey(q));
 
     if (this.isPrivilegedStaffMode()) {
@@ -958,25 +1112,30 @@ class ExamEngine {
 
   groupPassageQuestionsOrder(list = []) {
     if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? list : [];
+    const baseSorted = this.sortQuestionsByOrder(list);
     const groupedBuckets = new Map();
-    list.forEach(q => {
+    baseSorted.forEach(q => {
       const gid = q && q.passageGroupId ? String(q.passageGroupId).trim() : '';
       if (gid) {
         if (!groupedBuckets.has(gid)) groupedBuckets.set(gid, []);
         groupedBuckets.get(gid).push(q);
       }
     });
-    if (groupedBuckets.size === 0) return list;
+    if (groupedBuckets.size === 0) return baseSorted;
     groupedBuckets.forEach(bucket => {
       bucket.sort((a, b) => {
         const oa = this.isPassageItem(a) ? -1 : (Number(a.passageOrder) || 0);
         const ob = this.isPassageItem(b) ? -1 : (Number(b.passageOrder) || 0);
-        return oa - ob;
+        if (oa !== ob) return oa - ob;
+        const sa = Number(a && a.sortOrder);
+        const sb = Number(b && b.sortOrder);
+        if (Number.isFinite(sa) && Number.isFinite(sb) && sa !== sb) return sa - sb;
+        return 0;
       });
     });
     const emitted = new Set();
     const ordered = [];
-    list.forEach(q => {
+    baseSorted.forEach(q => {
       const gid = q && q.passageGroupId ? String(q.passageGroupId).trim() : '';
       if (!gid) {
         ordered.push(q);
