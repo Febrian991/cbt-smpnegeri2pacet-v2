@@ -3837,15 +3837,352 @@ class CBTAdmin {
     }
     if (t === 'multiple') {
       const ans = Array.isArray(q.correctAnswer)
-        ? q.correctAnswer.filter(Boolean)
-        : (q.correctAnswer ? [q.correctAnswer] : []);
+        ? q.correctAnswer.filter(v => v !== undefined && v !== null && String(v).trim() !== '')
+        : ((q.correctAnswer !== undefined && q.correctAnswer !== null && String(q.correctAnswer).trim() !== '') ? [q.correctAnswer] : []);
       return ans.length > 0;
     }
-    return Boolean(String(q.correctAnswer || '').trim());
+    return q.correctAnswer !== undefined && q.correctAnswer !== null && String(q.correctAnswer).trim() !== '';
   }
 
   _countMissingKeysQuestions(list = []) {
     return (Array.isArray(list) ? list : []).filter(q => q && !this.isPassageItem(q) && !this._hasQuestionKeyMaterial(q)).length;
+  }
+
+  _normalizeKeyMatchText(txt) {
+    return String(txt || '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .replace(/^\d{1,3}[\.\)\-]\s+/, '')
+      .trim();
+  }
+
+  _buildQuestionOptionsSignature(q) {
+    if (!q || typeof q !== 'object') return '';
+    if (Array.isArray(q.options) && q.options.length > 0) {
+      return q.options
+        .map(o => this._normalizeKeyMatchText(o && (o.text !== undefined ? o.text : o)))
+        .join('||')
+        .trim();
+    }
+    if (Array.isArray(q.statements) && q.statements.length > 0) {
+      return q.statements
+        .map(s => this._normalizeKeyMatchText(s && s.text))
+        .join('||')
+        .trim();
+    }
+    return '';
+  }
+
+  _extractKeyDonorsFromVaultPayload(keyVaultPayload) {
+    if (!keyVaultPayload) return [];
+    const list = [];
+    if (Array.isArray(keyVaultPayload)) {
+      keyVaultPayload.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const id = item.id !== undefined ? item.id : item.question_key;
+        if (id === undefined || id === null) return;
+        list.push({
+          id,
+          subject: item.subject || 'umum',
+          type: item.type || item.q_type || 'single',
+          question: item.question || '',
+          options: Array.isArray(item.options) ? item.options : undefined,
+          sortOrder: item.sortOrder,
+          correctAnswer: item.correctAnswer !== undefined ? item.correctAnswer : item.correct_answer,
+          statements: item.statements
+        });
+      });
+    } else if (typeof keyVaultPayload === 'object') {
+      Object.entries(keyVaultPayload).forEach(([id, item]) => {
+        if (!item || typeof item !== 'object') return;
+        list.push({
+          id,
+          subject: item.subject || 'umum',
+          type: item.type || item.q_type || 'single',
+          question: item.question || '',
+          options: Array.isArray(item.options) ? item.options : undefined,
+          sortOrder: item.sortOrder,
+          correctAnswer: item.correctAnswer !== undefined ? item.correctAnswer : item.correct_answer,
+          statements: item.statements
+        });
+      });
+    }
+    return list.filter(d => !this.isPassageItem(d) && this._hasQuestionKeyMaterial(d));
+  }
+
+  _patchQuestionKeysFromDonor(targetQ, donorQ, stampIso = null) {
+    if (!targetQ || !donorQ || this.isPassageItem(targetQ) || this._hasQuestionKeyMaterial(targetQ) || !this._hasQuestionKeyMaterial(donorQ)) {
+      return { patched: targetQ, changed: false };
+    }
+    const patched = { ...targetQ };
+    if (stampIso) patched.updatedAt = stampIso;
+
+    if (donorQ.correctAnswer !== undefined && donorQ.correctAnswer !== null) {
+      patched.correctAnswer = Array.isArray(donorQ.correctAnswer)
+        ? [...donorQ.correctAnswer]
+        : donorQ.correctAnswer;
+    }
+
+    if (Array.isArray(patched.statements) && Array.isArray(donorQ.statements)) {
+      const donorById = new Map();
+      const donorByText = new Map();
+      donorQ.statements.forEach(s => {
+        if (!s || s.correct === undefined || s.correct === null || String(s.correct).trim() === '') return;
+        const sid = String(s.id || '').trim();
+        if (sid) donorById.set(sid, s.correct);
+        const stxt = this._normalizeKeyMatchText(s.text);
+        if (stxt && !donorByText.has(stxt)) donorByText.set(stxt, s.correct);
+      });
+      const sameLen = patched.statements.length === donorQ.statements.length;
+      patched.statements = patched.statements.map((s, sIdx) => {
+        if (s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase())) {
+          return s;
+        }
+        const sid = String(s && s.id || '').trim();
+        const stxt = this._normalizeKeyMatchText(s && s.text);
+        const corr = (sid && donorById.has(sid) ? donorById.get(sid) : undefined)
+          ?? (stxt && donorByText.has(stxt) ? donorByText.get(stxt) : undefined)
+          ?? (sameLen && donorQ.statements[sIdx] ? donorQ.statements[sIdx].correct : undefined);
+        return corr !== undefined ? { ...s, correct: corr } : s;
+      });
+    }
+
+    const changed = this._hasQuestionKeyMaterial(patched);
+    return { patched: changed ? patched : targetQ, changed };
+  }
+
+  // Migrasi & pemetaan ulang kunci jawaban: kebal pergantian ID soal, pergeseran indeks/sortOrder, & pergeseran ID pernyataan B/S
+  migrateAndRemapQuestionKeys(targetQuestions = [], donorSources = [], options = {}) {
+    const stampIso = options && options.stampUpdatedAt === false ? null : (options.nowIso || new Date().toISOString());
+    const targets = (Array.isArray(targetQuestions) ? targetQuestions : []).map(q => (q && typeof q === 'object' ? { ...q } : q));
+    const rawDonors = [
+      ...(Array.isArray(donorSources) ? donorSources : []),
+      ...targets
+    ].filter(d => d && typeof d === 'object' && !this.isPassageItem(d) && this._hasQuestionKeyMaterial(d));
+
+    const normSub = (q) => String(q && q.subject || 'umum').trim().toLowerCase();
+    const normType = (q) => String(q && q.type || 'single').trim().toLowerCase();
+    const parseOrder = (q, fallbackIdx) => {
+      const n = Number(q && q.sortOrder);
+      return Number.isFinite(n) && n >= 1 ? n : (fallbackIdx + 1);
+    };
+
+    const donorById = new Map();
+    const donorByText = new Map();
+    const donorByOpts = new Map();
+    const donorsMeta = [];
+
+    rawDonors.forEach((d, idx) => {
+      const sid = d.id !== undefined && d.id !== null ? String(d.id) : '';
+      if (sid && !donorById.has(sid)) donorById.set(sid, d);
+
+      const sub = normSub(d);
+      const typ = normType(d);
+      const txt = this._normalizeKeyMatchText(d.question);
+      const opts = this._buildQuestionOptionsSignature(d);
+      const ord = parseOrder(d, idx);
+
+      donorsMeta.push({ d, sid, sub, typ, txt, opts, ord });
+
+      if (txt.length >= 6) {
+        const tk = `${sub}__${typ}__${txt}`;
+        if (!donorByText.has(tk)) donorByText.set(tk, []);
+        donorByText.get(tk).push({ d, opts, ord });
+      }
+      if (opts.length >= 8) {
+        const ok = `${sub}__${typ}__${opts}`;
+        if (!donorByOpts.has(ok)) donorByOpts.set(ok, []);
+        donorByOpts.get(ok).push({ d, ord });
+      }
+    });
+
+    const targetIdSet = new Set(targets.filter(q => q && q.id !== undefined && q.id !== null).map(q => String(q.id)));
+    const usedOrphanIds = new Set();
+    const stats = {
+      totalMissingBefore: 0,
+      byId: 0,
+      byText: 0,
+      byOptions: 0,
+      byIndexShift: 0,
+      totalRemapped: 0,
+      remainingMissing: 0,
+      changedQuestions: []
+    };
+
+    const unmappedTargets = [];
+    const mappedList = targets.map((tq, tIdx) => {
+      if (!tq || typeof tq !== 'object' || this.isPassageItem(tq)) return tq;
+      if (this._hasQuestionKeyMaterial(tq)) return tq;
+
+      stats.totalMissingBefore++;
+      const tid = tq.id !== undefined && tq.id !== null ? String(tq.id) : '';
+      const sub = normSub(tq);
+      const typ = normType(tq);
+      const txt = this._normalizeKeyMatchText(tq.question);
+      const opts = this._buildQuestionOptionsSignature(tq);
+      const ord = parseOrder(tq, tIdx);
+
+      let donor = null;
+      let tier = '';
+
+      if (tid && donorById.has(tid)) {
+        donor = donorById.get(tid);
+        tier = 'byId';
+      }
+      if (!donor && txt.length >= 6) {
+        const candidates = donorByText.get(`${sub}__${typ}__${txt}`);
+        if (Array.isArray(candidates) && candidates.length > 0) {
+          const ranked = [...candidates].sort((a, b) => {
+            const optA = opts && a.opts === opts ? 0 : 1;
+            const optB = opts && b.opts === opts ? 0 : 1;
+            if (optA !== optB) return optA - optB;
+            return Math.abs(a.ord - ord) - Math.abs(b.ord - ord);
+          });
+          donor = ranked[0].d;
+          tier = 'byText';
+        }
+      }
+      if (!donor && opts.length >= 8) {
+        const candidates = donorByOpts.get(`${sub}__${typ}__${opts}`);
+        if (Array.isArray(candidates) && candidates.length > 0) {
+          const ranked = [...candidates].sort((a, b) => Math.abs(a.ord - ord) - Math.abs(b.ord - ord));
+          donor = ranked[0].d;
+          tier = 'byOptions';
+        }
+      }
+
+      if (donor) {
+        const res = this._patchQuestionKeysFromDonor(tq, donor, stampIso);
+        if (res.changed) {
+          if (donor.id !== undefined && donor.id !== null) usedOrphanIds.add(String(donor.id));
+          stats[tier]++;
+          stats.totalRemapped++;
+          stats.changedQuestions.push(res.patched);
+          return res.patched;
+        }
+      }
+
+      unmappedTargets.push({ idx: tIdx, sub, typ, txt, ord });
+      return tq;
+    });
+
+    // Tier 4: Pemetaan ulang pergeseran indeks / urutan (ketika ID soal berubah atau nomor urut bergeser dalam mapel & tipe yang sama)
+    if (unmappedTargets.length > 0) {
+      const orphanDonorsByGroup = new Map();
+      donorsMeta.forEach(item => {
+        if (!item.sid || targetIdSet.has(item.sid) || usedOrphanIds.has(item.sid)) return;
+        const gk = `${item.sub}__${item.typ}`;
+        if (!orphanDonorsByGroup.has(gk)) orphanDonorsByGroup.set(gk, []);
+        orphanDonorsByGroup.get(gk).push(item);
+      });
+      orphanDonorsByGroup.forEach(arr => arr.sort((a, b) => a.ord - b.ord));
+
+      const targetsByGroup = new Map();
+      unmappedTargets.forEach(item => {
+        const gk = `${item.sub}__${item.typ}`;
+        if (!targetsByGroup.has(gk)) targetsByGroup.set(gk, []);
+        targetsByGroup.get(gk).push(item);
+      });
+
+      const stemsCompatible = (aTxt, bTxt) => {
+        if (!aTxt || !bTxt || aTxt.length < 12 || bTxt.length < 12) return true;
+        if (aTxt.slice(0, 18) === bTxt.slice(0, 18)) return true;
+        const tokA = new Set(aTxt.split(' ').filter(w => w.length >= 3));
+        const tokB = new Set(bTxt.split(' ').filter(w => w.length >= 3));
+        if (tokA.size === 0 || tokB.size === 0) return true;
+        let overlap = 0;
+        tokA.forEach(w => { if (tokB.has(w)) overlap++; });
+        return (overlap / Math.min(tokA.size, tokB.size)) >= 0.45;
+      };
+
+      targetsByGroup.forEach((groupTargets, gk) => {
+        const groupDonors = orphanDonorsByGroup.get(gk);
+        if (!groupDonors || groupDonors.length === 0) return;
+        groupTargets.sort((a, b) => a.ord - b.ord);
+
+        // Deteksi offset pergeseran indeks dominan (mis. semua soal tergeser +1 karena sisipan wacana)
+        const deltaFreq = new Map();
+        groupTargets.forEach((tItem, posIdx) => {
+          const dItem = groupDonors[posIdx];
+          if (dItem) {
+            const delta = tItem.ord - dItem.ord;
+            deltaFreq.set(delta, (deltaFreq.get(delta) || 0) + 1);
+          }
+        });
+        let dominantDelta = 0;
+        let maxFreq = 0;
+        deltaFreq.forEach((cnt, delta) => {
+          if (cnt > maxFreq) {
+            maxFreq = cnt;
+            dominantDelta = delta;
+          }
+        });
+
+        groupTargets.forEach((tItem, posIdx) => {
+          const tq = mappedList[tItem.idx];
+          if (!tq || this._hasQuestionKeyMaterial(tq)) return;
+
+          let candidate = groupDonors.find(d => !usedOrphanIds.has(d.sid) && (d.ord + dominantDelta) === tItem.ord && stemsCompatible(tItem.txt, d.txt));
+          if (!candidate) {
+            candidate = groupDonors.find(d => !usedOrphanIds.has(d.sid) && d.ord === tItem.ord && stemsCompatible(tItem.txt, d.txt));
+          }
+          if (!candidate && groupDonors[posIdx] && !usedOrphanIds.has(groupDonors[posIdx].sid) && stemsCompatible(tItem.txt, groupDonors[posIdx].txt)) {
+            candidate = groupDonors[posIdx];
+          }
+          if (candidate) {
+            const res = this._patchQuestionKeysFromDonor(tq, candidate.d, stampIso);
+            if (res.changed) {
+              usedOrphanIds.add(candidate.sid);
+              mappedList[tItem.idx] = res.patched;
+              stats.byIndexShift++;
+              stats.totalRemapped++;
+              stats.changedQuestions.push(res.patched);
+            }
+          }
+        });
+      });
+    }
+
+    stats.remainingMissing = this._countMissingKeysQuestions(mappedList);
+    return { list: mappedList, stats };
+  }
+
+  runLocalAndVaultKeyMigration(extraDonors = []) {
+    if (!this.isSuperAdminUser()) {
+      return { success: false, message: "Hanya Admin yang dapat menjalankan migrasi kunci soal!" };
+    }
+    const currentQuestions = window.examEngine && Array.isArray(window.examEngine.questions)
+      ? [...window.examEngine.questions]
+      : [];
+    const vault = typeof decodeCbtOfflineVault === 'function' ? decodeCbtOfflineVault() : null;
+    const vaultQuestions = vault && Array.isArray(vault.questions) ? vault.questions : [];
+    const donorPool = [
+      ...(Array.isArray(extraDonors) ? extraDonors : []),
+      ...vaultQuestions
+    ];
+
+    const { list, stats } = this.migrateAndRemapQuestionKeys(currentQuestions, donorPool);
+    if (stats.totalRemapped > 0 && window.examEngine) {
+      let finalized = list;
+      if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+        finalized = window.examEngine.ensureQuestionsSortOrder(finalized, { preserveExisting: true });
+      }
+      if (typeof window.examEngine.sortQuestionsByOrder === 'function') {
+        finalized = window.examEngine.sortQuestionsByOrder(finalized);
+      }
+      window.examEngine.saveQuestions(finalized, true);
+      if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.markQuestionsPendingUpsert === 'function') {
+        window.supabaseSync.markQuestionsPendingUpsert(stats.changedQuestions);
+      }
+    }
+
+    return {
+      success: true,
+      totalQuestions: list.length,
+      ...stats
+    };
   }
 
   // ===================== BACKUP & PULIHKAN SELURUH DATA SEKOLAH =====================
@@ -3860,9 +4197,20 @@ class CBTAdmin {
           : window.examEngine.questions)
       : [];
     const missingKeysCount = this._countMissingKeysQuestions(exportedQuestions);
+    const exportedKeyVault = exportedQuestions
+      .filter(q => q && q.id !== undefined && q.id !== null && !this.isPassageItem(q) && this._hasQuestionKeyMaterial(q))
+      .map(q => ({
+        question_key: String(q.id),
+        subject: q.subject || 'Umum',
+        q_type: q.type || 'single',
+        sortOrder: q.sortOrder,
+        question: q.question || '',
+        correct_answer: Array.isArray(q.correctAnswer) ? [...q.correctAnswer] : q.correctAnswer,
+        statements: Array.isArray(q.statements) ? q.statements : undefined
+      }));
 
     const backup = {
-      version: "3.1",
+      version: "3.2",
       exportedAt: new Date().toISOString(),
       appName: "CBT SMP NEGERI 2 PACET",
       data: {
@@ -3870,6 +4218,7 @@ class CBTAdmin {
         cbt_students_list: window.studentManager ? window.studentManager.getAllStudents() : [],
         cbt_exam_schedules: this.schedules,
         cbt_questions: exportedQuestions,
+        cbt_question_keys: exportedKeyVault,
         cbt_config: window.examEngine ? window.examEngine.config : {},
         cbt_school_config: this.getSchoolConfig(),
         cbt_supabase_config: window.supabaseSync ? window.supabaseSync.getConfig() : {},
@@ -3936,7 +4285,16 @@ class CBTAdmin {
         } catch (eRes) {}
       }
 
+      const prevExistingQuestions = Array.isArray(options.currentQuestionsOverride)
+        ? options.currentQuestionsOverride
+        : (window.examEngine && Array.isArray(window.examEngine.questions) ? [...window.examEngine.questions] : []);
+      const vault = typeof decodeCbtOfflineVault === 'function' ? decodeCbtOfflineVault() : null;
+      const vaultQuestions = vault && Array.isArray(vault.questions) ? vault.questions : [];
+      const backupKeyVaultDonors = this._extractKeyDonorsFromVaultPayload(d.cbt_question_keys);
+
       let restoredQuestions = Array.isArray(d.cbt_questions) ? d.cbt_questions : [];
+      let remappedKeysCount = 0;
+      let remapBreakdown = { byId: 0, byText: 0, byOptions: 0, byIndexShift: 0 };
       let localQuestionsPersisted = true;
       if (restoredQuestions.length > 0 && window.examEngine) {
         const hasAnyOrder = restoredQuestions.some(q => q && q.sortOrder !== undefined && q.sortOrder !== null && String(q.sortOrder).trim() !== '' && Number.isFinite(Number(q.sortOrder)) && Number(q.sortOrder) >= 1);
@@ -3951,6 +4309,24 @@ class CBTAdmin {
             restoredQuestions = window.examEngine.sortQuestionsByOrder(restoredQuestions);
           }
         }
+
+        // Petakan ulang kunci jawaban dari brankas backup / soal aktif / Cloud bila backup kehilangan sebagian kunci atau ID/indeks bergeser
+        const donorPool = [
+          ...backupKeyVaultDonors,
+          ...(Array.isArray(options.remoteQuestions) ? options.remoteQuestions : []),
+          ...prevExistingQuestions,
+          ...vaultQuestions
+        ];
+        const remapRes = this.migrateAndRemapQuestionKeys(restoredQuestions, donorPool, { stampUpdatedAt: false });
+        restoredQuestions = remapRes.list;
+        remappedKeysCount = remapRes.stats.totalRemapped;
+        remapBreakdown = {
+          byId: remapRes.stats.byId,
+          byText: remapRes.stats.byText,
+          byOptions: remapRes.stats.byOptions,
+          byIndexShift: remapRes.stats.byIndexShift
+        };
+
         if (typeof window.examEngine.bindImplicitPassagesInOrder === 'function') {
           const bound = window.examEngine.bindImplicitPassagesInOrder(restoredQuestions);
           if (bound && Array.isArray(bound.list)) {
@@ -3982,6 +4358,8 @@ class CBTAdmin {
         schedulesCount: this.schedules.length,
         questionsCount: activeQs.length,
         restoredQuestionsCount: restoredQuestions.length,
+        remappedKeysCount,
+        remapBreakdown,
         missingKeysCount,
         localQuestionsPersisted
       };
@@ -3998,18 +4376,11 @@ class CBTAdmin {
 
     try {
       const parsed = JSON.parse(jsonString);
-      const d = (parsed && parsed.data) ? parsed.data : parsed;
+      const isRawQuestionsArray = Array.isArray(parsed);
+      const d = isRawQuestionsArray ? { cbt_questions: parsed } : ((parsed && parsed.data) ? parsed.data : parsed);
       if (!d || typeof d !== 'object') {
         return { success: false, message: "Format file backup tidak valid." };
       }
-
-      const normTxt = (txt) => String(txt || '').replace(/\s+/g, ' ').trim().toLowerCase();
-      const buildTextKey = (q) => {
-        if (!q || typeof q !== 'object') return '';
-        const qt = normTxt(q.question);
-        if (qt.length < 8) return '';
-        return `${normTxt(q.subject || 'umum')}__${String(q.type || 'single').trim().toLowerCase()}__${qt}`;
-      };
 
       const rawCurrent = Array.isArray(currentQuestionsOverride)
         ? currentQuestionsOverride
@@ -4019,54 +4390,52 @@ class CBTAdmin {
         : [...rawCurrent];
 
       const backupQuestions = Array.isArray(d.cbt_questions) ? d.cbt_questions : [];
-      const backupById = new Map();
-      const backupByText = new Map();
+      const backupKeyVaultDonors = this._extractKeyDonorsFromVaultPayload(d.cbt_question_keys);
+      const vault = typeof decodeCbtOfflineVault === 'function' ? decodeCbtOfflineVault() : null;
+      const vaultQuestions = vault && Array.isArray(vault.questions) ? vault.questions : [];
 
-      backupQuestions.forEach(bq => {
-        if (!bq || bq.id === undefined || bq.id === null) return;
-        backupById.set(String(bq.id), bq);
-        const tk = buildTextKey(bq);
-        if (tk && this._hasQuestionKeyMaterial(bq) && !backupByText.has(tk)) {
-          backupByText.set(tk, bq);
+      let backupKeyedCount = 0;
+      const backupKeyVaultMap = new Map(backupKeyVaultDonors.map(kv => [String(kv.id), kv]));
+      const enrichedBackupQuestions = backupQuestions.map(bq => {
+        if (!bq || bq.id === undefined || bq.id === null) return bq;
+        let resolvedBq = bq;
+        if (!this.isPassageItem(bq) && !this._hasQuestionKeyMaterial(bq)) {
+          const kvDonor = backupKeyVaultMap.get(String(bq.id));
+          if (kvDonor) {
+            const p = this._patchQuestionKeysFromDonor(bq, kvDonor, null);
+            if (p.changed) resolvedBq = p.patched;
+          }
         }
+        if (!this.isPassageItem(resolvedBq) && this._hasQuestionKeyMaterial(resolvedBq)) {
+          backupKeyedCount++;
+        }
+        return resolvedBq;
       });
 
       const nowIso = new Date().toISOString();
-      const currentTextSet = new Set();
-      const mergedList = [];
-      const changedQuestions = [];
-      let restoredKeysCount = 0;
+      const donorPool = [...enrichedBackupQuestions, ...backupKeyVaultDonors, ...vaultQuestions];
+      const remapRes = this.migrateAndRemapQuestionKeys(orderedCurrent, donorPool, { nowIso });
+      const mergedList = remapRes.list;
+      const changedQuestions = [...remapRes.stats.changedQuestions];
+      const restoredKeysCount = remapRes.stats.totalRemapped;
+      const remappedBreakdown = {
+        byId: remapRes.stats.byId,
+        byText: remapRes.stats.byText,
+        byOptions: remapRes.stats.byOptions,
+        byIndexShift: remapRes.stats.byIndexShift
+      };
 
-      orderedCurrent.forEach(cq => {
-        if (!cq || cq.id === undefined || cq.id === null) return;
+      const buildTextKey = (q) => {
+        if (!q || typeof q !== 'object') return '';
+        const qt = this._normalizeKeyMatchText(q.question);
+        if (qt.length < 6) return '';
+        return `${String(q.subject || 'umum').trim().toLowerCase()}__${String(q.type || 'single').trim().toLowerCase()}__${qt}`;
+      };
+
+      const currentTextSet = new Set();
+      mergedList.forEach(cq => {
         const tk = buildTextKey(cq);
         if (tk) currentTextSet.add(tk);
-
-        if (!this.isPassageItem(cq) && !this._hasQuestionKeyMaterial(cq)) {
-          const donor = backupById.get(String(cq.id)) || (tk ? backupByText.get(tk) : null);
-          if (donor && this._hasQuestionKeyMaterial(donor)) {
-            const patched = { ...cq, updatedAt: nowIso };
-            if (donor.correctAnswer !== undefined && donor.correctAnswer !== null) {
-              patched.correctAnswer = Array.isArray(donor.correctAnswer) ? [...donor.correctAnswer] : donor.correctAnswer;
-            }
-            if (Array.isArray(patched.statements) && Array.isArray(donor.statements)) {
-              const donorStmtMap = new Map(donor.statements.map(s => [String(s && s.id || ''), s && s.correct]));
-              patched.statements = patched.statements.map((s, sIdx) => ({
-                ...s,
-                correct: (s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()))
-                  ? s.correct
-                  : (donorStmtMap.get(String(s && s.id || '')) ?? (donor.statements[sIdx] && donor.statements[sIdx].correct))
-              }));
-            }
-            if (this._hasQuestionKeyMaterial(patched)) {
-              restoredKeysCount++;
-              mergedList.push(patched);
-              changedQuestions.push(patched);
-              return;
-            }
-          }
-        }
-        mergedList.push(cq);
       });
 
       const mergedIdSet = new Set(mergedList.map(q => String(q.id)));
@@ -4074,8 +4443,8 @@ class CBTAdmin {
       let addedOldQuestionsCount = 0;
 
       const orderedBackup = (window.examEngine && typeof window.examEngine.sortQuestionsByOrder === 'function')
-        ? window.examEngine.sortQuestionsByOrder(backupQuestions)
-        : backupQuestions;
+        ? window.examEngine.sortQuestionsByOrder(enrichedBackupQuestions)
+        : enrichedBackupQuestions;
 
       orderedBackup.forEach(bq => {
         if (!bq || bq.id === undefined || bq.id === null) return;
@@ -4151,7 +4520,10 @@ class CBTAdmin {
       return {
         success: true,
         preservedCurrentCount: orderedCurrent.length,
+        backupQuestionsCount: backupQuestions.length,
+        backupKeyedCount,
         restoredKeysCount,
+        remappedBreakdown,
         addedOldQuestionsCount,
         addedTeachersCount,
         addedStudentsCount,

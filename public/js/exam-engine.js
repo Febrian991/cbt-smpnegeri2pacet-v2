@@ -83,9 +83,16 @@ function _xorDecode(raw, hdr) {
 
 function _questionHasKeyMaterial(q) {
   if (!q || typeof q !== 'object') return false;
-  if (q.correctAnswer !== undefined && q.correctAnswer !== null && q.correctAnswer !== '') return true;
-  if (Array.isArray(q.statements) && q.statements.some(s => s && s.correct !== undefined && s.correct !== null && s.correct !== '')) {
-    return true;
+  if (String(q.type || 'single').trim().toLowerCase() === 'passage') return true;
+  if (String(q.type || 'single').trim().toLowerCase() === 'true_false') {
+    const stmts = Array.isArray(q.statements) ? q.statements : [];
+    return stmts.length > 0 && stmts.every(s => s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()));
+  }
+  if (q.correctAnswer !== undefined && q.correctAnswer !== null) {
+    if (Array.isArray(q.correctAnswer)) {
+      return q.correctAnswer.filter(v => v !== undefined && v !== null && String(v).trim() !== '').length > 0;
+    }
+    if (String(q.correctAnswer).trim() !== '') return true;
   }
   return false;
 }
@@ -94,6 +101,11 @@ function _stashQuestionKey(q) {
   if (!q || q.id === undefined || q.id === null) return;
   if (!_questionHasKeyMaterial(q)) return;
   const entry = {
+    id: q.id,
+    subject: q.subject || 'Umum',
+    question: q.question || '',
+    options: Array.isArray(q.options) ? q.options : undefined,
+    sortOrder: q.sortOrder,
     type: q.type || 'single',
     weight: q.weight || 10,
     correctAnswer: Array.isArray(q.correctAnswer) ? [...q.correctAnswer] : q.correctAnswer
@@ -101,6 +113,7 @@ function _stashQuestionKey(q) {
   if (Array.isArray(q.statements)) {
     entry.statements = q.statements.map(s => ({
       id: s && s.id !== undefined ? s.id : '',
+      text: s && s.text !== undefined ? s.text : '',
       correct: s && s.correct !== undefined ? s.correct : undefined
     }));
   }
@@ -410,11 +423,27 @@ class ExamEngine {
         merged.correctAnswer = Array.isArray(kv.correctAnswer) ? [...kv.correctAnswer] : kv.correctAnswer;
       }
       if (Array.isArray(merged.statements) && Array.isArray(kv.statements)) {
-        const stmtKeyMap = new Map(kv.statements.map(s => [String(s.id), s.correct]));
-        merged.statements = merged.statements.map(s => ({
-          ...s,
-          correct: s.correct !== undefined ? s.correct : stmtKeyMap.get(String(s.id))
-        }));
+        const normStmtTxt = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const stmtKeyById = new Map();
+        const stmtKeyByText = new Map();
+        kv.statements.forEach(s => {
+          if (!s || s.correct === undefined || s.correct === null || String(s.correct).trim() === '') return;
+          if (s.id !== undefined && s.id !== null) stmtKeyById.set(String(s.id), s.correct);
+          const nt = normStmtTxt(s.text);
+          if (nt && !stmtKeyByText.has(nt)) stmtKeyByText.set(nt, s.correct);
+        });
+        const sameLen = merged.statements.length === kv.statements.length;
+        merged.statements = merged.statements.map((s, sIdx) => {
+          if (s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '') {
+            return s;
+          }
+          const sid = s && s.id !== undefined && s.id !== null ? String(s.id) : '';
+          const stxt = normStmtTxt(s && s.text);
+          const corr = (sid && stmtKeyById.has(sid) ? stmtKeyById.get(sid) : undefined)
+            ?? (stxt && stmtKeyByText.has(stxt) ? stmtKeyByText.get(stxt) : undefined)
+            ?? (sameLen && kv.statements[sIdx] ? kv.statements[sIdx].correct : undefined);
+          return corr !== undefined ? { ...s, correct: corr } : s;
+        });
       }
       return merged;
     });
@@ -918,16 +947,27 @@ class ExamEngine {
 
   applyRemoteQuestions(remoteQuestions) {
     if (!Array.isArray(remoteQuestions)) return this.questions;
-    if (this.isPrivilegedStaffMode() && Array.isArray(this.questions)) {
-      this.questions.forEach(q => _stashQuestionKey(q));
+    const isStaff = this.isPrivilegedStaffMode();
+    const prevLocal = isStaff && Array.isArray(this.questions) ? [...this.questions] : [];
+    if (isStaff) {
+      prevLocal.forEach(q => _stashQuestionKey(q));
     }
     let nextList = remoteQuestions;
     if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === 'function') {
       nextList = window.supabaseSync.applyPendingQuestionOverlay(remoteQuestions);
     }
+    if (isStaff && typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.remapMissingQuestionKeys === 'function') {
+      const donorPool = [...prevLocal, ...Array.from(_questionKeyVault.values())];
+      if (donorPool.length > 0 && nextList.some(q => q && !_questionHasKeyMaterial(q))) {
+        const remapped = window.supabaseSync.remapMissingQuestionKeys(nextList, donorPool);
+        if (remapped && Array.isArray(remapped.list)) {
+          nextList = remapped.list;
+        }
+      }
+    }
     nextList = this.sortQuestionsByOrder(nextList);
     this.saveQuestions(nextList, true);
-    if (this.isPrivilegedStaffMode()) {
+    if (isStaff) {
       this.restorePrivilegedQuestionsMode();
     }
     return this.questions;

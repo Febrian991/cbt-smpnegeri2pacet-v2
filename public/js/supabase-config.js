@@ -290,6 +290,41 @@ class SupabaseSyncManager {
     });
   }
 
+  async migrateAndRemapQuestionKeysRpc(identifier, pin, dryRun = false) {
+    if (!this.client || !this.isConnected || typeof this.client.rpc !== 'function') {
+      return { rpcUnavailable: true, success: false };
+    }
+    try {
+      const { data, error } = await this.client.rpc('cbt_migrate_and_remap_question_keys', {
+        p_identifier: String(identifier || '').trim(),
+        p_pin: String(pin || '').trim(),
+        p_dry_run: Boolean(dryRun)
+      });
+      if (error) {
+        if (this.isMissingRpcError(error)) {
+          return { rpcUnavailable: true, success: false, message: 'Fungsi migrasi SQL belum terpasang di Supabase.' };
+        }
+        return {
+          rpcUnavailable: false,
+          cloudRestricted: this.isCloudRestrictionError(error),
+          success: false,
+          message: error.message
+        };
+      }
+      return (data && typeof data === 'object') ? data : { success: false, message: 'Respons migrasi server tidak valid.' };
+    } catch (err) {
+      return { rpcUnavailable: false, networkError: true, success: false, message: err && err.message ? err.message : 'Gagal terhubung ke server.' };
+    }
+  }
+
+  async runCloudKeyMigrationRpc(dryRun = false) {
+    const creds = this.getPrivilegedCredentials();
+    if (!creds) {
+      return { success: false, unauthorized: true, message: 'Hanya Guru / Admin terautentikasi yang dapat menjalankan migrasi kunci di Cloud.' };
+    }
+    return this.migrateAndRemapQuestionKeysRpc(creds.identifier, creds.pin, dryRun);
+  }
+
   async callTokenRpc(fnName, params = {}) {
     if (!this.client || !this.isConnected || this.tokenRpcMissing || typeof this.client.rpc !== 'function') {
       return { rpcUnavailable: true };
@@ -868,15 +903,46 @@ class SupabaseSyncManager {
 
   _hasQuestionKeyMaterial(q) {
     if (!q || typeof q !== 'object') return false;
-    if (String(q.type || 'single') === 'passage') return true;
+    const t = String(q.type || 'single').trim().toLowerCase();
+    if (t === 'passage') return true;
+    if (t === 'true_false') {
+      const stmts = Array.isArray(q.statements) ? q.statements : [];
+      return stmts.length > 0 && stmts.every(s => s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()));
+    }
     if (q.correctAnswer !== undefined && q.correctAnswer !== null) {
-      if (Array.isArray(q.correctAnswer)) return q.correctAnswer.filter(Boolean).length > 0;
+      if (Array.isArray(q.correctAnswer)) {
+        return q.correctAnswer.filter(v => v !== undefined && v !== null && String(v).trim() !== '').length > 0;
+      }
       if (String(q.correctAnswer).trim() !== '') return true;
     }
-    if (Array.isArray(q.statements) && q.statements.length > 0) {
-      return q.statements.some(s => s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '');
-    }
     return false;
+  }
+
+  _normalizeMatchText(txt) {
+    return String(txt || '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .replace(/^\d{1,3}[\.\)\-]\s+/, '')
+      .trim();
+  }
+
+  _buildOptionsSignature(q) {
+    if (!q || typeof q !== 'object') return '';
+    if (Array.isArray(q.options) && q.options.length > 0) {
+      return q.options
+        .map(o => this._normalizeMatchText(o && (o.text !== undefined ? o.text : o)))
+        .join('||')
+        .trim();
+    }
+    if (Array.isArray(q.statements) && q.statements.length > 0) {
+      return q.statements
+        .map(s => this._normalizeMatchText(s && s.text))
+        .join('||')
+        .trim();
+    }
+    return '';
   }
 
   _preserveQuestionKeys(targetQ, donorQ) {
@@ -888,25 +954,216 @@ class SupabaseSyncManager {
       merged.correctAnswer = Array.isArray(donorQ.correctAnswer) ? [...donorQ.correctAnswer] : donorQ.correctAnswer;
     }
     if (Array.isArray(merged.statements) && Array.isArray(donorQ.statements)) {
-      const donorStmtMap = new Map(donorQ.statements.map(s => [String(s && s.id || ''), s && s.correct]));
+      const donorStmtById = new Map();
+      const donorStmtByText = new Map();
+      donorQ.statements.forEach(s => {
+        if (!s || s.correct === undefined || s.correct === null || String(s.correct).trim() === '') return;
+        const sid = String(s.id || '').trim();
+        if (sid) donorStmtById.set(sid, s.correct);
+        const stxt = this._normalizeMatchText(s.text);
+        if (stxt && !donorStmtByText.has(stxt)) donorStmtByText.set(stxt, s.correct);
+      });
       merged.statements = merged.statements.map((s, idx) => {
-        const donorCorr = donorStmtMap.get(String(s && s.id || '')) ?? (donorQ.statements[idx] && donorQ.statements[idx].correct);
-        return (s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '')
-          ? s
-          : { ...s, correct: donorCorr };
+        if (s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '') {
+          return s;
+        }
+        const sid = String(s && s.id || '').trim();
+        const stxt = this._normalizeMatchText(s && s.text);
+        const sameLen = donorQ.statements.length === merged.statements.length;
+        const donorCorr = (sid && donorStmtById.has(sid) ? donorStmtById.get(sid) : undefined)
+          ?? (stxt && donorStmtByText.has(stxt) ? donorStmtByText.get(stxt) : undefined)
+          ?? (sameLen && donorQ.statements[idx] ? donorQ.statements[idx].correct : undefined);
+        return donorCorr !== undefined ? { ...s, correct: donorCorr } : s;
       });
     }
     return merged;
   }
 
+  remapMissingQuestionKeys(targetList, donorSources = []) {
+    const targets = Array.isArray(targetList) ? targetList.map(q => (q && typeof q === 'object' ? { ...q } : q)) : [];
+    const donorsRaw = [
+      ...(Array.isArray(donorSources) ? donorSources : []),
+      ...targets
+    ].filter(d => d && typeof d === 'object' && this._hasQuestionKeyMaterial(d) && String(d.type || 'single').trim().toLowerCase() !== 'passage');
+
+    const normSub = (q) => String(q && q.subject || 'umum').trim().toLowerCase();
+    const normType = (q) => String(q && q.type || 'single').trim().toLowerCase();
+    const parseOrder = (q, fallbackIdx) => {
+      const n = Number(q && q.sortOrder);
+      return Number.isFinite(n) && n >= 1 ? n : (fallbackIdx + 1);
+    };
+
+    const donorById = new Map();
+    const donorByText = new Map();
+    const donorByOpts = new Map();
+    const donorsWithMeta = [];
+
+    donorsRaw.forEach((d, idx) => {
+      const sid = d.id !== undefined && d.id !== null ? String(d.id) : '';
+      if (sid && !donorById.has(sid)) donorById.set(sid, d);
+
+      const sub = normSub(d);
+      const typ = normType(d);
+      const txt = this._normalizeMatchText(d.question);
+      const opts = this._buildOptionsSignature(d);
+      const ord = parseOrder(d, idx);
+
+      donorsWithMeta.push({ d, sid, sub, typ, txt, opts, ord });
+
+      if (txt.length >= 6) {
+        const tk = `${sub}__${typ}__${txt}`;
+        if (!donorByText.has(tk)) donorByText.set(tk, []);
+        donorByText.get(tk).push({ d, opts, ord });
+      }
+      if (opts.length >= 8) {
+        const ok = `${sub}__${typ}__${opts}`;
+        if (!donorByOpts.has(ok)) donorByOpts.set(ok, []);
+        donorByOpts.get(ok).push({ d, ord });
+      }
+    });
+
+    const targetIdSet = new Set(targets.filter(q => q && q.id !== undefined && q.id !== null).map(q => String(q.id)));
+    const usedOrphanIds = new Set();
+    const stats = {
+      totalMissingBefore: 0,
+      byId: 0,
+      byText: 0,
+      byOptions: 0,
+      byIndexShift: 0,
+      remainingMissing: 0,
+      changedQuestions: []
+    };
+
+    const unmappedTargets = [];
+    const mappedList = targets.map((tq, tIdx) => {
+      if (!tq || typeof tq !== 'object' || String(tq.type || 'single').trim().toLowerCase() === 'passage') {
+        return tq;
+      }
+      if (this._hasQuestionKeyMaterial(tq)) {
+        return tq;
+      }
+      stats.totalMissingBefore++;
+
+      const tid = tq.id !== undefined && tq.id !== null ? String(tq.id) : '';
+      const sub = normSub(tq);
+      const typ = normType(tq);
+      const txt = this._normalizeMatchText(tq.question);
+      const opts = this._buildOptionsSignature(tq);
+      const ord = parseOrder(tq, tIdx);
+
+      let donor = null;
+      let tier = '';
+
+      if (tid && donorById.has(tid)) {
+        donor = donorById.get(tid);
+        tier = 'byId';
+      }
+      if (!donor && txt.length >= 6) {
+        const list = donorByText.get(`${sub}__${typ}__${txt}`);
+        if (Array.isArray(list) && list.length > 0) {
+          const sorted = [...list].sort((a, b) => {
+            const optA = opts && a.opts === opts ? 0 : 1;
+            const optB = opts && b.opts === opts ? 0 : 1;
+            if (optA !== optB) return optA - optB;
+            return Math.abs(a.ord - ord) - Math.abs(b.ord - ord);
+          });
+          donor = sorted[0].d;
+          tier = 'byText';
+        }
+      }
+      if (!donor && opts.length >= 8) {
+        const list = donorByOpts.get(`${sub}__${typ}__${opts}`);
+        if (Array.isArray(list) && list.length > 0) {
+          const sorted = [...list].sort((a, b) => Math.abs(a.ord - ord) - Math.abs(b.ord - ord));
+          donor = sorted[0].d;
+          tier = 'byOptions';
+        }
+      }
+
+      if (donor) {
+        const patched = this._preserveQuestionKeys(tq, donor);
+        if (this._hasQuestionKeyMaterial(patched)) {
+          if (donor.id !== undefined && donor.id !== null) usedOrphanIds.add(String(donor.id));
+          stats[tier]++;
+          stats.changedQuestions.push(patched);
+          return patched;
+        }
+      }
+
+      unmappedTargets.push({ idx: tIdx, sub, typ, txt, ord });
+      return tq;
+    });
+
+    // Tier 4: Pemetaan pergeseran indeks / urutan (ketika ID soal berubah atau urutan soal bergeser dalam mapel yang sama)
+    if (unmappedTargets.length > 0) {
+      const orphanDonorsByGroup = new Map();
+      donorsWithMeta.forEach(item => {
+        if (!item.sid || targetIdSet.has(item.sid) || usedOrphanIds.has(item.sid)) return;
+        const gk = `${item.sub}__${item.typ}`;
+        if (!orphanDonorsByGroup.has(gk)) orphanDonorsByGroup.set(gk, []);
+        orphanDonorsByGroup.get(gk).push(item);
+      });
+      orphanDonorsByGroup.forEach(arr => arr.sort((a, b) => a.ord - b.ord));
+
+      const targetsByGroup = new Map();
+      unmappedTargets.forEach(item => {
+        const gk = `${item.sub}__${item.typ}`;
+        if (!targetsByGroup.has(gk)) targetsByGroup.set(gk, []);
+        targetsByGroup.get(gk).push(item);
+      });
+
+      const stemsCompatible = (aTxt, bTxt) => {
+        if (!aTxt || !bTxt || aTxt.length < 12 || bTxt.length < 12) return true;
+        if (aTxt.slice(0, 18) === bTxt.slice(0, 18)) return true;
+        const tokA = new Set(aTxt.split(' ').filter(w => w.length >= 3));
+        const tokB = new Set(bTxt.split(' ').filter(w => w.length >= 3));
+        if (tokA.size === 0 || tokB.size === 0) return true;
+        let overlap = 0;
+        tokA.forEach(w => { if (tokB.has(w)) overlap++; });
+        return (overlap / Math.min(tokA.size, tokB.size)) >= 0.45;
+      };
+
+      targetsByGroup.forEach((groupTargets, gk) => {
+        const groupDonors = orphanDonorsByGroup.get(gk);
+        if (!groupDonors || groupDonors.length === 0) return;
+        groupTargets.sort((a, b) => a.ord - b.ord);
+
+        groupTargets.forEach((tItem, posIdx) => {
+          const tq = mappedList[tItem.idx];
+          if (!tq || this._hasQuestionKeyMaterial(tq)) return;
+
+          // Prioritaskan kecocokan sortOrder sama atau posisi ordinal yang sama di dalam grup mapel+tipe
+          let candidate = groupDonors.find(d => !usedOrphanIds.has(d.sid) && d.ord === tItem.ord && stemsCompatible(tItem.txt, d.txt));
+          if (!candidate && groupDonors[posIdx] && !usedOrphanIds.has(groupDonors[posIdx].sid) && stemsCompatible(tItem.txt, groupDonors[posIdx].txt)) {
+            candidate = groupDonors[posIdx];
+          }
+          if (candidate) {
+            const patched = this._preserveQuestionKeys(tq, candidate.d);
+            if (this._hasQuestionKeyMaterial(patched)) {
+              usedOrphanIds.add(candidate.sid);
+              mappedList[tItem.idx] = patched;
+              stats.byIndexShift++;
+              stats.changedQuestions.push(patched);
+            }
+          }
+        });
+      });
+    }
+
+    stats.remainingMissing = mappedList.filter(q => q && typeof q === 'object' && String(q.type || 'single').trim().toLowerCase() !== 'passage' && !this._hasQuestionKeyMaterial(q)).length;
+    return { list: mappedList, stats };
+  }
+
   mergeQuestionListsById(baseList, overlayList) {
     const map = new Map();
-    (Array.isArray(baseList) ? baseList : []).forEach(q => {
+    const baseArr = Array.isArray(baseList) ? baseList : [];
+    const overArr = Array.isArray(overlayList) ? overlayList : [];
+    baseArr.forEach(q => {
       if (q && q.id !== undefined && q.id !== null) {
         map.set(String(q.id), q);
       }
     });
-    (Array.isArray(overlayList) ? overlayList : []).forEach(q => {
+    overArr.forEach(q => {
       if (!q || q.id === undefined || q.id === null) return;
       const key = String(q.id);
       const prev = map.get(key);
@@ -922,7 +1179,9 @@ class SupabaseSyncManager {
         }
       }
     });
-    return this.sortQuestionsList(Array.from(map.values()));
+    const combined = Array.from(map.values());
+    const remapped = this.remapMissingQuestionKeys(combined, [...baseArr, ...overArr]);
+    return this.sortQuestionsList(remapped.list);
   }
 
   applyPendingQuestionOverlay(remoteQuestions) {
@@ -1435,6 +1694,26 @@ class SupabaseSyncManager {
         await this.markQuestionsMigrationDoneRemote();
         this.setLocalQuestionsAuthoritative(false);
         return { success: true, count: 0 };
+      }
+
+      // PERLINDUNGAN KUNCI JAWABAN: Sebelum mengunggah daftar soal pengganti, selamatkan & petakan ulang kunci yang masih ada di Cloud/lokal bila ID/indeks bergeser
+      if (validList.some(q => !this._hasQuestionKeyMaterial(q))) {
+        try {
+          const donorPool = [];
+          if (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions)) {
+            donorPool.push(...window.examEngine.questions);
+          }
+          if (this.getPrivilegedCredentials()) {
+            const remoteExisting = await this.fetchAllQuestionRows();
+            if (remoteExisting && remoteExisting.success && Array.isArray(remoteExisting.rows)) {
+              donorPool.push(...remoteExisting.rows);
+            }
+          }
+          if (donorPool.length > 0) {
+            const remapped = this.remapMissingQuestionKeys(validList, donorPool);
+            validList = remapped.list;
+          }
+        } catch (remapErr) {}
       }
 
       // LANGKAH AMAN: Unggah per-batch (20 soal) TERLEBIH DAHULU tanpa menghapus data lama di Cloud sebelum selesai!
@@ -1974,6 +2253,10 @@ class SupabaseSyncManager {
     }
 
     if (mergedQuestions.length > 0) {
+      // Pastikan tidak ada kunci jawaban yang hilang atau terlepas akibat pergeseran ID/indeks sebelum dikirim ke Cloud
+      const prePushRemap = this.remapMissingQuestionKeys(mergedQuestions, [...remoteRows, ...localQuestions]);
+      mergedQuestions = prePushRemap.list;
+
       if (typeof window !== 'undefined' && window.examEngine) {
         if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
           mergedQuestions = window.examEngine.ensureQuestionsSortOrder(mergedQuestions, { preserveExisting: true });
@@ -1998,6 +2281,11 @@ class SupabaseSyncManager {
         }
       } catch (mirrorErr) {}
       await this.markQuestionsMigrationDoneRemote();
+      if (this.getPrivilegedCredentials() && !this.securityRpcMissing && mergedQuestions.some(q => !this._hasQuestionKeyMaterial(q))) {
+        try {
+          await this.runCloudKeyMigrationRpc(false);
+        } catch (migErr) {}
+      }
       if (qPush && qPush.success) {
         this.setLocalQuestionsAuthoritative(false);
         pushed++;

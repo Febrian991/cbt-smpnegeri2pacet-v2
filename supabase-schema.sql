@@ -257,6 +257,81 @@ BEGIN
 END;
 $$;
 
+-- Helper Internal: Normalisasi teks soal untuk pencocokan ulang kunci saat ID/indeks bergeser
+CREATE OR REPLACE FUNCTION cbt_normalize_question_match_text(p_txt TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_clean TEXT;
+BEGIN
+  v_clean := LOWER(BTRIM(regexp_replace(COALESCE(p_txt, ''), '\s+', ' ', 'g')));
+  -- Hilangkan awalan nomor urut manual seperti "1. " atau "12) " agar pergeseran nomor tidak memutus kecocokan
+  v_clean := regexp_replace(v_clean, '^\s*\d{1,3}[\.\)\-]\s+', '', 'g');
+  RETURN BTRIM(v_clean);
+END;
+$$;
+
+-- Helper Internal: Bangun signature teks opsi jawaban / pernyataan untuk soal bergambar atau teks pendek
+CREATE OR REPLACE FUNCTION cbt_build_question_options_sig(p_raw JSONB)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_sig TEXT := '';
+BEGIN
+  IF p_raw IS NULL THEN RETURN ''; END IF;
+  IF jsonb_typeof(p_raw->'options') = 'array' THEN
+    SELECT COALESCE(
+      string_agg(LOWER(BTRIM(regexp_replace(COALESCE(o.elem->>'text', ''), '\s+', ' ', 'g'))), '||' ORDER BY o.ord),
+      ''
+    ) INTO v_sig
+    FROM jsonb_array_elements(p_raw->'options') WITH ORDINALITY AS o(elem, ord);
+  ELSIF jsonb_typeof(p_raw->'statements') = 'array' THEN
+    SELECT COALESCE(
+      string_agg(LOWER(BTRIM(regexp_replace(COALESCE(s.elem->>'text', ''), '\s+', ' ', 'g'))), '||' ORDER BY s.ord),
+      ''
+    ) INTO v_sig
+    FROM jsonb_array_elements(p_raw->'statements') WITH ORDINALITY AS s(elem, ord);
+  END IF;
+  RETURN BTRIM(COALESCE(v_sig, ''));
+END;
+$$;
+
+-- Helper Internal: Cek apakah material kunci jawaban terisi valid
+CREATE OR REPLACE FUNCTION cbt_question_has_key(p_type TEXT, p_corr JSONB, p_stmts JSONB)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_t TEXT := LOWER(BTRIM(COALESCE(p_type, 'single')));
+BEGIN
+  IF v_t = 'passage' THEN RETURN true; END IF;
+  IF v_t = 'true_false' THEN
+    RETURN jsonb_typeof(p_stmts) = 'array' AND EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(p_stmts) s
+      WHERE (s ? 'correct')
+        AND jsonb_typeof(s->'correct') <> 'null'
+        AND BTRIM(COALESCE(s->>'correct', '')) <> ''
+    );
+  END IF;
+  IF p_corr IS NULL OR jsonb_typeof(p_corr) = 'null' THEN
+    RETURN false;
+  END IF;
+  IF jsonb_typeof(p_corr) = 'array' THEN
+    RETURN EXISTS (
+      SELECT 1 FROM jsonb_array_elements(p_corr) x
+      WHERE jsonb_typeof(x) <> 'null' AND BTRIM(COALESCE(x #>> '{}', '')) <> ''
+    );
+  END IF;
+  RETURN BTRIM(COALESCE(p_corr #>> '{}', '')) <> '';
+END;
+$$;
+
 -- Migrasi idempoten: pindahkan kunci dari cbt_questions ke cbt_question_keys lalu bersihkan cbt_questions
 DO $$
 DECLARE
@@ -270,25 +345,27 @@ BEGIN
       v_stmts := NULL;
       IF jsonb_typeof(v_rec.raw_data->'statements') = 'array' THEN
         SELECT COALESCE(
-          jsonb_agg(jsonb_build_object('id', s->'id', 'correct', s->'correct')),
+          jsonb_agg(jsonb_build_object('id', s->'id', 'text', s->'text', 'correct', s->'correct')),
           '[]'::jsonb
         ) INTO v_stmts
         FROM jsonb_array_elements(v_rec.raw_data->'statements') s;
       END IF;
 
-      INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
-      VALUES (
-        v_rec.question_key,
-        COALESCE(v_rec.raw_data->>'type', v_rec.q_type, 'single'),
-        v_rec.raw_data->'correctAnswer',
-        v_stmts,
-        COALESCE(v_rec.updated_at, NOW())
-      )
-      ON CONFLICT (question_key) DO UPDATE SET
-        q_type = EXCLUDED.q_type,
-        correct_answer = COALESCE(EXCLUDED.correct_answer, cbt_question_keys.correct_answer),
-        statements = COALESCE(EXCLUDED.statements, cbt_question_keys.statements),
-        updated_at = EXCLUDED.updated_at;
+      IF cbt_question_has_key(COALESCE(v_rec.raw_data->>'type', v_rec.q_type, 'single'), v_rec.raw_data->'correctAnswer', v_stmts) THEN
+        INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
+        VALUES (
+          v_rec.question_key,
+          COALESCE(v_rec.raw_data->>'type', v_rec.q_type, 'single'),
+          v_rec.raw_data->'correctAnswer',
+          v_stmts,
+          COALESCE(v_rec.updated_at, NOW())
+        )
+        ON CONFLICT (question_key) DO UPDATE SET
+          q_type = EXCLUDED.q_type,
+          correct_answer = COALESCE(EXCLUDED.correct_answer, cbt_question_keys.correct_answer),
+          statements = COALESCE(EXCLUDED.statements, cbt_question_keys.statements),
+          updated_at = EXCLUDED.updated_at;
+      END IF;
 
       UPDATE cbt_questions
       SET raw_data = cbt_strip_question_keys(v_rec.raw_data)
@@ -552,9 +629,15 @@ DECLARE
   v_q JSONB;
   v_qkey TEXT;
   v_qraw JSONB;
+  v_qtype TEXT;
+  v_qsub TEXT;
+  v_norm_text TEXT;
+  v_opts_sig TEXT;
   v_corr_ans JSONB;
   v_has_stmt_keys BOOLEAN := false;
   v_stmts_keys JSONB;
+  v_donor_key RECORD;
+  v_incoming_keys TEXT[] := ARRAY[]::text[];
   v_clean_raw JSONB;
   v_rows JSONB := '[]'::jsonb;
   v_count INTEGER := 0;
@@ -577,9 +660,10 @@ BEGIN
     );
   END IF;
 
-  IF COALESCE(p_replace_all, false) THEN
+  IF COALESCE(p_replace_all, false) AND (p_questions IS NULL OR jsonb_typeof(p_questions) <> 'array' OR jsonb_array_length(p_questions) = 0) THEN
     DELETE FROM cbt_question_keys;
     DELETE FROM cbt_questions;
+    RETURN jsonb_build_object('success', true, 'count', 0, 'cleared', true);
   END IF;
 
   IF BTRIM(COALESCE(p_delete_key, '')) <> '' THEN
@@ -593,6 +677,10 @@ BEGIN
       v_qraw := CASE WHEN (v_q ? 'raw_data') THEN v_q->'raw_data' ELSE v_q END;
       v_qkey := BTRIM(COALESCE(v_q->>'question_key', v_qraw->>'id', ''));
       IF v_qkey = '' THEN CONTINUE; END IF;
+
+      v_incoming_keys := array_append(v_incoming_keys, v_qkey);
+      v_qtype := COALESCE(NULLIF(BTRIM(v_qraw->>'type'), ''), 'single');
+      v_qsub := COALESCE(NULLIF(BTRIM(v_qraw->>'subject'), ''), 'Umum');
 
       v_corr_ans := NULL;
       IF (v_qraw ? 'correctAnswer') AND jsonb_typeof(v_qraw->'correctAnswer') <> 'null' THEN
@@ -618,10 +706,53 @@ BEGIN
 
         IF v_has_stmt_keys THEN
           SELECT COALESCE(
-            jsonb_agg(jsonb_build_object('id', s->'id', 'correct', s->'correct')),
+            jsonb_agg(jsonb_build_object('id', s->'id', 'text', s->'text', 'correct', s->'correct')),
             '[]'::jsonb
           ) INTO v_stmts_keys
           FROM jsonb_array_elements(v_qraw->'statements') s;
+        END IF;
+      END IF;
+
+      -- Jika payload masuk tanpa kunci (mis. dari backup parsial / pergeseran ID), cari & petakan ulang kunci lama di brankas server
+      IF v_corr_ans IS NULL AND v_stmts_keys IS NULL AND LOWER(v_qtype) <> 'passage' THEN
+        v_norm_text := cbt_normalize_question_match_text(v_qraw->>'question');
+        v_opts_sig := cbt_build_question_options_sig(v_qraw);
+
+        SELECT k.correct_answer, k.statements INTO v_donor_key
+        FROM cbt_question_keys k
+        WHERE k.question_key = v_qkey
+          AND cbt_question_has_key(v_qtype, k.correct_answer, k.statements)
+        LIMIT 1;
+
+        IF NOT FOUND AND LENGTH(v_norm_text) >= 6 THEN
+          SELECT k.correct_answer, k.statements INTO v_donor_key
+          FROM cbt_questions q
+          JOIN cbt_question_keys k ON k.question_key = q.question_key
+          WHERE LOWER(BTRIM(q.subject)) = LOWER(v_qsub)
+            AND LOWER(BTRIM(COALESCE(q.raw_data->>'type', q.q_type, 'single'))) = LOWER(v_qtype)
+            AND cbt_normalize_question_match_text(q.raw_data->>'question') = v_norm_text
+            AND cbt_question_has_key(v_qtype, k.correct_answer, k.statements)
+          ORDER BY
+            CASE WHEN v_opts_sig <> '' AND cbt_build_question_options_sig(q.raw_data) = v_opts_sig THEN 0 ELSE 1 END ASC,
+            k.updated_at DESC
+          LIMIT 1;
+        END IF;
+
+        IF NOT FOUND AND LENGTH(v_opts_sig) >= 8 THEN
+          SELECT k.correct_answer, k.statements INTO v_donor_key
+          FROM cbt_questions q
+          JOIN cbt_question_keys k ON k.question_key = q.question_key
+          WHERE LOWER(BTRIM(q.subject)) = LOWER(v_qsub)
+            AND LOWER(BTRIM(COALESCE(q.raw_data->>'type', q.q_type, 'single'))) = LOWER(v_qtype)
+            AND cbt_build_question_options_sig(q.raw_data) = v_opts_sig
+            AND cbt_question_has_key(v_qtype, k.correct_answer, k.statements)
+          ORDER BY k.updated_at DESC
+          LIMIT 1;
+        END IF;
+
+        IF FOUND THEN
+          v_corr_ans := v_donor_key.correct_answer;
+          v_stmts_keys := v_donor_key.statements;
         END IF;
       END IF;
 
@@ -630,7 +761,7 @@ BEGIN
         INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
         VALUES (
           v_qkey,
-          COALESCE(v_qraw->>'type', 'single'),
+          v_qtype,
           v_corr_ans,
           v_stmts_keys,
           NOW()
@@ -647,10 +778,10 @@ BEGIN
       INSERT INTO cbt_questions (question_key, subject, class_level, created_by, q_type, updated_at, raw_data)
       VALUES (
         v_qkey,
-        COALESCE(NULLIF(BTRIM(v_qraw->>'subject'), ''), 'Umum'),
+        v_qsub,
         COALESCE(NULLIF(BTRIM(v_qraw->>'classLevel'), ''), 'Semua Kelas'),
         COALESCE(v_qraw->>'createdBy', ''),
-        COALESCE(v_qraw->>'type', 'single'),
+        v_qtype,
         NOW(),
         v_clean_raw
       )
@@ -665,10 +796,16 @@ BEGIN
       v_count := v_count + 1;
     END LOOP;
 
+    -- Pada mode replace_all, bersihkan soal usang HANYA SETELAH seluruh kunci selesai dipetakan & disimpan
+    IF COALESCE(p_replace_all, false) AND COALESCE(array_length(v_incoming_keys, 1), 0) > 0 THEN
+      DELETE FROM cbt_questions WHERE NOT (question_key = ANY(v_incoming_keys));
+      DELETE FROM cbt_question_keys WHERE NOT (question_key = ANY(v_incoming_keys));
+    END IF;
+
     RETURN jsonb_build_object('success', true, 'count', v_count);
   END IF;
 
-  -- Mode Baca untuk Guru/Admin: gabungkan soal + kunci jawaban dari cbt_question_keys
+  -- Mode Baca untuk Guru/Admin: gabungkan soal + kunci jawaban dari cbt_question_keys (termasuk remap statement jika ID pernyataan bergeser)
   SELECT COALESCE(
     jsonb_agg(
       (
@@ -682,20 +819,35 @@ BEGIN
                 (
                   SELECT jsonb_agg(
                     jsonb_build_object(
-                      'id', qs->'id',
-                      'text', qs->'text',
+                      'id', qs.elem->'id',
+                      'text', qs.elem->'text',
                       'correct', COALESCE(
                         (
-                          SELECT ks->'correct'
-                          FROM jsonb_array_elements(COALESCE(k.statements, '[]'::jsonb)) ks
-                          WHERE ks->>'id' = qs->>'id'
+                          SELECT ks.elem->'correct'
+                          FROM jsonb_array_elements(COALESCE(k.statements, '[]'::jsonb)) WITH ORDINALITY AS ks(elem, k_idx)
+                          WHERE (ks.elem->>'id' IS NOT NULL AND ks.elem->>'id' = qs.elem->>'id')
+                             OR (
+                               NULLIF(LOWER(BTRIM(COALESCE(ks.elem->>'text', ''))), '') IS NOT NULL
+                               AND LOWER(BTRIM(COALESCE(ks.elem->>'text', ''))) = LOWER(BTRIM(COALESCE(qs.elem->>'text', '')))
+                             )
+                             OR (
+                               jsonb_array_length(COALESCE(k.statements, '[]'::jsonb)) = jsonb_array_length(COALESCE(q.raw_data->'statements', '[]'::jsonb))
+                               AND ks.k_idx = qs.idx
+                             )
+                          ORDER BY
+                            CASE
+                              WHEN ks.elem->>'id' = qs.elem->>'id' THEN 1
+                              WHEN NULLIF(LOWER(BTRIM(COALESCE(ks.elem->>'text', ''))), '') = LOWER(BTRIM(COALESCE(qs.elem->>'text', ''))) THEN 2
+                              ELSE 3
+                            END ASC
                           LIMIT 1
                         ),
-                        qs->'correct'
+                        qs.elem->'correct'
                       )
                     )
+                    ORDER BY qs.idx
                   )
-                  FROM jsonb_array_elements(COALESCE(q.raw_data->'statements', '[]'::jsonb)) qs
+                  FROM jsonb_array_elements(COALESCE(q.raw_data->'statements', '[]'::jsonb)) WITH ORDINALITY AS qs(elem, idx)
                 ),
                 COALESCE(q.raw_data->'statements', '[]'::jsonb)
               ),
@@ -1558,6 +1710,408 @@ BEGIN
 END;
 $$;
 
+-- =========================================================================
+-- SKRIP MIGRASI & PEMETAAN ULANG KUNCI JAWABAN (ANTI HILANG & ANTI GESER INDEKS)
+-- Mengumpulkan seluruh jejak kunci dari cbt_questions, cbt_question_keys,
+-- cbt_school_state, & riwayat hasil ujian lalu memetakan ulang ke ID soal aktif.
+-- =========================================================================
+
+CREATE OR REPLACE FUNCTION cbt_migrate_and_remap_question_keys_internal(p_dry_run BOOLEAN DEFAULT false)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_total_q INTEGER := 0;
+  v_already_keyed INTEGER := 0;
+  v_migrated_embedded INTEGER := 0;
+  v_remap_id INTEGER := 0;
+  v_remap_text INTEGER := 0;
+  v_remap_opts INTEGER := 0;
+  v_remap_order INTEGER := 0;
+  v_remaining_missing INTEGER := 0;
+  v_target RECORD;
+  v_donor RECORD;
+  v_stmts JSONB;
+  v_matched_tier TEXT;
+  v_used_donor_keys TEXT[] := ARRAY[]::text[];
+BEGIN
+  CREATE TEMP TABLE IF NOT EXISTS _cbt_key_donors (
+    source_rank INTEGER,
+    donor_key TEXT,
+    subject_norm TEXT,
+    q_type_norm TEXT,
+    text_norm TEXT,
+    opts_sig TEXT,
+    sort_order NUMERIC,
+    subject_ordinal INTEGER,
+    correct_answer JSONB,
+    statements JSONB
+  ) ON COMMIT DROP;
+
+  TRUNCATE TABLE _cbt_key_donors;
+
+  -- 0) Pastikan kunci yang masih tertanam di cbt_questions dipindahkan aman ke cbt_question_keys terlebih dahulu
+  FOR v_target IN
+    SELECT question_key, q_type, raw_data, updated_at
+    FROM cbt_questions
+    WHERE (raw_data ? 'correctAnswer')
+       OR (jsonb_typeof(raw_data->'statements') = 'array' AND EXISTS (
+         SELECT 1 FROM jsonb_array_elements(raw_data->'statements') s WHERE s ? 'correct'
+       ))
+  LOOP
+    v_stmts := NULL;
+    IF jsonb_typeof(v_target.raw_data->'statements') = 'array' THEN
+      SELECT COALESCE(
+        jsonb_agg(jsonb_build_object('id', s->'id', 'text', s->'text', 'correct', s->'correct')),
+        '[]'::jsonb
+      ) INTO v_stmts
+      FROM jsonb_array_elements(v_target.raw_data->'statements') s;
+    END IF;
+
+    IF cbt_question_has_key(COALESCE(v_target.raw_data->>'type', v_target.q_type, 'single'), v_target.raw_data->'correctAnswer', v_stmts) THEN
+      IF NOT p_dry_run THEN
+        INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
+        VALUES (
+          v_target.question_key,
+          COALESCE(v_target.raw_data->>'type', v_target.q_type, 'single'),
+          v_target.raw_data->'correctAnswer',
+          v_stmts,
+          COALESCE(v_target.updated_at, NOW())
+        )
+        ON CONFLICT (question_key) DO UPDATE SET
+          q_type = EXCLUDED.q_type,
+          correct_answer = COALESCE(EXCLUDED.correct_answer, cbt_question_keys.correct_answer),
+          statements = COALESCE(EXCLUDED.statements, cbt_question_keys.statements),
+          updated_at = NOW();
+
+        UPDATE cbt_questions
+        SET raw_data = cbt_strip_question_keys(v_target.raw_data)
+        WHERE question_key = v_target.question_key;
+      END IF;
+      v_migrated_embedded := v_migrated_embedded + 1;
+    END IF;
+  END LOOP;
+
+  -- 1) Sumber Donor 1: cbt_question_keys (termasuk kunci yatim/lama yang ID soalnya pernah berubah)
+  INSERT INTO _cbt_key_donors
+  SELECT
+    1,
+    k.question_key,
+    LOWER(BTRIM(COALESCE(q.subject, q.raw_data->>'subject', ''))),
+    LOWER(BTRIM(COALESCE(q.raw_data->>'type', k.q_type, 'single'))),
+    cbt_normalize_question_match_text(q.raw_data->>'question'),
+    cbt_build_question_options_sig(q.raw_data),
+    CASE WHEN (q.raw_data->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (q.raw_data->>'sortOrder')::numeric ELSE NULL END,
+    NULL,
+    k.correct_answer,
+    k.statements
+  FROM cbt_question_keys k
+  LEFT JOIN cbt_questions q ON q.question_key = k.question_key
+  WHERE cbt_question_has_key(COALESCE(q.raw_data->>'type', k.q_type, 'single'), k.correct_answer, k.statements);
+
+  -- 2) Sumber Donor 2: cbt_school_state ('cbt_questions' legacy JSON array)
+  INSERT INTO _cbt_key_donors
+  SELECT
+    2,
+    BTRIM(COALESCE(elem->>'id', '')),
+    LOWER(BTRIM(COALESCE(elem->>'subject', 'umum'))),
+    LOWER(BTRIM(COALESCE(elem->>'type', 'single'))),
+    cbt_normalize_question_match_text(elem->>'question'),
+    cbt_build_question_options_sig(elem),
+    CASE WHEN (elem->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (elem->>'sortOrder')::numeric ELSE ord::numeric END,
+    ROW_NUMBER() OVER (
+      PARTITION BY LOWER(BTRIM(COALESCE(elem->>'subject', 'umum'))), LOWER(BTRIM(COALESCE(elem->>'type', 'single')))
+      ORDER BY CASE WHEN (elem->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (elem->>'sortOrder')::numeric ELSE ord::numeric END ASC
+    )::integer,
+    elem->'correctAnswer',
+    elem->'statements'
+  FROM cbt_school_state st,
+       LATERAL jsonb_array_elements(st.value) WITH ORDINALITY AS arr(elem, ord)
+  WHERE st.key = 'cbt_questions'
+    AND jsonb_typeof(st.value) = 'array'
+    AND cbt_question_has_key(COALESCE(elem->>'type', 'single'), elem->'correctAnswer', elem->'statements');
+
+  -- 3) Sumber Donor 3: cbt_exam_results fallback rows (__CBT_QUESTION_ROW__ & __CBT_STATE__)
+  INSERT INTO _cbt_key_donors
+  SELECT
+    3,
+    BTRIM(COALESCE(r.raw_data->>'id', r.exam_title, '')),
+    LOWER(BTRIM(COALESCE(r.raw_data->>'subject', r.subject, 'umum'))),
+    LOWER(BTRIM(COALESCE(r.raw_data->>'type', r.finish_reason, 'single'))),
+    cbt_normalize_question_match_text(r.raw_data->>'question'),
+    cbt_build_question_options_sig(r.raw_data),
+    CASE WHEN (r.raw_data->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (r.raw_data->>'sortOrder')::numeric ELSE NULL END,
+    NULL,
+    r.raw_data->'correctAnswer',
+    r.raw_data->'statements'
+  FROM cbt_exam_results r
+  WHERE r.student_nisn = '__CBT_QUESTION_ROW__'
+    AND r.raw_data IS NOT NULL
+    AND cbt_question_has_key(COALESCE(r.raw_data->>'type', r.finish_reason, 'single'), r.raw_data->'correctAnswer', r.raw_data->'statements');
+
+  INSERT INTO _cbt_key_donors
+  SELECT
+    3,
+    BTRIM(COALESCE(elem->>'id', '')),
+    LOWER(BTRIM(COALESCE(elem->>'subject', 'umum'))),
+    LOWER(BTRIM(COALESCE(elem->>'type', 'single'))),
+    cbt_normalize_question_match_text(elem->>'question'),
+    cbt_build_question_options_sig(elem),
+    CASE WHEN (elem->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (elem->>'sortOrder')::numeric ELSE ord::numeric END,
+    ROW_NUMBER() OVER (
+      PARTITION BY LOWER(BTRIM(COALESCE(elem->>'subject', 'umum'))), LOWER(BTRIM(COALESCE(elem->>'type', 'single')))
+      ORDER BY CASE WHEN (elem->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (elem->>'sortOrder')::numeric ELSE ord::numeric END ASC
+    )::integer,
+    elem->'correctAnswer',
+    elem->'statements'
+  FROM cbt_exam_results r,
+       LATERAL jsonb_array_elements(r.raw_data) WITH ORDINALITY AS arr(elem, ord)
+  WHERE r.student_nisn = '__CBT_STATE__'
+    AND r.student_name = 'cbt_questions'
+    AND jsonb_typeof(r.raw_data) = 'array'
+    AND cbt_question_has_key(COALESCE(elem->>'type', 'single'), elem->'correctAnswer', elem->'statements');
+
+  -- 4) Sumber Donor 4: Riwayat detail jawaban ujian siswa yang sudah pernah dikoreksi server
+  INSERT INTO _cbt_key_donors
+  SELECT DISTINCT ON (
+    BTRIM(COALESCE(d->>'questionId', '')),
+    LOWER(BTRIM(COALESCE(r.subject, ''))),
+    cbt_normalize_question_match_text(d->>'questionText')
+  )
+    4,
+    BTRIM(COALESCE(d->>'questionId', '')),
+    LOWER(BTRIM(COALESCE(r.subject, 'umum'))),
+    LOWER(BTRIM(COALESCE(d->>'type', 'single'))),
+    cbt_normalize_question_match_text(d->>'questionText'),
+    '',
+    CASE WHEN (d->>'questionNumber') ~ '^\d+$' THEN (d->>'questionNumber')::numeric ELSE NULL END,
+    NULL,
+    CASE
+      WHEN COALESCE(d->>'type', 'single') = 'multiple' THEN
+        CASE
+          WHEN jsonb_typeof(d->'correctAnswer') = 'array' THEN d->'correctAnswer'
+          WHEN NULLIF(BTRIM(COALESCE(d->>'correctAnswerDisplay', '')), '-') IS NOT NULL THEN
+            to_jsonb(regexp_split_to_array(BTRIM(d->>'correctAnswerDisplay'), '\s*,\s*'))
+          ELSE NULL
+        END
+      WHEN COALESCE(d->>'type', 'single') = 'single' THEN
+        COALESCE(
+          CASE WHEN jsonb_typeof(d->'correctAnswer') = 'string' AND NULLIF(BTRIM(d->>'correctAnswer'), '-') IS NOT NULL THEN d->'correctAnswer' ELSE NULL END,
+          CASE WHEN NULLIF(BTRIM(COALESCE(d->>'correctAnswerDisplay', '')), '-') IS NOT NULL THEN to_jsonb(BTRIM(d->>'correctAnswerDisplay')) ELSE NULL END
+        )
+      ELSE NULL
+    END,
+    NULL
+  FROM cbt_exam_results r,
+       LATERAL jsonb_array_elements(COALESCE(r.raw_data->'detailedAnswers', '[]'::jsonb)) AS d
+  WHERE r.student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+    AND r.exam_title <> '__CBT_LIVE_SESSION__'
+    AND jsonb_typeof(r.raw_data->'detailedAnswers') = 'array'
+    AND COALESCE(d->>'type', 'single') IN ('single', 'multiple')
+    AND NULLIF(BTRIM(COALESCE(d->>'correctAnswerDisplay', d->>'correctAnswer', '')), '-') IS NOT NULL
+    AND BTRIM(COALESCE(d->>'correctAnswerDisplay', d->>'correctAnswer', '')) <> ''
+  ORDER BY
+    BTRIM(COALESCE(d->>'questionId', '')),
+    LOWER(BTRIM(COALESCE(r.subject, ''))),
+    cbt_normalize_question_match_text(d->>'questionText'),
+    r.id DESC;
+
+  -- Iterasi seluruh soal aktif di cbt_questions (kecuali wacana/passage) untuk audit & pemetaan ulang
+  FOR v_target IN
+    WITH numbered AS (
+      SELECT
+        q.question_key,
+        LOWER(BTRIM(COALESCE(q.subject, q.raw_data->>'subject', 'umum'))) AS subject_norm,
+        LOWER(BTRIM(COALESCE(q.raw_data->>'type', q.q_type, 'single'))) AS q_type_norm,
+        cbt_normalize_question_match_text(q.raw_data->>'question') AS text_norm,
+        cbt_build_question_options_sig(q.raw_data) AS opts_sig,
+        CASE WHEN (q.raw_data->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (q.raw_data->>'sortOrder')::numeric ELSE NULL END AS sort_order,
+        ROW_NUMBER() OVER (
+          PARTITION BY LOWER(BTRIM(COALESCE(q.subject, q.raw_data->>'subject', 'umum'))), LOWER(BTRIM(COALESCE(q.raw_data->>'type', q.q_type, 'single')))
+          ORDER BY
+            CASE WHEN (q.raw_data->>'sortOrder') ~ '^\d+(\.\d+)?$' THEN (q.raw_data->>'sortOrder')::numeric ELSE 999999999 END ASC,
+            q.question_key ASC
+        )::integer AS subject_ordinal,
+        k.correct_answer AS cur_corr,
+        k.statements AS cur_stmts
+      FROM cbt_questions q
+      LEFT JOIN cbt_question_keys k ON k.question_key = q.question_key
+    )
+    SELECT * FROM numbered ORDER BY sort_order ASC NULLS LAST, question_key ASC
+  LOOP
+    IF v_target.q_type_norm = 'passage' THEN
+      CONTINUE;
+    END IF;
+    v_total_q := v_total_q + 1;
+
+    IF cbt_question_has_key(v_target.q_type_norm, v_target.cur_corr, v_target.cur_stmts) THEN
+      v_already_keyed := v_already_keyed + 1;
+      CONTINUE;
+    END IF;
+
+    v_matched_tier := NULL;
+
+    -- Tier 1: Cocok exact ID soal
+    SELECT * INTO v_donor
+    FROM _cbt_key_donors d
+    WHERE d.donor_key = v_target.question_key
+      AND cbt_question_has_key(v_target.q_type_norm, d.correct_answer, d.statements)
+    ORDER BY d.source_rank ASC
+    LIMIT 1;
+    IF FOUND THEN
+      v_matched_tier := 'by_id';
+    END IF;
+
+    -- Tier 2: Cocok Subject + Type + Teks Soal Ternormalisasi (kebal perubahan ID & pergeseran nomor/indeks)
+    IF v_matched_tier IS NULL AND LENGTH(v_target.text_norm) >= 6 THEN
+      SELECT * INTO v_donor
+      FROM _cbt_key_donors d
+      WHERE d.subject_norm = v_target.subject_norm
+        AND d.q_type_norm = v_target.q_type_norm
+        AND d.text_norm = v_target.text_norm
+        AND cbt_question_has_key(v_target.q_type_norm, d.correct_answer, d.statements)
+      ORDER BY
+        CASE WHEN v_target.opts_sig <> '' AND d.opts_sig = v_target.opts_sig THEN 0 ELSE 1 END ASC,
+        ABS(COALESCE(d.sort_order, 0) - COALESCE(v_target.sort_order, 0)) ASC,
+        d.source_rank ASC
+      LIMIT 1;
+      IF FOUND THEN
+        v_matched_tier := 'by_text';
+      END IF;
+    END IF;
+
+    -- Tier 3: Cocok Subject + Type + Signature Opsi Jawaban (untuk soal bergambar / teks pendek)
+    IF v_matched_tier IS NULL AND LENGTH(v_target.opts_sig) >= 8 THEN
+      SELECT * INTO v_donor
+      FROM _cbt_key_donors d
+      WHERE d.subject_norm = v_target.subject_norm
+        AND d.q_type_norm = v_target.q_type_norm
+        AND d.opts_sig = v_target.opts_sig
+        AND cbt_question_has_key(v_target.q_type_norm, d.correct_answer, d.statements)
+      ORDER BY
+        ABS(COALESCE(d.sort_order, 0) - COALESCE(v_target.sort_order, 0)) ASC,
+        d.source_rank ASC
+      LIMIT 1;
+      IF FOUND THEN
+        v_matched_tier := 'by_options';
+      END IF;
+    END IF;
+
+    -- Tier 4: Cocok Pergeseran Indeks / Nomor Urut dalam mapel & tipe yang sama (khusus donor yatim yang ID lamanya sudah tidak aktif)
+    IF v_matched_tier IS NULL THEN
+      SELECT * INTO v_donor
+      FROM _cbt_key_donors d
+      WHERE d.subject_norm = v_target.subject_norm
+        AND d.q_type_norm = v_target.q_type_norm
+        AND d.donor_key <> ''
+        AND NOT (d.donor_key = ANY(v_used_donor_keys))
+        AND NOT EXISTS (SELECT 1 FROM cbt_questions cq WHERE cq.question_key = d.donor_key)
+        AND (
+          (v_target.sort_order IS NOT NULL AND d.sort_order IS NOT NULL AND d.sort_order = v_target.sort_order)
+          OR (d.subject_ordinal IS NOT NULL AND d.subject_ordinal = v_target.subject_ordinal)
+        )
+        AND (
+          v_target.text_norm = '' OR d.text_norm = ''
+          OR LEFT(v_target.text_norm, 20) = LEFT(d.text_norm, 20)
+        )
+        AND cbt_question_has_key(v_target.q_type_norm, d.correct_answer, d.statements)
+      ORDER BY d.source_rank ASC
+      LIMIT 1;
+      IF FOUND THEN
+        v_matched_tier := 'by_index_shift';
+      END IF;
+    END IF;
+
+    IF v_matched_tier IS NOT NULL THEN
+      IF v_donor.donor_key IS NOT NULL AND v_donor.donor_key <> '' THEN
+        v_used_donor_keys := array_append(v_used_donor_keys, v_donor.donor_key);
+      END IF;
+
+      IF NOT p_dry_run THEN
+        INSERT INTO cbt_question_keys (question_key, q_type, correct_answer, statements, updated_at)
+        VALUES (
+          v_target.question_key,
+          v_target.q_type_norm,
+          v_donor.correct_answer,
+          v_donor.statements,
+          NOW()
+        )
+        ON CONFLICT (question_key) DO UPDATE SET
+          q_type = EXCLUDED.q_type,
+          correct_answer = COALESCE(EXCLUDED.correct_answer, cbt_question_keys.correct_answer),
+          statements = COALESCE(EXCLUDED.statements, cbt_question_keys.statements),
+          updated_at = NOW();
+      END IF;
+
+      IF v_matched_tier = 'by_id' THEN v_remap_id := v_remap_id + 1;
+      ELSIF v_matched_tier = 'by_text' THEN v_remap_text := v_remap_text + 1;
+      ELSIF v_matched_tier = 'by_options' THEN v_remap_opts := v_remap_opts + 1;
+      ELSIF v_matched_tier = 'by_index_shift' THEN v_remap_order := v_remap_order + 1;
+      END IF;
+    ELSE
+      v_remaining_missing := v_remaining_missing + 1;
+    END IF;
+  END LOOP;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'dryRun', p_dry_run,
+    'totalQuestions', v_total_q,
+    'alreadyKeyed', v_already_keyed,
+    'migratedEmbedded', v_migrated_embedded,
+    'remappedById', v_remap_id,
+    'remappedByText', v_remap_text,
+    'remappedByOptions', v_remap_opts,
+    'remappedByIndexShift', v_remap_order,
+    'totalRecovered', (v_remap_id + v_remap_text + v_remap_opts + v_remap_order),
+    'remainingMissingKeys', v_remaining_missing
+  );
+END;
+$$;
+
+-- RPC 9: Jalankan Migrasi & Pemetaan Ulang Kunci Jawaban oleh Admin/Guru Terautentikasi
+CREATE OR REPLACE FUNCTION cbt_migrate_and_remap_question_keys(
+  p_identifier TEXT,
+  p_pin TEXT,
+  p_dry_run BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_auth JSONB;
+BEGIN
+  v_auth := cbt_verify_teacher_pin_internal(p_identifier, p_pin);
+  IF NOT COALESCE((v_auth->>'valid')::boolean, false) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'unauthorized', true,
+      'message', COALESCE(v_auth->>'message', 'Akses migrasi kunci ditolak.')
+    );
+  END IF;
+
+  IF LOWER(COALESCE(v_auth->'teacher'->>'role', 'guru')) = 'pengawas' THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'unauthorized', true,
+      'message', 'Akun Pengawas Ruang tidak dapat menjalankan migrasi kunci soal.'
+    );
+  END IF;
+
+  RETURN cbt_migrate_and_remap_question_keys_internal(COALESCE(p_dry_run, false));
+END;
+$$;
+
+-- Jalankan migrasi & pemetaan ulang otomatis secara idempoten saat script SQL ini dijalankan di Supabase
+DO $$
+BEGIN
+  PERFORM cbt_migrate_and_remap_question_keys_internal(false);
+END $$;
+
 GRANT EXECUTE ON FUNCTION cbt_verify_teacher_login(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION cbt_verify_student_login(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION cbt_lookup_student_hint(TEXT) TO anon, authenticated;
@@ -1568,3 +2122,4 @@ GRANT EXECUTE ON FUNCTION cbt_sync_token_vault(TEXT, TEXT, TEXT, JSONB, TEXT) TO
 GRANT EXECUTE ON FUNCTION cbt_verify_exam_token(TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION cbt_matches_class_level(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION cbt_expand_class_tokens(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION cbt_migrate_and_remap_question_keys(TEXT, TEXT, BOOLEAN) TO anon, authenticated;

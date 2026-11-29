@@ -14087,7 +14087,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function loadSupabaseSchemaSqlText() {
-    const resp = await fetch('/supabase-schema.sql?v=3.70', { cache: 'no-store' });
+    const resp = await fetch('/supabase-schema.sql?v=4.20', { cache: 'no-store' });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
     }
@@ -14399,10 +14399,16 @@ document.addEventListener('DOMContentLoaded', () => {
             ? `\n• Sisa soal tanpa kunci jawaban: ${res.activeMissingKeys} soal (cek di Bank Soal → 🛡️ Cek Pra-Ujian).`
             : '\n• Semua soal skor kini sudah memiliki kunci jawaban!';
 
+          const bd = res.remappedBreakdown || {};
+          const remapDetail = res.restoredKeysCount > 0
+            ? ` (ID sama: ${bd.byId || 0}, Teks cocok: ${bd.byText || 0}, Opsi cocok: ${bd.byOptions || 0}, Geser indeks: ${bd.byIndexShift || 0})`
+            : '';
+
           alert(
             `Penggabungan Backup Berhasil (Aman)!\n` +
+            `• Isi file backup: ${res.backupQuestionsCount ?? 0} soal (${res.backupKeyedCount ?? 0} soal memiliki kunci di file backup)\n` +
             `• Soal saat ini dipertahankan utuh: ${res.preservedCurrentCount} soal\n` +
-            `• Kunci jawaban dipulihkan dari backup: ${res.restoredKeysCount} soal\n` +
+            `• Kunci jawaban dipulihkan dari backup: ${res.restoredKeysCount} soal${remapDetail}\n` +
             `• Soal lama yang ditambahkan kembali: ${res.addedOldQuestionsCount} soal\n` +
             `• Total Bank Soal sekarang: ${res.totalQuestionsCount} soal` +
             cloudNote +
@@ -14449,7 +14455,18 @@ document.addEventListener('DOMContentLoaded', () => {
         btnTriggerImportFullBackup.disabled = true;
         btnTriggerImportFullBackup.innerText = '⏳ Memulihkan & Sinkron ke Cloud...';
         try {
-          const res = window.cbtAdmin.importAllAppData(evt.target.result, { deferCloudSync: true });
+          let remoteBeforeRestore = [];
+          if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+            try {
+              const rq = await window.supabaseSync.fetchAllQuestionRows();
+              if (rq && rq.success && Array.isArray(rq.rows)) remoteBeforeRestore = rq.rows;
+            } catch (eRq) {}
+          }
+
+          const res = window.cbtAdmin.importAllAppData(evt.target.result, {
+            deferCloudSync: true,
+            remoteQuestions: remoteBeforeRestore
+          });
           if (!res.success) {
             alert(res.message);
             return;
@@ -14490,6 +14507,9 @@ document.addEventListener('DOMContentLoaded', () => {
           const activeMissingKeys = window.cbtAdmin && typeof window.cbtAdmin._countMissingKeysQuestions === 'function' && window.examEngine
             ? window.cbtAdmin._countMissingKeysQuestions(window.examEngine.questions)
             : (res.missingKeysCount || 0);
+          const remapNote = res.remappedKeysCount > 0
+            ? `\n• Pemetaan Ulang Kunci Otomatis: ✅ ${res.remappedKeysCount} kunci diselamatkan & dipetakan ulang (ID: ${res.remapBreakdown?.byId || 0}, Teks: ${res.remapBreakdown?.byText || 0}, Opsi: ${res.remapBreakdown?.byOptions || 0}, Geser Indeks: ${res.remapBreakdown?.byIndexShift || 0})`
+            : '';
           const keyWarn = activeMissingKeys > 0
             ? `\n⚠️ Catatan Kunci Jawaban: File backup memuat ${res.missingKeysCount} soal tanpa kunci jawaban (${activeMissingKeys} soal saat ini masih belum berkunci). Cek menu Bank Soal → Cek Pra-Ujian.`
             : '';
@@ -14497,7 +14517,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ? '\n⚠️ Peringatan: Ukuran soal terlalu besar untuk cache browser lokal, pastikan Cloud tersinkron hijau!'
             : '';
 
-          alert(`Pemulihan Sukses!\n• Guru: ${res.teachersCount}\n• Siswa: ${res.studentsCount}\n• Jadwal: ${res.schedulesCount}\n• Soal: ${res.questionsCount}${cloudNote}${keyWarn}${localWarn}`);
+          alert(`Pemulihan Sukses!\n• Guru: ${res.teachersCount}\n• Siswa: ${res.studentsCount}\n• Jadwal: ${res.schedulesCount}\n• Soal: ${res.questionsCount}${remapNote}${cloudNote}${keyWarn}${localWarn}`);
         } finally {
           btnTriggerImportFullBackup.disabled = false;
           btnTriggerImportFullBackup.innerHTML = origBtnHtml;
@@ -14505,6 +14525,74 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       reader.readAsText(file);
       e.target.value = '';
+    });
+  }
+
+  const btnRunKeyMigrationRemap = document.getElementById('btnRunKeyMigrationRemap');
+  if (btnRunKeyMigrationRemap) {
+    btnRunKeyMigrationRemap.addEventListener('click', async () => {
+      if (!window.cbtAdmin || !window.cbtAdmin.isSuperAdminUser()) {
+        alert('Hanya Admin yang dapat menjalankan migrasi & pemetaan ulang kunci jawaban.');
+        return;
+      }
+      const origHtml = btnRunKeyMigrationRemap.innerHTML;
+      btnRunKeyMigrationRemap.disabled = true;
+      btnRunKeyMigrationRemap.innerHTML = '<span>⏳ Memigrasi &amp; Memetakan Kunci...</span>';
+      try {
+        let serverRes = null;
+        let cloudDonors = [];
+        if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+          serverRes = await window.supabaseSync.runCloudKeyMigrationRpc(false);
+          const rq = await window.supabaseSync.fetchAllQuestionRows();
+          if (rq && rq.success && Array.isArray(rq.rows)) {
+            cloudDonors = rq.rows;
+            if (window.examEngine && cloudDonors.length > 0) {
+              window.examEngine.applyRemoteQuestions(cloudDonors);
+            }
+          }
+        }
+
+        const localRes = window.cbtAdmin.runLocalAndVaultKeyMigration(cloudDonors);
+        let pushedCount = 0;
+        if (localRes.success && Array.isArray(localRes.changedQuestions) && localRes.changedQuestions.length > 0 && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+          const upRes = await window.supabaseSync.upsertQuestionRows(localRes.changedQuestions, { skipMigrationCheck: true });
+          if (upRes && upRes.success) {
+            pushedCount = upRes.count || localRes.changedQuestions.length;
+            if (typeof syncQuestionsFromCloud === 'function') {
+              await syncQuestionsFromCloud(true, true);
+            }
+          }
+        }
+
+        if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
+        if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
+        if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
+
+        const serverRecovered = serverRes && serverRes.success ? (serverRes.totalRecovered || 0) : 0;
+        const localRecovered = localRes && localRes.success ? (localRes.totalRemapped || 0) : 0;
+        const serverNote = serverRes && serverRes.success
+          ? `\n• Pemulihan di Server Supabase: ${serverRecovered} kunci (ID: ${serverRes.remappedById || 0}, Teks: ${serverRes.remappedByText || 0}, Opsi: ${serverRes.remappedByOptions || 0}, Geser Indeks: ${serverRes.remappedByIndexShift || 0})`
+          : (serverRes && serverRes.rpcUnavailable
+              ? '\n• Server Supabase: Fungsi SQL migrasi belum dijalankan (klik Salin Script SQL Optimal di menu Manajemen Database lalu Run di Supabase SQL Editor).'
+              : '');
+        const pushNote = pushedCount > 0 ? `\n• Disinkronkan ke Cloud: ${pushedCount} soal.` : '';
+        const remMissing = localRes && typeof localRes.remainingMissing === 'number'
+          ? localRes.remainingMissing
+          : (serverRes && typeof serverRes.remainingMissingKeys === 'number' ? serverRes.remainingMissingKeys : 0);
+
+        alert(
+          `Migrasi & Pemetaan Ulang Kunci Selesai!\n` +
+          `• Pemulihan Lokal/Brankas Browser: ${localRecovered} kunci (ID: ${localRes.byId || 0}, Teks: ${localRes.byText || 0}, Opsi: ${localRes.byOptions || 0}, Geser Indeks: ${localRes.byIndexShift || 0})` +
+          serverNote +
+          pushNote +
+          `\n• Sisa soal tanpa kunci jawaban: ${remMissing} soal`
+        );
+      } catch (err) {
+        alert('Gagal menjalankan migrasi kunci: ' + (err && err.message ? err.message : err));
+      } finally {
+        btnRunKeyMigrationRemap.disabled = false;
+        btnRunKeyMigrationRemap.innerHTML = origHtml;
+      }
     });
   }
 
