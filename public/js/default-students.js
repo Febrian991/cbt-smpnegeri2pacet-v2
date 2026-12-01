@@ -382,46 +382,72 @@ class StudentManager {
     }
 
     if (typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
-      const rpcRes = await window.supabaseSync.verifyStudentLoginRpc(cleanNisn, cleanPass);
-      if (rpcRes && rpcRes.success && rpcRes.student) {
-        return {
-          success: true,
-          student: {
-            nisn: String(rpcRes.student.nisn || cleanNisn).trim(),
-            name: String(rpcRes.student.name || '-').trim(),
-            class: String(rpcRes.student.class || 'Umum').trim(),
-            examRoom: normalizeExamRoomDisplay(rpcRes.student.examRoom || rpcRes.student.room || '')
-          }
-        };
-      }
-      if (rpcRes && !rpcRes.rpcUnavailable && !rpcRes.not_seeded) {
-        if (rpcRes.cloudRestricted) {
+      try {
+        const rpcRes = await window.supabaseSync.verifyStudentLoginRpc(cleanNisn, cleanPass);
+        if (rpcRes && rpcRes.success && rpcRes.student) {
+          return {
+            success: true,
+            student: {
+              nisn: String(rpcRes.student.nisn || cleanNisn).trim(),
+              name: String(rpcRes.student.name || '-').trim(),
+              class: String(rpcRes.student.class || 'Umum').trim(),
+              examRoom: normalizeExamRoomDisplay(rpcRes.student.examRoom || rpcRes.student.room || '')
+            }
+          };
+        }
+        if (rpcRes && rpcRes.cloudRestricted) {
           return {
             success: false,
+            cloudRestricted: true,
             message: "Server database ujian sedang dibatasi sementara (kuota habis). Segera hubungi Admin sekolah."
           };
         }
-        return {
-          success: false,
-          message: rpcRes.message || "NISN atau Password akun siswa salah!"
-        };
-      }
-
-      // Mode Kompatibilitas Pra-SQL / Belum Ter-seed: cek ke direktori Cloud di memori sementara TANPA simpan ke localStorage
-      if (typeof window.supabaseSync.pullAuthDirectoryFallback === 'function') {
-        const dirRes = await window.supabaseSync.pullAuthDirectoryFallback();
-        const cloudStudents = dirRes && dirRes.state && Array.isArray(dirRes.state.cbt_students_list)
-          ? dirRes.state.cbt_students_list
-          : null;
-        if (cloudStudents && cloudStudents.length > 0) {
-          this._hintMemoryList = cloudStudents.map(s => ({
-            nisn: String(s.nisn || '').trim(),
-            name: String(s.name || '').trim(),
-            class: String(s.class || 'Umum').trim(),
-            examRoom: normalizeExamRoomDisplay(s.examRoom || s.room || s.ruang || '')
-          }));
-          return this.authenticateStudent(cleanNisn, cleanPass, cloudStudents);
+        if (rpcRes && rpcRes.networkError) {
+          const offlineFallback = this.authenticateStudent(cleanNisn, cleanPass, this._getOfflineCandidateStudents());
+          if (offlineFallback && offlineFallback.success) {
+            return offlineFallback;
+          }
+          const friendlyMsg = typeof window.supabaseSync.formatUserFriendlyError === 'function'
+            ? window.supabaseSync.formatUserFriendlyError(rpcRes.message)
+            : "Koneksi ke server ujian terganggu / terputus. Periksa sinyal Wi-Fi atau Data Seluler Anda lalu klik Masuk ke Sistem lagi.";
+          return {
+            success: false,
+            networkError: true,
+            message: friendlyMsg
+          };
         }
+        if (rpcRes && !rpcRes.rpcUnavailable && !rpcRes.not_seeded) {
+          return {
+            success: false,
+            message: rpcRes.message || "NISN atau Password akun siswa salah!"
+          };
+        }
+
+        // Mode Kompatibilitas Pra-SQL / Belum Ter-seed: cek ke direktori Cloud di memori sementara TANPA simpan ke localStorage
+        if (typeof window.supabaseSync.pullAuthDirectoryFallback === 'function') {
+          const dirRes = await window.supabaseSync.pullAuthDirectoryFallback();
+          const cloudStudents = dirRes && dirRes.state && Array.isArray(dirRes.state.cbt_students_list)
+            ? dirRes.state.cbt_students_list
+            : null;
+          if (cloudStudents && cloudStudents.length > 0) {
+            this._hintMemoryList = cloudStudents.map(s => ({
+              nisn: String(s.nisn || '').trim(),
+              name: String(s.name || '').trim(),
+              class: String(s.class || 'Umum').trim(),
+              examRoom: normalizeExamRoomDisplay(s.examRoom || s.room || s.ruang || '')
+            }));
+            return this.authenticateStudent(cleanNisn, cleanPass, cloudStudents);
+          }
+        }
+      } catch (err) {
+        const offlineFallback = this.authenticateStudent(cleanNisn, cleanPass, this._getOfflineCandidateStudents());
+        if (offlineFallback && offlineFallback.success) {
+          return offlineFallback;
+        }
+        const friendlyMsg = (window.supabaseSync && typeof window.supabaseSync.formatUserFriendlyError === 'function')
+          ? window.supabaseSync.formatUserFriendlyError(err)
+          : "Koneksi ke server ujian terganggu. Periksa sinyal Wi-Fi atau Data Seluler lalu coba masuk lagi.";
+        return { success: false, networkError: true, message: friendlyMsg };
       }
     }
 
@@ -438,36 +464,40 @@ class StudentManager {
     }
 
     if (typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
-      if (typeof window.supabaseSync.lookupStudentHintRpc === 'function' && !window.supabaseSync.securityRpcMissing) {
-        const res = await window.supabaseSync.lookupStudentHintRpc(cleanNisn);
-        if (res && res.found) {
-          return { found: true, name: res.name, class: res.class, examRoom: normalizeExamRoomDisplay(res.examRoom || res.room || '') };
+      try {
+        if (typeof window.supabaseSync.lookupStudentHintRpc === 'function' && !window.supabaseSync.securityRpcMissing) {
+          const res = await window.supabaseSync.lookupStudentHintRpc(cleanNisn);
+          if (res && res.found) {
+            return { found: true, name: res.name, class: res.class, examRoom: normalizeExamRoomDisplay(res.examRoom || res.room || '') };
+          }
+          if (res && !res.rpcUnavailable) {
+            return { found: false };
+          }
         }
-        if (res && !res.rpcUnavailable) {
-          return { found: false };
-        }
-      }
 
-      if (Array.isArray(this._hintMemoryList)) {
-        const cached = this._hintMemoryList.find(s => s.nisn === cleanNisn);
-        return cached ? { found: true, name: cached.name, class: cached.class, examRoom: cached.examRoom || '' } : { found: false };
-      }
-
-      if (typeof window.supabaseSync.pullAuthDirectoryFallback === 'function') {
-        const dirRes = await window.supabaseSync.pullAuthDirectoryFallback();
-        const cloudStudents = dirRes && dirRes.state && Array.isArray(dirRes.state.cbt_students_list)
-          ? dirRes.state.cbt_students_list
-          : [];
-        if (cloudStudents.length > 0) {
-          this._hintMemoryList = cloudStudents.map(s => ({
-            nisn: String(s.nisn || '').trim(),
-            name: String(s.name || '').trim(),
-            class: String(s.class || 'Umum').trim(),
-            examRoom: normalizeExamRoomDisplay(s.examRoom || s.room || s.ruang || '')
-          }));
-          const found = this._hintMemoryList.find(s => s.nisn === cleanNisn);
-          return found ? { found: true, name: found.name, class: found.class, examRoom: found.examRoom || '' } : { found: false };
+        if (Array.isArray(this._hintMemoryList)) {
+          const cached = this._hintMemoryList.find(s => s.nisn === cleanNisn);
+          return cached ? { found: true, name: cached.name, class: cached.class, examRoom: cached.examRoom || '' } : { found: false };
         }
+
+        if (typeof window.supabaseSync.pullAuthDirectoryFallback === 'function') {
+          const dirRes = await window.supabaseSync.pullAuthDirectoryFallback();
+          const cloudStudents = dirRes && dirRes.state && Array.isArray(dirRes.state.cbt_students_list)
+            ? dirRes.state.cbt_students_list
+            : [];
+          if (cloudStudents.length > 0) {
+            this._hintMemoryList = cloudStudents.map(s => ({
+              nisn: String(s.nisn || '').trim(),
+              name: String(s.name || '').trim(),
+              class: String(s.class || 'Umum').trim(),
+              examRoom: normalizeExamRoomDisplay(s.examRoom || s.room || s.ruang || '')
+            }));
+            const found = this._hintMemoryList.find(s => s.nisn === cleanNisn);
+            return found ? { found: true, name: found.name, class: found.class, examRoom: found.examRoom || '' } : { found: false };
+          }
+        }
+      } catch (e) {
+        return { found: false };
       }
     }
 

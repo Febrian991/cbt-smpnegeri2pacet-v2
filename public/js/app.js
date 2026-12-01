@@ -777,14 +777,30 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function sanitizeUserErrorMessage(rawMsg) {
+    const str = String(rawMsg || '').trim();
+    if (!str) return '';
+    if (window.supabaseSync && typeof window.supabaseSync.isNetworkLikeError === 'function' && window.supabaseSync.isNetworkLikeError(str)) {
+      return window.supabaseSync.formatUserFriendlyError(str);
+    }
+    const low = str.toLowerCase();
+    if (low.includes('failed to fetch') || low.includes('load failed') || low.includes('networkerror') || low.includes('network error')) {
+      return (typeof navigator !== 'undefined' && navigator.onLine === false)
+        ? 'Perangkat sedang offline (tidak ada koneksi internet). Aktifkan Wi-Fi atau Data Seluler lalu coba masuk lagi.'
+        : 'Koneksi ke server ujian terganggu atau tidak stabil. Pastikan Wi-Fi / Data Seluler aktif lalu klik Masuk ke Sistem lagi.';
+    }
+    return str;
+  }
+
   function showLoginRejection(msg, isInfo = false) {
     const banner = document.getElementById('loginRejectionBanner');
     if (!banner) return;
-    if (msg) {
+    const cleanMsg = isInfo ? String(msg || '').trim() : sanitizeUserErrorMessage(msg);
+    if (cleanMsg) {
       banner.className = isInfo
         ? 'p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 leading-relaxed font-medium'
         : 'p-3 rounded-xl bg-red-50 border border-red-300 text-xs text-red-800 leading-relaxed font-medium';
-      banner.innerText = msg;
+      banner.innerText = cleanMsg;
     } else {
       banner.innerText = '';
       banner.classList.add('hidden');
@@ -794,11 +810,12 @@ document.addEventListener('DOMContentLoaded', () => {
   function showInlineAdminBanner(msg, isInfo = false) {
     const banner = document.getElementById('inlineAdminErrorBanner');
     if (!banner) return;
-    if (msg) {
+    const cleanMsg = isInfo ? String(msg || '').trim() : sanitizeUserErrorMessage(msg);
+    if (cleanMsg) {
       banner.className = isInfo
         ? 'p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 leading-relaxed font-medium'
         : 'p-3 rounded-xl bg-red-50 border border-red-300 text-xs text-red-800 leading-relaxed font-medium';
-      banner.innerText = msg;
+      banner.innerText = cleanMsg;
     } else {
       banner.innerText = '';
       banner.classList.add('hidden');
@@ -914,28 +931,44 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
-        const loginRes = await window.cbtAdmin.loginWithCloud(identifier, pin);
+        const adminBtn = inlineAdminForm.querySelector('button[type="submit"]');
+        const prevBtnText = adminBtn ? adminBtn.innerHTML : '';
+        if (adminBtn) {
+          adminBtn.disabled = true;
+          adminBtn.classList.add('opacity-75', 'cursor-not-allowed');
+        }
+        try {
+          const loginRes = await window.cbtAdmin.loginWithCloud(identifier, pin);
 
-        if (loginRes && loginRes.success) {
-          try {
-            if (chkRememberAdmin && chkRememberAdmin.checked) {
-              localStorage.setItem('cbt_remember_admin_username', identifier);
-            } else {
-              localStorage.removeItem('cbt_remember_admin_username');
+          if (loginRes && loginRes.success) {
+            try {
+              if (chkRememberAdmin && chkRememberAdmin.checked) {
+                localStorage.setItem('cbt_remember_admin_username', identifier);
+              } else {
+                localStorage.removeItem('cbt_remember_admin_username');
+              }
+            } catch (err) {}
+            if (pinInput) pinInput.value = '';
+            showView('admin');
+            if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+              syncFromCloud(true, { publicOnly: false })
+                .then(() => typeof window.supabaseSync.fetchCloudResults === 'function' ? window.supabaseSync.fetchCloudResults() : null)
+                .then(() => {
+                  if (viewAdmin && !viewAdmin.classList.contains('hidden')) renderAdminDashboard();
+                })
+                .catch(() => {});
             }
-          } catch (err) {}
-          if (pinInput) pinInput.value = '';
-          showView('admin');
-          if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
-            syncFromCloud(true, { publicOnly: false })
-              .then(() => typeof window.supabaseSync.fetchCloudResults === 'function' ? window.supabaseSync.fetchCloudResults() : null)
-              .then(() => {
-                if (viewAdmin && !viewAdmin.classList.contains('hidden')) renderAdminDashboard();
-              })
-              .catch(() => {});
+          } else {
+            showInlineAdminBanner((loginRes && loginRes.message) || 'Username / NIP atau Kata Sandi (PIN) tidak sesuai!');
           }
-        } else {
-          showInlineAdminBanner((loginRes && loginRes.message) || 'Username / NIP atau Kata Sandi (PIN) tidak sesuai!');
+        } catch (err) {
+          showInlineAdminBanner((err && err.message) || 'Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.');
+        } finally {
+          if (adminBtn) {
+            adminBtn.disabled = false;
+            adminBtn.classList.remove('opacity-75', 'cursor-not-allowed');
+            if (prevBtnText) adminBtn.innerHTML = prevBtnText;
+          }
         }
       });
     }
@@ -1214,7 +1247,10 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const isCloudOnline = Boolean(window.supabaseSync && window.supabaseSync.isCloudConfigured());
         if (isCloudOnline && cloudSyncPromise) {
-          await cloudSyncPromise;
+          await Promise.race([
+            cloudSyncPromise.catch(() => false),
+            new Promise(resolve => setTimeout(resolve, 2500))
+          ]);
         }
 
         if (nisn.toLowerCase() === 'admin' || nisn.toLowerCase().includes('proktor')) {
@@ -1315,6 +1351,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
           if (!tokRes || !tokRes.rpcUnavailable) {
+            if (tokRes && (tokRes.networkError || tokRes.cloudRestricted)) {
+              showLoginRejection(tokRes.message || 'Koneksi ke server terputus saat memverifikasi Token Ujian. Pastikan Wi-Fi / Data Seluler aktif lalu klik Masuk ke Sistem lagi.');
+              return;
+            }
             if (!tokRes || !tokRes.valid) {
               showLoginRejection((tokRes && tokRes.message) || 'Token ujian salah! Periksa kembali atau tanyakan kepada Pengawas Ruang!');
               return;
@@ -1546,6 +1586,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         populateConfirmView(tempStudent);
         showView('confirm');
+      } catch (loginErr) {
+        console.warn('Login siswa gagal:', loginErr);
+        showLoginRejection((loginErr && loginErr.message) || 'Koneksi ke server ujian terganggu. Periksa Wi-Fi / Data Seluler Anda lalu coba masuk lagi.');
       } finally {
         setLoginSubmittingUi(false);
       }
@@ -2227,7 +2270,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         stopMonitoringAutoRefresh();
       }
-    }, 20000);
+    }, 25000);
   }
 
   let pendingLogoutAction = null;
@@ -13766,8 +13809,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const cfg = window.supabaseSync.getConfig();
     const urlEl = document.getElementById('cfgSupabaseUrl');
     const keyEl = document.getElementById('cfgSupabaseKey');
+    const fbEl = document.getElementById('cfgSupabaseFallbackUrl');
     if (urlEl) urlEl.value = cfg.supabaseUrl || '';
     if (keyEl) keyEl.value = cfg.supabaseKey || '';
+    if (fbEl) fbEl.value = cfg.fallbackUrl || '';
     updateCloudBadge();
   }
 
@@ -14022,8 +14067,10 @@ document.addEventListener('DOMContentLoaded', () => {
       return null;
     }
     const inputUrl = document.getElementById('cfgSupabaseUrl')?.value?.trim() || '';
+    const inputFbUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
     const targetUrl = String(urlOverride || inputUrl || window.supabaseSync.config?.supabaseUrl || '').trim();
-    const stats = await window.supabaseSync.fetchWorkerEgressStats(targetUrl);
+    const targetFallbackUrl = String(inputFbUrl || window.supabaseSync.config?.fallbackUrl || '').trim();
+    const stats = await window.supabaseSync.fetchWorkerEgressStats(targetUrl, targetFallbackUrl);
     renderWorkerEgressStatsUI(stats);
     return stats;
   }
@@ -14100,7 +14147,8 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const url = document.getElementById('cfgSupabaseUrl').value.trim();
       const key = document.getElementById('cfgSupabaseKey').value.trim();
-      window.supabaseSync.saveConfig(url, key);
+      const fallbackUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
+      window.supabaseSync.saveConfig(url, key, fallbackUrl);
       updateCloudBadge();
       if (viewAdmin && !viewAdmin.classList.contains('hidden')) {
         stopAdminRealtimeNotifications();
@@ -14110,7 +14158,7 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshSupabaseTablesHealthUI(url, key);
       if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
       if (res.success) {
-        alert("Konfigurasi Cloud disimpan & seluruh data sekolah (Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke Cloud!");
+        alert("Konfigurasi Cloud disimpan & seluruh data sekolah (termasuk jalur Proxy Utama/Cadangan, Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke Cloud!");
       } else {
         alert("Konfigurasi Cloud Supabase berhasil disimpan! (Pastikan koneksi internet aktif untuk mengirim data ke Cloud).");
       }
@@ -14166,9 +14214,10 @@ document.addEventListener('DOMContentLoaded', () => {
     btnTestSupabase.addEventListener('click', async () => {
       const url = document.getElementById('cfgSupabaseUrl').value.trim();
       const key = document.getElementById('cfgSupabaseKey').value.trim();
+      const fallbackUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
       btnTestSupabase.disabled = true;
       btnTestSupabase.innerText = "Menguji koneksi...";
-      const res = await window.supabaseSync.testConnection(url, key);
+      const res = await window.supabaseSync.testConnection(url, key, fallbackUrl);
       btnTestSupabase.disabled = false;
       btnTestSupabase.innerText = "⚡ Uji Koneksi Cloud";
       await refreshSupabaseTablesHealthUI(url, key);
@@ -14260,6 +14309,96 @@ document.addEventListener('DOMContentLoaded', () => {
       } finally {
         btnDownloadSupabaseSchemaSql.disabled = false;
         btnDownloadSupabaseSchemaSql.innerHTML = origHtml;
+      }
+    });
+  }
+
+  // Helper Salin / Download File Proxy Hugging Face Spaces
+  const hfFilePreviewWrap = document.getElementById('hfFilePreviewWrap');
+  const hfFilePreviewTitle = document.getElementById('hfFilePreviewTitle');
+  const hfFilePreviewTextarea = document.getElementById('hfFilePreviewTextarea');
+  const btnCloseHfPreview = document.getElementById('btnCloseHfPreview');
+
+  if (btnCloseHfPreview && hfFilePreviewWrap) {
+    btnCloseHfPreview.addEventListener('click', () => {
+      hfFilePreviewWrap.classList.add('hidden');
+    });
+  }
+
+  async function copyHfTemplateFile(btnEl, filePath, displayName) {
+    const origHtml = btnEl.innerHTML;
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span>⏳ Memuat...</span>';
+    try {
+      const resp = await fetch(`${filePath}?v=4.22`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const content = await resp.text();
+      if (hfFilePreviewTitle) hfFilePreviewTitle.innerText = `Isi File: ${displayName} (Tempel ke Space Hugging Face Anda)`;
+      if (hfFilePreviewTextarea) hfFilePreviewTextarea.value = content;
+      if (hfFilePreviewWrap) hfFilePreviewWrap.classList.remove('hidden');
+
+      let copied = false;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(content);
+          copied = true;
+        } catch (e) {}
+      }
+      if (!copied && hfFilePreviewTextarea) {
+        hfFilePreviewTextarea.focus();
+        hfFilePreviewTextarea.select();
+        try {
+          copied = document.execCommand('copy');
+        } catch (e) {}
+      }
+      alert(copied
+        ? `✅ File ${displayName} berhasil disalin ke Clipboard!\n\nTempelkan ke file "${displayName}" di tab Files pada Hugging Face Space Anda.`
+        : `File ${displayName} sudah tampil di kotak pratinjau di bawah. Silakan tekan Ctrl+A lalu Ctrl+C.`
+      );
+    } catch (err) {
+      alert(`Gagal memuat ${displayName}: ` + (err?.message || err));
+    } finally {
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml;
+    }
+  }
+
+  const btnCopyHfServerMjs = document.getElementById('btnCopyHfServerMjs');
+  if (btnCopyHfServerMjs) {
+    btnCopyHfServerMjs.addEventListener('click', () => copyHfTemplateFile(btnCopyHfServerMjs, '/hf-proxy/server.mjs', 'server.mjs'));
+  }
+  const btnCopyHfDockerfile = document.getElementById('btnCopyHfDockerfile');
+  if (btnCopyHfDockerfile) {
+    btnCopyHfDockerfile.addEventListener('click', () => copyHfTemplateFile(btnCopyHfDockerfile, '/hf-proxy/Dockerfile', 'Dockerfile'));
+  }
+  const btnCopyHfPackageJson = document.getElementById('btnCopyHfPackageJson');
+  if (btnCopyHfPackageJson) {
+    btnCopyHfPackageJson.addEventListener('click', () => copyHfTemplateFile(btnCopyHfPackageJson, '/hf-proxy/package.json', 'package.json'));
+  }
+  const btnDownloadHfReadme = document.getElementById('btnDownloadHfReadme');
+  if (btnDownloadHfReadme) {
+    btnDownloadHfReadme.addEventListener('click', async () => {
+      const origHtml = btnDownloadHfReadme.innerHTML;
+      btnDownloadHfReadme.disabled = true;
+      btnDownloadHfReadme.innerHTML = '<span>⏳ Mengunduh...</span>';
+      try {
+        const resp = await fetch('/hf-proxy/README.md?v=4.22', { cache: 'no-store' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'README-HF-Proxy.md';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        alert("Gagal mengunduh README panduan: " + (err?.message || err));
+      } finally {
+        btnDownloadHfReadme.disabled = false;
+        btnDownloadHfReadme.innerHTML = origHtml;
       }
     });
   }
@@ -15161,14 +15300,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (document.hidden) return;
       pollRealtimeStudentEvents(false);
 
-      // Cadangan polling bank soal hemat egress (cek watermark ~120 byte tiap 30 detik di Bank Soal / 60 detik di tab lain)
+      // Cadangan polling bank soal hemat kuota (cek watermark ~120 byte tiap ~75 detik di Bank Soal / ~150 detik di tab lain)
       realtimeQuestionPollTick += 1;
       const tabQ = document.getElementById('tabQuestions');
       const isQuestionsTabOpen = Boolean(tabQ && !tabQ.classList.contains('hidden'));
-      if ((isQuestionsTabOpen && realtimeQuestionPollTick % 2 === 0) || realtimeQuestionPollTick % 4 === 0) {
+      if ((isQuestionsTabOpen && realtimeQuestionPollTick % 3 === 0) || realtimeQuestionPollTick % 6 === 0) {
         syncQuestionsFromCloud(true);
       }
-    }, 15000);
+    }, 25000);
   }
 
   function stopAdminRealtimeNotifications() {

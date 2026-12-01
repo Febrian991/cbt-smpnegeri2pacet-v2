@@ -5,6 +5,7 @@ const LEGACY_DIRECT_SUPABASE_URL = "https://ibmsfedjcathditbedpt.supabase.co";
 const DEFAULT_SUPABASE_CONFIG = {
   supabaseUrl: "https://cbt-supabase-proxy.febrebellion-92.workers.dev",
   supabaseKey: "sb_publishable_k_36nCyvisFcxpAN6okLHg_7076YXri",
+  fallbackUrl: "",
   enabled: true
 };
 
@@ -31,7 +32,13 @@ class SupabaseSyncManager {
     this._lastCloudResultsStamp = '';
     this._lastSessionsCache = { at: 0, res: null };
     this._inflightSessionHeartbeats = new Set();
+    this._proxyBypassUntil = 0;
+    this._failoverRoute = null;
     this.initClient();
+  }
+
+  _normalizeUrl(rawUrl) {
+    return String(rawUrl || '').trim().replace(/\/+$/, '');
   }
 
   loadConfig() {
@@ -40,15 +47,16 @@ class SupabaseSyncManager {
       try {
         const parsed = JSON.parse(saved);
         if (parsed && parsed.supabaseUrl && parsed.supabaseKey) {
-          const cleanUrl = String(parsed.supabaseUrl).trim().replace(/\/+$/, '');
+          const cleanUrl = this._normalizeUrl(parsed.supabaseUrl);
+          const cleanFallback = this._normalizeUrl(parsed.fallbackUrl);
           if (cleanUrl === LEGACY_DIRECT_SUPABASE_URL && parsed.supabaseKey === DEFAULT_SUPABASE_CONFIG.supabaseKey) {
-            const migrated = { ...parsed, supabaseUrl: DEFAULT_SUPABASE_CONFIG.supabaseUrl };
+            const migrated = { ...parsed, supabaseUrl: DEFAULT_SUPABASE_CONFIG.supabaseUrl, fallbackUrl: cleanFallback };
             try {
               localStorage.setItem('cbt_supabase_config', JSON.stringify(migrated));
             } catch (e) {}
             return migrated;
           }
-          return { ...parsed, supabaseUrl: cleanUrl };
+          return { ...parsed, supabaseUrl: cleanUrl, fallbackUrl: cleanFallback };
         }
       } catch (e) {
         console.error("Gagal load supabase config", e);
@@ -75,10 +83,13 @@ class SupabaseSyncManager {
     return this.config || { ...DEFAULT_SUPABASE_CONFIG };
   }
 
-  saveConfig(urlOrConfig, key) {
+  saveConfig(urlOrConfig, key, fallbackUrl) {
     if (typeof urlOrConfig === 'string') {
-      let cleanUrl = urlOrConfig.trim().replace(/\/+$/, '');
+      let cleanUrl = this._normalizeUrl(urlOrConfig);
       const cleanKey = (key || '').trim();
+      const cleanFallback = fallbackUrl !== undefined
+        ? this._normalizeUrl(fallbackUrl)
+        : this._normalizeUrl(this.config?.fallbackUrl);
       if (cleanUrl === LEGACY_DIRECT_SUPABASE_URL && cleanKey === DEFAULT_SUPABASE_CONFIG.supabaseKey) {
         cleanUrl = DEFAULT_SUPABASE_CONFIG.supabaseUrl;
       }
@@ -86,25 +97,37 @@ class SupabaseSyncManager {
         ...this.config,
         supabaseUrl: cleanUrl,
         supabaseKey: cleanKey,
+        fallbackUrl: cleanFallback,
         enabled: Boolean(cleanUrl && cleanKey)
       };
     } else if (typeof urlOrConfig === 'object' && urlOrConfig !== null) {
       let nextUrl = urlOrConfig.supabaseUrl !== undefined
-        ? String(urlOrConfig.supabaseUrl || '').trim().replace(/\/+$/, '')
-        : this.config?.supabaseUrl;
+        ? this._normalizeUrl(urlOrConfig.supabaseUrl)
+        : this._normalizeUrl(this.config?.supabaseUrl);
       const nextKey = urlOrConfig.supabaseKey !== undefined
         ? String(urlOrConfig.supabaseKey || '').trim()
         : this.config?.supabaseKey;
+      const nextFallback = urlOrConfig.fallbackUrl !== undefined
+        ? this._normalizeUrl(urlOrConfig.fallbackUrl)
+        : this._normalizeUrl(this.config?.fallbackUrl);
       if (nextUrl === LEGACY_DIRECT_SUPABASE_URL && nextKey === DEFAULT_SUPABASE_CONFIG.supabaseKey) {
         nextUrl = DEFAULT_SUPABASE_CONFIG.supabaseUrl;
       }
-      this.config = { ...this.config, ...urlOrConfig, supabaseUrl: nextUrl, supabaseKey: nextKey };
+      this.config = {
+        ...this.config,
+        ...urlOrConfig,
+        supabaseUrl: nextUrl,
+        supabaseKey: nextKey,
+        fallbackUrl: nextFallback
+      };
     }
     this.stateTableMissing = false;
     this.sessionTableMissing = false;
     this.questionTableMissing = false;
     this.securityRpcMissing = false;
     this.lastCloudRestrictionMessage = '';
+    this._proxyBypassUntil = 0;
+    this._failoverRoute = null;
     this._migrationPromise = null;
     this._flushPromise = null;
     localStorage.setItem('cbt_supabase_config', JSON.stringify(this.config));
@@ -191,6 +214,21 @@ class SupabaseSyncManager {
     );
   }
 
+  formatUserFriendlyError(errorOrMsg, fallbackMsg = '') {
+    if (this.isCloudRestrictionError(errorOrMsg)) {
+      return 'Server database ujian sedang dibatasi sementara (kuota habis). Segera hubungi Admin sekolah.';
+    }
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (this.isNetworkLikeError(errorOrMsg) || isOffline) {
+      if (isOffline) {
+        return 'Perangkat sedang offline (tidak ada koneksi internet). Aktifkan Wi-Fi atau Data Seluler lalu coba masuk lagi.';
+      }
+      return 'Koneksi ke server ujian terganggu atau tidak stabil (banyak pengguna akses bersamaan / sinyal lemah). Pastikan Wi-Fi atau Data Seluler aktif lalu klik Masuk ke Sistem lagi.';
+    }
+    const raw = String((errorOrMsg && errorOrMsg.message) || errorOrMsg || '').trim();
+    return raw || fallbackMsg || 'Terjadi gangguan saat menghubungi server ujian. Coba beberapa saat lagi.';
+  }
+
   async callSecurityRpc(fnName, params = {}) {
     if (!this.client || !this.isConnected || this.securityRpcMissing || typeof this.client.rpc !== 'function') {
       return { rpcUnavailable: true };
@@ -203,22 +241,31 @@ class SupabaseSyncManager {
           return { rpcUnavailable: true };
         }
         const restricted = this.isCloudRestrictionError(error);
+        const netErr = !restricted && this.isNetworkLikeError(error);
         if (restricted) {
           this.lastCloudRestrictionMessage = String(error.message || 'Cloud database restricted (exceed_egress_quota)');
         }
         return {
           rpcUnavailable: false,
           cloudRestricted: restricted,
-          networkError: this.isNetworkLikeError(error),
+          networkError: netErr,
           success: false,
-          message: error.message
+          rawMessage: error.message || '',
+          message: (restricted || netErr)
+            ? this.formatUserFriendlyError(error)
+            : (error.message || 'Permintaan ditolak oleh server.')
         };
       }
       this.lastCloudRestrictionMessage = '';
       if (data && typeof data === 'object') {
         return data;
       }
-      return { rpcUnavailable: false, networkError: true, success: false, message: 'Respons server tidak valid.' };
+      return {
+        rpcUnavailable: false,
+        networkError: true,
+        success: false,
+        message: this.formatUserFriendlyError('Respons server tidak valid.')
+      };
     } catch (err) {
       const restricted = this.isCloudRestrictionError(err);
       if (restricted) {
@@ -227,9 +274,10 @@ class SupabaseSyncManager {
       return {
         rpcUnavailable: false,
         cloudRestricted: restricted,
-        networkError: true,
+        networkError: !restricted,
         success: false,
-        message: err && err.message ? err.message : 'Gangguan koneksi ke server.'
+        rawMessage: (err && err.message) || '',
+        message: this.formatUserFriendlyError(err, 'Gangguan koneksi ke server.')
       };
     }
   }
@@ -337,30 +385,42 @@ class SupabaseSyncManager {
           return { rpcUnavailable: true };
         }
         const restricted = this.isCloudRestrictionError(error);
+        const netErr = !restricted && this.isNetworkLikeError(error);
         if (restricted) {
           this.lastCloudRestrictionMessage = String(error.message || 'Cloud database restricted');
         }
         return {
           rpcUnavailable: false,
           cloudRestricted: restricted,
-          networkError: this.isNetworkLikeError(error),
+          networkError: netErr,
           success: false,
           valid: false,
-          message: error.message
+          rawMessage: error.message || '',
+          message: (restricted || netErr)
+            ? this.formatUserFriendlyError(error)
+            : (error.message || 'Token ujian tidak valid.')
         };
       }
       if (data && typeof data === 'object') {
         return data;
       }
-      return { rpcUnavailable: false, networkError: true, success: false, valid: false, message: 'Respons server tidak valid.' };
-    } catch (err) {
       return {
         rpcUnavailable: false,
-        cloudRestricted: this.isCloudRestrictionError(err),
         networkError: true,
         success: false,
         valid: false,
-        message: err && err.message ? err.message : 'Gangguan koneksi ke server.'
+        message: this.formatUserFriendlyError('Respons server tidak valid.')
+      };
+    } catch (err) {
+      const restricted = this.isCloudRestrictionError(err);
+      return {
+        rpcUnavailable: false,
+        cloudRestricted: restricted,
+        networkError: !restricted,
+        success: false,
+        valid: false,
+        rawMessage: (err && err.message) || '',
+        message: this.formatUserFriendlyError(err, 'Gangguan koneksi ke server.')
       };
     }
   }
@@ -416,10 +476,163 @@ class SupabaseSyncManager {
     });
   }
 
+  _createResilientFetch() {
+    const self = this;
+    const baseFetch = (typeof window !== 'undefined' && typeof window.fetch === 'function')
+      ? window.fetch.bind(window)
+      : (typeof fetch === 'function' ? fetch : null);
+    if (!baseFetch) return undefined;
+
+    const retryDelays = [280, 750, 1450];
+    const isRetryableStatus = (st) => st === 408 || st === 429 || st === 500 || st === 502 || st === 503 || st === 504 || (st >= 520 && st <= 529);
+    const shouldFailoverToDirect = () => Boolean(
+      self.isProxyUrl() &&
+      self.config &&
+      self.config.supabaseUrl &&
+      self.config.supabaseKey === DEFAULT_SUPABASE_CONFIG.supabaseKey &&
+      LEGACY_DIRECT_SUPABASE_URL &&
+      self.config.supabaseUrl !== LEGACY_DIRECT_SUPABASE_URL
+    );
+    const getCleanFallbackOrigin = () => {
+      const fb = self._normalizeUrl(self.config && self.config.fallbackUrl);
+      const primary = self._normalizeUrl(self.config && self.config.supabaseUrl);
+      if (!fb || !/^https?:\/\//i.test(fb) || fb === primary) return '';
+      return fb;
+    };
+    const rewriteOrigin = (rawUrl, targetOrigin) => {
+      try {
+        const proxyOrigin = self._normalizeUrl(self.config && self.config.supabaseUrl);
+        if (proxyOrigin && targetOrigin && rawUrl.startsWith(proxyOrigin)) {
+          return targetOrigin + rawUrl.slice(proxyOrigin.length);
+        }
+      } catch (e) {}
+      return rawUrl;
+    };
+
+    return async (input, init = {}) => {
+      const originalUrl = typeof input === 'string'
+        ? input
+        : (typeof URL !== 'undefined' && input instanceof URL ? input.toString() : (input && input.url ? input.url : String(input || '')));
+      const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+      const isRpcOrWrite = originalUrl.includes('/rpc/') || method !== 'GET';
+      const timeoutMs = isRpcOrWrite ? 12000 : 18000;
+      const callerSignal = (init && init.signal) || (input && typeof input === 'object' && input.signal) || null;
+
+      const primaryOrigin = self._normalizeUrl(self.config && self.config.supabaseUrl);
+      const fallbackOrigin = getCleanFallbackOrigin();
+      const canUseDirectBypass = shouldFailoverToDirect();
+      const directOrigin = canUseDirectBypass ? LEGACY_DIRECT_SUPABASE_URL : '';
+
+      const orderedOrigins = [];
+      const addCandidate = (orig) => {
+        if (orig && !orderedOrigins.includes(orig)) orderedOrigins.push(orig);
+      };
+
+      const activeFailover = (self._failoverRoute && Date.now() < (self._failoverRoute.until || 0))
+        ? self._failoverRoute.targetOrigin
+        : '';
+      const activeDirectBypass = canUseDirectBypass && Date.now() < (self._proxyBypassUntil || 0);
+
+      if (activeFailover && (activeFailover === fallbackOrigin || activeFailover === directOrigin)) {
+        addCandidate(activeFailover);
+      } else if (activeDirectBypass && directOrigin) {
+        addCandidate(directOrigin);
+      }
+      addCandidate(primaryOrigin);
+      if (fallbackOrigin) addCandidate(fallbackOrigin);
+      if (directOrigin) addCandidate(directOrigin);
+      if (orderedOrigins.length === 0) orderedOrigins.push('');
+
+      let lastErr = null;
+      let lastRes = null;
+      const maxAttempts = retryDelays.length + 1;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (callerSignal && callerSignal.aborted) {
+          throw new Error('Request aborted');
+        }
+
+        const routeIdx = Math.min(attempt, orderedOrigins.length - 1);
+        const targetOrigin = orderedOrigins[routeIdx];
+        const useAltOrigin = Boolean(targetOrigin && primaryOrigin && targetOrigin !== primaryOrigin);
+        const attemptUrl = useAltOrigin ? rewriteOrigin(originalUrl, targetOrigin) : originalUrl;
+
+        let ctrl = null;
+        let timerId = null;
+        let onCallerAbort = null;
+        const attemptInit = { ...(init || {}) };
+
+        if (typeof AbortController === 'function') {
+          ctrl = new AbortController();
+          if (callerSignal) {
+            if (callerSignal.aborted) ctrl.abort();
+            else {
+              onCallerAbort = () => { try { ctrl.abort(); } catch (e) {} };
+              callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+            }
+          }
+          attemptInit.signal = ctrl.signal;
+          timerId = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+        }
+
+        try {
+          let reqTarget = attemptUrl;
+          if (typeof Request !== 'undefined' && input instanceof Request) {
+            const cloned = input.clone();
+            reqTarget = useAltOrigin ? new Request(attemptUrl, cloned) : cloned;
+          }
+          const res = await baseFetch(reqTarget, attemptInit);
+          if (timerId) clearTimeout(timerId);
+          if (callerSignal && onCallerAbort) {
+            try { callerSignal.removeEventListener('abort', onCallerAbort); } catch (e) {}
+          }
+
+          const hasNextAltRoute = (routeIdx + 1) < orderedOrigins.length && orderedOrigins[routeIdx + 1] !== targetOrigin;
+          const isSwitchableQuotaError = res.status === 402 && hasNextAltRoute;
+
+          if (useAltOrigin && res.status !== 402 && !isRetryableStatus(res.status)) {
+            self._failoverRoute = { targetOrigin, until: Date.now() + 300000 };
+            if (targetOrigin === LEGACY_DIRECT_SUPABASE_URL) {
+              self._proxyBypassUntil = Date.now() + 300000;
+            }
+          }
+
+          if ((!isRetryableStatus(res.status) && !isSwitchableQuotaError) || attempt >= maxAttempts - 1) {
+            return res;
+          }
+          lastRes = res;
+        } catch (err) {
+          if (timerId) clearTimeout(timerId);
+          if (callerSignal && onCallerAbort) {
+            try { callerSignal.removeEventListener('abort', onCallerAbort); } catch (e) {}
+          }
+          lastErr = err;
+          if (callerSignal && callerSignal.aborted) throw err;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false && attempt >= 1) {
+            throw err;
+          }
+        }
+
+        if (attempt < maxAttempts - 1) {
+          const nextOrigin = orderedOrigins[Math.min(attempt + 1, orderedOrigins.length - 1)];
+          const isImmediateFailover = Boolean(nextOrigin && nextOrigin !== targetOrigin);
+          const baseDelay = isImmediateFailover ? 80 : (retryDelays[attempt] || 1200);
+          const jitter = isImmediateFailover ? 40 : Math.floor(Math.random() * 260);
+          await new Promise(resolve => setTimeout(resolve, baseDelay + jitter));
+        }
+      }
+
+      if (lastRes) return lastRes;
+      throw lastErr || new TypeError('Failed to fetch');
+    };
+  }
+
   initClient() {
     if (this.config.supabaseUrl && this.config.supabaseKey && typeof window.supabase !== 'undefined') {
       try {
-        this.client = window.supabase.createClient(this.config.supabaseUrl, this.config.supabaseKey);
+        const resilientFetch = this._createResilientFetch();
+        const clientOptions = resilientFetch ? { global: { fetch: resilientFetch } } : undefined;
+        this.client = window.supabase.createClient(this.config.supabaseUrl, this.config.supabaseKey, clientOptions);
         this.isConnected = true;
       } catch (err) {
         console.error("Gagal inisialisasi Supabase:", err);
@@ -594,13 +807,32 @@ class SupabaseSyncManager {
     };
   }
 
-  async testConnection(url, key) {
+  async testConnection(url, key, fallbackUrl = null) {
     if (typeof window.supabase === 'undefined') {
       return { success: false, message: "Pustaka Supabase JS belum siap dimuat. Cek koneksi internet Anda." };
     }
 
+    const cleanUrl = this._normalizeUrl(url);
+    const cleanKey = String(key || '').trim();
+    const cleanFallback = this._normalizeUrl(fallbackUrl !== null ? fallbackUrl : this.config?.fallbackUrl);
+
+    let fallbackNote = '';
+    if (cleanFallback && cleanFallback !== cleanUrl) {
+      try {
+        const fbClient = window.supabase.createClient(cleanFallback, cleanKey);
+        const { error: fbErr } = await fbClient.from('cbt_exam_results').select('count', { count: 'exact', head: true });
+        if (!fbErr || fbErr.code === 'PGRST116') {
+          fallbackNote = `\n• ✅ Proxy Cadangan / Hugging Face (${cleanFallback}) siap dipakai failover otomatis.`;
+        } else {
+          fallbackNote = `\n• ⚠️ Proxy Cadangan (${cleanFallback}) merespons dengan peringatan: ${fbErr.message}`;
+        }
+      } catch (fbCatchErr) {
+        fallbackNote = `\n• ⚠️ Proxy Cadangan (${cleanFallback}) belum dapat dihubungi (${fbCatchErr && fbCatchErr.message ? fbCatchErr.message : 'cek URL / status Space'}).`;
+      }
+    }
+
     try {
-      const testClient = window.supabase.createClient(url.trim(), key.trim());
+      const testClient = window.supabase.createClient(cleanUrl, cleanKey);
       const { error } = await testClient.from('cbt_exam_results').select('count', { count: 'exact', head: true });
 
       if (error && error.code !== 'PGRST116') {
@@ -608,41 +840,46 @@ class SupabaseSyncManager {
           return {
             success: true,
             warning: true,
-            message: "Koneksi berhasil! Namun tabel 'cbt_exam_results' belum dibuat di Supabase SQL Editor. Jalankan script supabase-schema.sql terlebih dahulu."
+            message: "Koneksi berhasil! Namun tabel 'cbt_exam_results' belum dibuat di Supabase SQL Editor. Jalankan script supabase-schema.sql terlebih dahulu." + fallbackNote
           };
         }
-        return { success: false, message: "Gagal: " + error.message };
+        return { success: false, message: "Gagal: " + error.message + fallbackNote };
       }
 
-      const health = await this.checkTablesHealth(url, key);
+      const health = await this.checkTablesHealth(cleanUrl, cleanKey);
       if (health.success && health.missingTables.length > 0) {
         return {
           success: true,
           warning: true,
           health,
-          message: `Koneksi ke Supabase berhasil, namun masih berjalan di MODE FALLBACK karena tabel khusus berikut belum dibuat:\n• ${health.missingTables.join('\n• ')}\n\nKlik tombol "Salin Script SQL Optimal" di bawah lalu jalankan (Run) di SQL Editor Supabase agar siap untuk 250 siswa serentak.`
+          message: `Koneksi ke Supabase berhasil, namun masih berjalan di MODE FALLBACK karena tabel khusus berikut belum dibuat:\n• ${health.missingTables.join('\n• ')}\n\nKlik tombol "Salin Script SQL Optimal" di bawah lalu jalankan (Run) di SQL Editor Supabase agar siap untuk 250 siswa serentak.` + fallbackNote
         };
       }
 
-      const viaProxy = this.isProxyUrl(url);
-      const proxyNote = viaProxy ? '\n• Mode Cloudflare Worker Proxy terdeteksi aktif (hemat kuota Egress Supabase).' : '';
+      const viaProxy = this.isProxyUrl(cleanUrl);
+      const isHf = cleanUrl.toLowerCase().includes('.hf.space');
+      const proxyNote = viaProxy
+        ? (isHf
+            ? '\n• Mode Hugging Face Proxy aktif (unlimited bandwidth & cache RAM 16 GB).'
+            : '\n• Mode Proxy terdeteksi aktif (hemat kuota Egress Supabase).')
+        : '';
 
       if (health.success && (!health.rpcReady || !health.tokenRpcReady || health.classMatcherFixed === false)) {
         return {
           success: true,
           warning: true,
           health,
-          message: `Semua 6 tabel utama sudah aktif! Namun fungsi keamanan/validasi token & pencocokan kelas di server (SQL RPC) perlu diperbarui — klik "Salin Script SQL Optimal" lalu Run di SQL Editor Supabase.${proxyNote}`
+          message: `Semua 6 tabel utama sudah aktif! Namun fungsi keamanan/validasi token & pencocokan kelas di server (SQL RPC) perlu diperbarui — klik "Salin Script SQL Optimal" lalu Run di SQL Editor Supabase.${proxyNote}${fallbackNote}`
         };
       }
 
       return {
         success: true,
         health,
-        message: `Koneksi ke Supabase Cloud Berhasil! Semua 6 tabel khusus (cbt_exam_results, cbt_school_state, cbt_questions, cbt_student_sessions, cbt_question_keys, cbt_exam_tokens) & fungsi keamanan server sudah AKTIF dan OPTIMAL untuk 250 siswa serentak.${proxyNote}`
+        message: `Koneksi ke Supabase Cloud Berhasil! Semua 6 tabel khusus (cbt_exam_results, cbt_school_state, cbt_questions, cbt_student_sessions, cbt_question_keys, cbt_exam_tokens) & fungsi keamanan server sudah AKTIF dan OPTIMAL untuk 250 siswa serentak.${proxyNote}${fallbackNote}`
       };
     } catch (err) {
-      return { success: false, message: "Error: " + err.message };
+      return { success: false, message: "Error: " + (err && err.message ? err.message : String(err)) + fallbackNote };
     }
   }
 
@@ -662,12 +899,20 @@ class SupabaseSyncManager {
     let payloadValue = value;
     if (key === 'cbt_config' && payloadValue && typeof payloadValue === 'object') {
       const { adminPin, ...restCfg } = payloadValue;
-      payloadValue = restCfg;
+      const isSuperAdmin = Boolean(
+        typeof window !== 'undefined' &&
+        window.cbtAdmin &&
+        typeof window.cbtAdmin.isSuperAdminUser === 'function' &&
+        window.cbtAdmin.isSuperAdminUser()
+      );
+      payloadValue = isSuperAdmin
+        ? { ...restCfg, fallbackProxyUrl: this._normalizeUrl(this.config?.fallbackUrl) }
+        : restCfg;
       const creds = this.getPrivilegedCredentials();
       if (creds && restCfg.examToken && !this.tokenRpcMissing) {
         const tokRes = await this.saveTokenVaultRpc(creds.identifier, creds.pin, restCfg.examToken, null);
         if (tokRes && tokRes.success && !tokRes.rpcUnavailable) {
-          payloadValue = this.stripSensitiveStateFields('cbt_config', restCfg);
+          payloadValue = this.stripSensitiveStateFields('cbt_config', payloadValue);
         }
       }
     } else if (key === 'cbt_exam_schedules' && Array.isArray(payloadValue)) {
@@ -2431,6 +2676,17 @@ class SupabaseSyncManager {
         if (stateMap.cbt_exam_schedules) stateMap.cbt_exam_schedules = this.stripSensitiveStateFields('cbt_exam_schedules', stateMap.cbt_exam_schedules);
       }
 
+      // Sinkronkan URL Proxy Cadangan (mis. Hugging Face Space) dari config pusat ke semua perangkat siswa/guru
+      if (stateMap.cbt_config && typeof stateMap.cbt_config.fallbackProxyUrl === 'string') {
+        const syncedFb = this._normalizeUrl(stateMap.cbt_config.fallbackProxyUrl);
+        if ((!syncedFb || /^https?:\/\//i.test(syncedFb)) && syncedFb !== this._normalizeUrl(this.config?.fallbackUrl)) {
+          this.config = { ...this.config, fallbackUrl: syncedFb };
+          try {
+            localStorage.setItem('cbt_supabase_config', JSON.stringify(this.config));
+          } catch (e) {}
+        }
+      }
+
       // Ambil soal per-baris dari cbt_questions / brankas soal guru HANYA jika diminta (hemat Egress Supabase!)
       if (includeQuestions) {
         const creds = this.getPrivilegedCredentials();
@@ -3149,47 +3405,66 @@ class SupabaseSyncManager {
     this.realtimeChannel = null;
   }
 
-  async fetchWorkerEgressStats(customUrl = null) {
-    const rawUrl = String(customUrl || this.config?.supabaseUrl || '').trim().replace(/\/+$/, '');
-    if (!rawUrl || !this.isProxyUrl(rawUrl)) {
+  async fetchWorkerEgressStats(customUrl = null, fallbackUrl = null) {
+    const candidates = [
+      this._normalizeUrl(customUrl || this.config?.supabaseUrl),
+      this._normalizeUrl(fallbackUrl || this.config?.fallbackUrl)
+    ].filter((u, idx, arr) => u && arr.indexOf(u) === idx && this.isProxyUrl(u));
+
+    if (candidates.length === 0) {
       return { supported: false, reason: 'not_proxy' };
     }
-    try {
-      const resp = await fetch(`${rawUrl}/__cbt-egress-stats`, {
-        method: 'GET',
-        cache: 'no-store'
-      });
-      if (!resp.ok) {
-        return { supported: false, status: resp.status };
+
+    let lastFail = { supported: false };
+    for (const rawUrl of candidates) {
+      try {
+        const resp = await fetch(`${rawUrl}/__cbt-egress-stats`, {
+          method: 'GET',
+          cache: 'no-store'
+        });
+        if (!resp.ok) {
+          lastFail = { supported: false, status: resp.status };
+          continue;
+        }
+        const data = await resp.json();
+        if (!data || typeof data !== 'object' || data.quotaMB === undefined) {
+          lastFail = { supported: false };
+          continue;
+        }
+        return { supported: true, statsSourceUrl: rawUrl, ...data };
+      } catch (e) {
+        lastFail = { supported: false, message: e && e.message ? e.message : 'Network error' };
       }
-      const data = await resp.json();
-      if (!data || typeof data !== 'object' || data.quotaMB === undefined) {
-        return { supported: false };
-      }
-      return { supported: true, ...data };
-    } catch (e) {
-      return { supported: false, message: e && e.message ? e.message : 'Network error' };
     }
+    return lastFail;
   }
 
-  async calibrateWorkerEgress(action = 'set_initial_mb', mb = 0, customUrl = null) {
-    const rawUrl = String(customUrl || this.config?.supabaseUrl || '').trim().replace(/\/+$/, '');
-    if (!rawUrl || !this.isProxyUrl(rawUrl)) {
+  async calibrateWorkerEgress(action = 'set_initial_mb', mb = 0, customUrl = null, fallbackUrl = null) {
+    const candidates = [
+      this._normalizeUrl(customUrl || this.config?.supabaseUrl),
+      this._normalizeUrl(fallbackUrl || this.config?.fallbackUrl)
+    ].filter((u, idx, arr) => u && arr.indexOf(u) === idx && this.isProxyUrl(u));
+
+    if (candidates.length === 0) {
       return { supported: false };
     }
-    try {
-      const resp = await fetch(`${rawUrl}/__cbt-egress-stats`, {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, mb: Number(mb) || 0 })
-      });
-      if (!resp.ok) return { supported: false, status: resp.status };
-      const data = await resp.json();
-      return { supported: true, ...data };
-    } catch (e) {
-      return { supported: false, message: e && e.message ? e.message : 'Network error' };
+
+    for (const rawUrl of candidates) {
+      try {
+        const resp = await fetch(`${rawUrl}/__cbt-egress-stats`, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, mb: Number(mb) || 0 })
+        });
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        if (data && typeof data === 'object' && data.quotaMB !== undefined) {
+          return { supported: true, statsSourceUrl: rawUrl, ...data };
+        }
+      } catch (e) {}
     }
+    return { supported: false, message: 'Endpoint /__cbt-egress-stats tidak tersedia.' };
   }
 }
 

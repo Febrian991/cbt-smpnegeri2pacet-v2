@@ -1,0 +1,12 @@
+{
+  "name": "cbt-hf-proxy",
+  "version": "1.0.0",
+  "description": "Zero-dependency Hugging Face Spaces reverse proxy & 16GB RAM shared cache for CBT Supabase",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

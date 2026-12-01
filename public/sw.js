@@ -1,5 +1,5 @@
 // Service Worker untuk PWA & Caching Responsif CBT
-const CACHE_NAME = 'cbt-pwa-v4.20';
+const CACHE_NAME = 'cbt-pwa-v4.22';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -42,12 +42,24 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  let reqUrl = null;
   try {
-    const reqUrl = new URL(event.request.url);
+    reqUrl = new URL(event.request.url);
+    if (reqUrl.origin !== self.location.origin) return;
     if (reqUrl.pathname.startsWith('/api/')) return;
-  } catch (e) {}
+  } catch (e) {
+    return;
+  }
 
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request).then(res => res || caches.match('./index.html')))
+    fetch(event.request).catch(() =>
+      caches.match(event.request).then((res) => {
+        if (res) return res;
+        if (event.request.mode === 'navigate') {
+          return caches.match('./index.html');
+        }
+        return Response.error();
+      })
+    )
   );
 });

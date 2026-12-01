@@ -4256,11 +4256,12 @@ class CBTAdmin {
         const curSyncCfg = typeof window.supabaseSync.getConfig === 'function' ? window.supabaseSync.getConfig() : null;
         const incomingUrl = String(d.cbt_supabase_config.supabaseUrl || '').trim();
         const isLegacyIncoming = incomingUrl.includes('ibmsfedjcathditbedpt.supabase.co');
+        const preservedFallback = String(d.cbt_supabase_config.fallbackUrl || curSyncCfg?.fallbackUrl || '').trim();
         if (curSyncCfg && typeof window.supabaseSync.isProxyUrl === 'function' && window.supabaseSync.isProxyUrl(curSyncCfg.supabaseUrl) && isLegacyIncoming) {
-          // Pertahankan koneksi Cloudflare Worker aktif agar tidak kembali ke Supabase lama yang melebihi kuota
-          window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, supabaseUrl: curSyncCfg.supabaseUrl, supabaseKey: curSyncCfg.supabaseKey });
+          // Pertahankan koneksi Proxy aktif agar tidak kembali ke Supabase lama yang melebihi kuota
+          window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, supabaseUrl: curSyncCfg.supabaseUrl, supabaseKey: curSyncCfg.supabaseKey, fallbackUrl: preservedFallback });
         } else {
-          window.supabaseSync.saveConfig(d.cbt_supabase_config);
+          window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, fallbackUrl: preservedFallback });
         }
       }
 
