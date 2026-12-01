@@ -1,3 +1,5 @@
+import { hasPgDatabase, verifyTeacherAdminPg } from "./pg-backend.js";
+
 const SUPABASE_ORIGIN = (
   process.env.SUPABASE_TARGET_URL || "https://ibmsfedjcathditbedpt.supabase.co"
 )
@@ -83,22 +85,32 @@ export default async function handler(req, res) {
 
   const apiKeyToUse = String(req.headers["apikey"] || SUPABASE_ANON_KEY || "").trim();
   try {
-    const authRes = await fetch(`${SUPABASE_ORIGIN}/rest/v1/rpc/cbt_verify_teacher_login`, {
-      method: "POST",
-      headers: {
-        apikey: apiKeyToUse,
-        authorization: `Bearer ${apiKeyToUse}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ p_identifier: identifier, p_pin: pin }),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!authRes.ok) {
-      res.status(403).json({ ok: false, message: "Verifikasi Admin ke Supabase gagal." });
-      return;
+    let isVerifiedAdmin = false;
+    if (hasPgDatabase()) {
+      const pgAuth = await verifyTeacherAdminPg(identifier, pin);
+      isVerifiedAdmin = Boolean(pgAuth && pgAuth.ok);
+    } else {
+      const authRes = await fetch(`${SUPABASE_ORIGIN}/rest/v1/rpc/cbt_verify_teacher_login`, {
+        method: "POST",
+        headers: {
+          apikey: apiKeyToUse,
+          authorization: `Bearer ${apiKeyToUse}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ p_identifier: identifier, p_pin: pin }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!authRes.ok) {
+        res.status(403).json({ ok: false, message: "Verifikasi Admin ke database gagal." });
+        return;
+      }
+      const authJson = await authRes.json();
+      const role = String(
+        authJson?.teacher?.role || authJson?.teacher?.id || authJson?.role || ""
+      ).toLowerCase();
+      isVerifiedAdmin = Boolean((authJson?.success || authJson?.ok) && role === "admin");
     }
-    const authJson = await authRes.json();
-    if (!authJson || !authJson.ok || String(authJson.role || "").toLowerCase() !== "admin") {
+    if (!isVerifiedAdmin) {
       res.status(403).json({
         ok: false,
         message: "Hanya Super Admin terverifikasi yang dapat mengarsipkan backup ke Hugging Face Dataset.",

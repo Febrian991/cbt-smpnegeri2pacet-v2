@@ -2318,27 +2318,32 @@
 
           <form id="formSupabaseConfig" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm items-end">
             <div>
-              <label class="block font-bold text-slate-700 mb-1" for="cfgSupabaseUrl">URL Koneksi Utama (Cloudflare / HF Space / Supabase)</label>
-              <input type="url" id="cfgSupabaseUrl" placeholder="https://cbt-supabase-proxy....workers.dev atau https://user-cbt-proxy.hf.space" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
+              <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                <label class="block font-bold text-slate-700" for="cfgSupabaseUrl">URL Koneksi Utama (Vercel PostgreSQL / Proxy)</label>
+                <button type="button" id="btnFillPrimaryVercelPgUrl" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-bold transition cursor-pointer">
+                  🐘 Pakai Jalur Vercel + PostgreSQL
+                </button>
+              </div>
+              <input type="url" id="cfgSupabaseUrl" placeholder="https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
             </div>
 
             <div>
-              <label class="block font-bold text-slate-700 mb-1" for="cfgSupabaseKey">API Key Publik Supabase (Anon Key)</label>
+              <label class="block font-bold text-slate-700 mb-1" for="cfgSupabaseKey">API Key Publik (Default / Supabase Anon Key)</label>
               <input type="text" id="cfgSupabaseKey" placeholder="sb_publishable_... atau eyJhbGciOiJIUzI1NiIs..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none mono-font text-xs">
             </div>
 
             <div class="md:col-span-2">
               <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <label class="block font-bold text-slate-700" for="cfgSupabaseFallbackUrl">
-                  URL Proxy Cadangan <span class="font-normal text-slate-500">(Opsional — Failover Otomatis Tanpa HF Pro)</span>
+                  URL Proxy Cadangan <span class="font-normal text-slate-500">(Opsional — Failover Otomatis)</span>
                 </label>
                 <button type="button" id="btnFillVercelProxyUrl" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold transition cursor-pointer">
-                  ⚡ Pakai Proxy Vercel Gratis
+                  ⚡ Isi URL Vercel Otomatis
                 </button>
               </div>
               <input type="url" id="cfgSupabaseFallbackUrl" placeholder="https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
               <p class="text-[11px] text-slate-500 mt-1">
-                Otomatis aktif sebagai jalur cadangan di Vercel (1 juta request/bulan &amp; CDN Cache gratis) jika Cloudflare Worker mencapai limit harian.
+                Otomatis aktif sebagai jalur cadangan atau utama via Vercel (<code>/api/supabase-proxy</code>) tanpa batas kuota egress Supabase jika <code>DATABASE_URL</code> PostgreSQL sudah diisi.
               </p>
             </div>
 
@@ -2444,42 +2449,42 @@
           </div>
         </div>
 
-        <!-- Card 4: Solusi 100% Gratis Tanpa HF Pro (Proxy Vercel + Hugging Face Dataset) -->
+        <!-- Card 4: Migrasi ke PostgreSQL Mandiri (VPSMurah) + Arsip Hugging Face Dataset -->
         <div id="hfOffloadHelperCard" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-3.5">
           <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🚀 Jalur Cadangan Vercel Gratis &amp; Arsip Hugging Face Dataset (Tanpa Pro!)</h3>
-                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">100% Gratis</span>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🐘 Database PostgreSQL Mandiri (VPSMurah / QRIS) &amp; Arsip Hugging Face</h3>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">Bebas Kuota Egress</span>
               </div>
               <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Karena Space Docker Hugging Face sekarang mewajibkan PRO, aplikasi ini otomatis memakai <strong>Proxy Vercel Gratis</strong> (1 juta req/bulan) + <strong>Hugging Face Dataset Gratis</strong> untuk arsip backup token <code>CBT-SMPN2-PACET-STORAGE</code>.
+                Aplikasi ini otomatis memakai <strong>PostgreSQL v18</strong> (via <code>/api/supabase-proxy</code>) tanpa batas kuota Supabase saat <code>DATABASE_URL</code> diisi di Vercel, plus arsip backup gratis di <strong>Hugging Face Dataset</strong>.
               </p>
             </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
             <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-950">
-              <p class="font-extrabold mb-1">✅ Proxy Cadangan di Vercel (Gratis)</p>
-              <p class="text-[11px] leading-relaxed">Sudah tertanam di <code>/api/supabase-proxy</code>. Jika Cloudflare Worker 90% / penuh, HP siswa otomatis pindah ke proxy Vercel (1 juta req/bln &amp; CDN cache).</p>
+              <p class="font-extrabold mb-1">🐘 PostgreSQL v18 (Auto-Init)</p>
+              <p class="text-[11px] leading-relaxed">Begitu <code>DATABASE_URL</code> (mis. dari VPSMurah) dipasang di Vercel, semua 6 tabel &amp; 11 fungsi keamanan ujian langsung terbuat otomatis tanpa salin SQL manual.</p>
             </div>
             <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-indigo-950">
               <p class="font-extrabold mb-1">🤗 Hugging Face Dataset (Gratis)</p>
               <p class="text-[11px] leading-relaxed">Dataset privat <code>Febrian1919/cbt-smpn2-pacet-storage</code> gratis ratusan GB &amp; tidak butuh HF PRO! Token <code>CBT-SMPN2-PACET-STORAGE</code> langsung siap dipakai.</p>
             </div>
             <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950">
-              <p class="font-extrabold mb-1">⚠️ Catatan Database 500 MB</p>
-              <p class="text-[11px] leading-relaxed">Database live tetap di Supabase. Jika storage 500 MB Supabase penuh, buat project Supabase baru lalu pulihkan cepat dari arsip backup JSON Anda.</p>
+              <p class="font-extrabold mb-1">🔄 Migrasi Otomatis Siswa</p>
+              <p class="text-[11px] leading-relaxed">URL utama default aplikasi otomatis diarahkan ke <code>/api/supabase-proxy</code>, sehingga 250 HP siswa langsung berpindah ke PostgreSQL baru tanpa setting manual.</p>
             </div>
           </div>
 
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-            <p class="font-extrabold text-slate-900">Langkah Lanjutan Gratis (Tanpa Hugging Face PRO):</p>
+            <p class="font-extrabold text-slate-900">Langkah Pindah ke Database PostgreSQL VPSMurah:</p>
             <ol class="list-decimal pl-5 space-y-1 text-[11px] sm:text-xs">
-              <li><strong>Push kode ini ke GitHub</strong> → Vercel otomatis mengaktifkan proxy gratis <code>/api/supabase-proxy</code> &amp; jalur arsip <code>/api/hf-backup</code>.</li>
-              <li>Di <strong>Hugging Face</strong>, buat <strong>Dataset</strong> baru (bukan Space Docker!): buka <strong>huggingface.co/new-dataset</strong> → isi nama <code>cbt-smpn2-pacet-storage</code> → pilih <strong>Private</strong> → <strong>Create dataset</strong> (Gratis!).</li>
-              <li>Di <strong>Vercel Dashboard → Project Settings → Environment Variables</strong>, tambahkan <code>HF_TOKEN</code> = token <code>CBT-SMPN2-PACET-STORAGE</code> Anda (<strong>jangan taruh token di GitHub</strong>) &amp; <code>HF_DATASET_REPO</code> = <code>Febrian1919/cbt-smpn2-pacet-storage</code> → lalu <strong>Redeploy</strong>.</li>
-              <li>Di halaman ini, klik <strong>⚡ Pakai Proxy Vercel Gratis</strong> di atas → klik <strong>💾 Simpan &amp; Sinkron Cloud</strong> (atau langsung klik <strong>☁️ Arsipkan Backup ke HF Dataset</strong>).</li>
+              <li>Di <strong>vpsmurah.co.id/database/</strong>, selesaikan order PostgreSQL v18 (Region Indonesia, bayar via QRIS) lalu salin <strong>Connection String / URI PostgreSQL</strong> (format: <code>postgresql://user:pass@host:port/dbname</code>).</li>
+              <li>Di <strong>Vercel Dashboard → Project Settings → Environment Variables</strong>, tambahkan <strong>Secret</strong> baru dengan Key <code>DATABASE_URL</code> dan Value berisi URI PostgreSQL dari VPSMurah → klik <strong>Save</strong> lalu <strong>Redeploy</strong>.</li>
+              <li>Kembali ke halaman CBT ini, klik <strong>⚡ Uji Koneksi Cloud</strong> (tabel &amp; fungsi otomatis terbentuk pada koneksi pertama), lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong> untuk mengunggah bank soal, siswa, guru &amp; jadwal Anda.</li>
+              <li>Jika punya file backup <code>.json</code> terbaru, pulihkan lewat tab <strong>Backup Data</strong> lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong>.</li>
             </ol>
           </div>
 
@@ -4700,10 +4705,10 @@
   <script src="js/default-questions.js?v=3.51"></script>
   <script src="js/default-teachers.js?v=4.07"></script>
   <script src="js/default-students.js?v=4.21"></script>
-  <script src="js/supabase-config.js?v=4.24"></script>
+  <script src="js/supabase-config.js?v=4.25"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
   <script src="js/admin.js?v=4.23"></script>
-  <script src="js/app.js?v=4.24"></script>
+  <script src="js/app.js?v=4.25"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

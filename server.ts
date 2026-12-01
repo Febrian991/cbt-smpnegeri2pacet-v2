@@ -3,6 +3,8 @@ import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
+import supabaseProxyHandler from './api/supabase-proxy.js';
+import hfBackupHandler from './api/hf-backup.js';
 import type {
   BootstrapPayload,
   ExamConfig,
@@ -79,6 +81,12 @@ function resultSignature(r: ExamResult): string {
 
 async function startServer() {
   const app = express();
+  app.all('/api/supabase-proxy*', (req, res) => {
+    void supabaseProxyHandler(req, res);
+  });
+  app.all('/api/hf-backup', (req, res) => {
+    void hfBackupHandler(req, res);
+  });
   app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {

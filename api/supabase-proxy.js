@@ -1,4 +1,5 @@
 import { URL } from "node:url";
+import { hasPgDatabase, handlePgRestRequest } from "./pg-backend.js";
 
 export const config = {
   api: {
@@ -27,7 +28,7 @@ const HOP_OR_ENCODING_HEADERS = new Set([
   "set-cookie",
 ]);
 
-function setCorsHeaders(req, res) {
+function setCorsHeaders(req, res, isPostgresMode = false) {
   const reqAllow = req.headers["access-control-request-headers"];
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
@@ -41,7 +42,7 @@ function setCorsHeaders(req, res) {
     "content-range, preference-applied, x-cbt-cache, x-cbt-proxy-backend"
   );
   res.setHeader("Access-Control-Max-Age", "86400");
-  res.setHeader("X-CBT-Proxy-Backend", "vercel-free-proxy");
+  res.setHeader("X-CBT-Proxy-Backend", isPostgresMode ? "vercel-postgres-v18" : "vercel-free-proxy");
 }
 
 function readRawBody(req) {
@@ -86,7 +87,8 @@ function extractTargetPathAndQuery(req) {
 }
 
 export default async function handler(req, res) {
-  setCorsHeaders(req, res);
+  const pgActive = hasPgDatabase();
+  setCorsHeaders(req, res, pgActive);
   const method = String(req.method || "GET").toUpperCase();
 
   if (method === "OPTIONS") {
@@ -95,6 +97,28 @@ export default async function handler(req, res) {
   }
 
   const { pathname, search } = extractTargetPathAndQuery(req);
+
+  let bodyBuf = Buffer.alloc(0);
+  if (method !== "GET" && method !== "HEAD") {
+    try {
+      bodyBuf = await readRawBody(req);
+    } catch (err) {
+      res.status(413).json({ message: err?.message || "Payload terlalu besar" });
+      return;
+    }
+  }
+
+  if (pgActive) {
+    await handlePgRestRequest({
+      method,
+      pathname,
+      search,
+      headers: req.headers || {},
+      bodyBuffer: bodyBuf,
+      res,
+    });
+    return;
+  }
 
   if (method === "GET" && (pathname === "/" || pathname === "/health" || pathname === "/__cbt-health")) {
     res.setHeader("Cache-Control", "no-store");
@@ -130,16 +154,6 @@ export default async function handler(req, res) {
       updatedAt: new Date().toISOString(),
     });
     return;
-  }
-
-  let bodyBuf = Buffer.alloc(0);
-  if (method !== "GET" && method !== "HEAD") {
-    try {
-      bodyBuf = await readRawBody(req);
-    } catch (err) {
-      res.status(413).json({ message: err?.message || "Payload terlalu besar" });
-      return;
-    }
   }
 
   const upstreamUrl = new URL(pathname + search, SUPABASE_ORIGIN);

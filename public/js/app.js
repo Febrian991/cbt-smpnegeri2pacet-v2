@@ -14363,6 +14363,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  const btnFillPrimaryVercelPgUrl = document.getElementById('btnFillPrimaryVercelPgUrl');
+  if (btnFillPrimaryVercelPgUrl) {
+    btnFillPrimaryVercelPgUrl.addEventListener('click', () => {
+      const urlEl = document.getElementById('cfgSupabaseUrl');
+      if (urlEl) {
+        const origin = (window.location && window.location.origin && /^https?:\/\//i.test(window.location.origin))
+          ? window.location.origin.replace(/\/+$/, '')
+          : 'https://cbt-smpnegeri2pacet-seven.vercel.app';
+        urlEl.value = `${origin}/api/supabase-proxy`;
+        urlEl.focus();
+      }
+    });
+  }
+
   const btnFillVercelProxyUrl = document.getElementById('btnFillVercelProxyUrl');
   if (btnFillVercelProxyUrl) {
     btnFillVercelProxyUrl.addEventListener('click', () => {

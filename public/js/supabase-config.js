@@ -2,8 +2,19 @@
 // Menyinkronkan Hasil Ujian, Pengaturan/Token, Jadwal, Bank Soal, Data Siswa & Guru lintas perangkat (Laptop & HP)
 
 const LEGACY_DIRECT_SUPABASE_URL = "https://ibmsfedjcathditbedpt.supabase.co";
+const LEGACY_CLOUDFLARE_PROXY_URL = "https://cbt-supabase-proxy.febrebellion-92.workers.dev";
+function resolveDefaultCloudProxyUrl() {
+  if (
+    typeof window !== 'undefined' &&
+    window.location &&
+    /^https?:\/\//i.test(window.location.origin || '')
+  ) {
+    return `${String(window.location.origin).replace(/\/+$/, '')}/api/supabase-proxy`;
+  }
+  return "https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy";
+}
 const DEFAULT_SUPABASE_CONFIG = {
-  supabaseUrl: "https://cbt-supabase-proxy.febrebellion-92.workers.dev",
+  supabaseUrl: resolveDefaultCloudProxyUrl(),
   supabaseKey: "sb_publishable_k_36nCyvisFcxpAN6okLHg_7076YXri",
   fallbackUrl: "",
   enabled: true
@@ -49,7 +60,10 @@ class SupabaseSyncManager {
         if (parsed && parsed.supabaseUrl && parsed.supabaseKey) {
           const cleanUrl = this._normalizeUrl(parsed.supabaseUrl);
           const cleanFallback = this._normalizeUrl(parsed.fallbackUrl);
-          if (cleanUrl === LEGACY_DIRECT_SUPABASE_URL && parsed.supabaseKey === DEFAULT_SUPABASE_CONFIG.supabaseKey) {
+          if (
+            (cleanUrl === LEGACY_DIRECT_SUPABASE_URL || cleanUrl === LEGACY_CLOUDFLARE_PROXY_URL) &&
+            parsed.supabaseKey === DEFAULT_SUPABASE_CONFIG.supabaseKey
+          ) {
             const migrated = { ...parsed, supabaseUrl: DEFAULT_SUPABASE_CONFIG.supabaseUrl, fallbackUrl: cleanFallback };
             try {
               localStorage.setItem('cbt_supabase_config', JSON.stringify(migrated));
@@ -523,10 +537,10 @@ class SupabaseSyncManager {
       const vercelOrigin = (
         typeof window !== 'undefined' &&
         window.location &&
-        /^https?:\/\//i.test(window.location.origin || '') &&
-        String(window.location.hostname || '').toLowerCase().endsWith('.vercel.app')
+        /^https?:\/\//i.test(window.location.origin || '')
       ) ? `${self._normalizeUrl(window.location.origin)}/api/supabase-proxy` : '';
-      const canUseDirectBypass = shouldFailoverToDirect();
+      const isPrimaryVercelApi = primaryOrigin.toLowerCase().includes('/api/supabase-proxy');
+      const canUseDirectBypass = !isPrimaryVercelApi && shouldFailoverToDirect();
       const directOrigin = canUseDirectBypass ? LEGACY_DIRECT_SUPABASE_URL : '';
 
       const orderedOrigins = [];
@@ -866,12 +880,24 @@ class SupabaseSyncManager {
       const viaProxy = this.isProxyUrl(cleanUrl);
       const isHf = cleanUrl.toLowerCase().includes('.hf.space');
       const isVercelProxy = cleanUrl.toLowerCase().includes('/api/supabase-proxy');
+      let isPostgresBackend = false;
+      if (isVercelProxy) {
+        try {
+          const hResp = await fetch(`${cleanUrl}/__cbt-health`, { method: 'GET', cache: 'no-store' });
+          if (hResp.ok) {
+            const hJson = await hResp.json();
+            isPostgresBackend = Boolean(hJson && hJson.engine === 'postgresql');
+          }
+        } catch (e) {}
+      }
       const proxyNote = viaProxy
-        ? (isVercelProxy
-            ? '\n• Mode Proxy Vercel Gratis aktif (kuota 1 juta request/bulan + CDN Cache).'
-            : isHf
-              ? '\n• Mode Hugging Face Proxy aktif (cache RAM 16 GB).'
-              : '\n• Mode Proxy terdeteksi aktif (hemat kuota Egress Supabase).')
+        ? (isPostgresBackend
+            ? '\n• Mode PostgreSQL v18 Mandiri aktif via Vercel (/api/supabase-proxy) — tanpa batas egress Supabase!'
+            : isVercelProxy
+              ? '\n• Mode Proxy Vercel Gratis aktif (kuota 1 juta request/bulan + CDN Cache).'
+              : isHf
+                ? '\n• Mode Hugging Face Proxy aktif (cache RAM 16 GB).'
+                : '\n• Mode Proxy terdeteksi aktif (hemat kuota Egress Supabase).')
         : '';
 
       if (health.success && (!health.rpcReady || !health.tokenRpcReady || health.classMatcherFixed === false)) {
@@ -879,14 +905,15 @@ class SupabaseSyncManager {
           success: true,
           warning: true,
           health,
-          message: `Semua 6 tabel utama sudah aktif! Namun fungsi keamanan/validasi token & pencocokan kelas di server (SQL RPC) perlu diperbarui — klik "Salin Script SQL Optimal" lalu Run di SQL Editor Supabase.${proxyNote}${fallbackNote}`
+          message: `Semua 6 tabel utama sudah aktif! Namun fungsi keamanan/validasi token & pencocokan kelas di server (SQL RPC) perlu diperbarui — klik "Salin Script SQL Optimal" lalu Run di SQL Editor database.${proxyNote}${fallbackNote}`
         };
       }
 
+      const dbLabel = isPostgresBackend ? 'Database PostgreSQL v18' : 'Supabase Cloud';
       return {
         success: true,
         health,
-        message: `Koneksi ke Supabase Cloud Berhasil! Semua 6 tabel khusus (cbt_exam_results, cbt_school_state, cbt_questions, cbt_student_sessions, cbt_question_keys, cbt_exam_tokens) & fungsi keamanan server sudah AKTIF dan OPTIMAL untuk 250 siswa serentak.${proxyNote}${fallbackNote}`
+        message: `Koneksi ke ${dbLabel} Berhasil! Semua 6 tabel khusus (cbt_exam_results, cbt_school_state, cbt_questions, cbt_student_sessions, cbt_question_keys, cbt_exam_tokens) & fungsi keamanan server sudah AKTIF dan OPTIMAL untuk 250 siswa serentak.${proxyNote}${fallbackNote}`
       };
     } catch (err) {
       return { success: false, message: "Error: " + (err && err.message ? err.message : String(err)) + fallbackNote };
