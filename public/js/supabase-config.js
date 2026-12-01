@@ -852,6 +852,21 @@ class SupabaseSyncManager {
       }
     }
 
+    const isVercelProxyUrl = cleanUrl.toLowerCase().includes('/api/supabase-proxy');
+    let proxyHealthInfo = null;
+    if (isVercelProxyUrl) {
+      try {
+        const hResp = await fetch(`${cleanUrl}/__cbt-health`, { method: 'GET', cache: 'no-store' });
+        proxyHealthInfo = await hResp.json().catch(() => null);
+        if (!hResp.ok && proxyHealthInfo && proxyHealthInfo.message) {
+          return {
+            success: false,
+            message: `Gagal: ${proxyHealthInfo.message}${fallbackNote}`
+          };
+        }
+      } catch (hErr) {}
+    }
+
     try {
       const testClient = window.supabase.createClient(cleanUrl, cleanKey);
       const { error } = await testClient.from('cbt_exam_results').select('count', { count: 'exact', head: true });
@@ -861,10 +876,11 @@ class SupabaseSyncManager {
           return {
             success: true,
             warning: true,
-            message: "Koneksi berhasil! Namun tabel 'cbt_exam_results' belum dibuat di Supabase SQL Editor. Jalankan script supabase-schema.sql terlebih dahulu." + fallbackNote
+            message: "Koneksi berhasil! Namun tabel 'cbt_exam_results' belum dibuat di SQL Editor. Jalankan script schema terlebih dahulu." + fallbackNote
           };
         }
-        return { success: false, message: "Gagal: " + error.message + fallbackNote };
+        const rawErr = String(error.message || '').trim() || (proxyHealthInfo && proxyHealthInfo.message) || `HTTP ${error.status || 'Error'}`;
+        return { success: false, message: "Gagal: " + rawErr + fallbackNote };
       }
 
       const health = await this.checkTablesHealth(cleanUrl, cleanKey);

@@ -1,6 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
 import { Pool } from "pg";
+import { POSTGRES_SCHEMA_SQL } from "./pg-schema.js";
 
 const TABLE_SCHEMAS = {
   cbt_exam_results: {
@@ -187,12 +186,15 @@ async function runWithPool(fn) {
     return await fn(pool);
   } catch (err) {
     const msg = String(err?.message || "").toLowerCase();
-    if (
+    const shouldRetryNoSsl =
       globalCache.sslMode !== false &&
       (msg.includes("does not support ssl") ||
         msg.includes("ssl is not enabled") ||
-        msg.includes("no pg_hba.conf entry") && msg.includes("no encryption"))
-    ) {
+        msg.includes("wrong version number") ||
+        msg.includes("econnreset") ||
+        msg.includes("connection terminated unexpectedly") ||
+        (msg.includes("no pg_hba.conf entry") && msg.includes("no encryption")));
+    if (shouldRetryNoSsl) {
       try {
         await pool.end();
       } catch (e) {}
@@ -205,16 +207,7 @@ async function runWithPool(fn) {
 }
 
 function loadPostgresSchemaSql() {
-  const candidates = [
-    path.resolve(process.cwd(), "public", "postgres-schema.sql"),
-    path.resolve(process.cwd(), "postgres-schema.sql"),
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      return fs.readFileSync(p, "utf8");
-    }
-  }
-  throw new Error("File public/postgres-schema.sql tidak ditemukan di server.");
+  return POSTGRES_SCHEMA_SQL;
 }
 
 export async function ensurePgSchemaInitialized(forceRun = false) {
@@ -539,14 +532,18 @@ export async function handlePgRestRequest({
     cleanMethod === "GET" &&
     (pathname === "/" || pathname === "/health" || pathname === "/__cbt-health" || pathname === "/__cbt-pg-health")
   ) {
+    let stage = "connect";
     try {
-      await ensurePgSchemaInitialized(false);
       await runWithPool((pool) => pool.query("SELECT 1"));
+      stage = "schema";
+      await ensurePgSchemaInitialized(false);
       res.setHeader("Cache-Control", "no-store");
       res.status(200).json({
         ok: true,
         service: "cbt-vercel-postgres-backend",
         engine: "postgresql",
+        hasDatabaseUrl: true,
+        sslEnabled: Boolean(globalCache.sslMode),
         schemaReady: true,
       });
     } catch (err) {
@@ -554,7 +551,10 @@ export async function handlePgRestRequest({
       res.status(502).json({
         ok: false,
         engine: "postgresql",
-        message: "Gagal terhubung ke PostgreSQL: " + (err?.message || "Connection error"),
+        hasDatabaseUrl: true,
+        stage,
+        errorCode: err?.code || null,
+        message: `Gagal terhubung ke PostgreSQL (${stage}): ` + (err?.message || "Connection error"),
       });
     }
     return;

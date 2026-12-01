@@ -125,6 +125,8 @@ export default async function handler(req, res) {
     res.status(200).json({
       ok: true,
       service: "cbt-vercel-proxy",
+      engine: "supabase-proxy",
+      hasDatabaseUrl: false,
       target: SUPABASE_ORIGIN,
     });
     return;
