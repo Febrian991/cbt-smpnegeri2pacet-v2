@@ -4186,7 +4186,7 @@ class CBTAdmin {
   }
 
   // ===================== BACKUP & PULIHKAN SELURUH DATA SEKOLAH =====================
-  exportAllAppData() {
+  buildFullBackupPayload() {
     if (!this.isSuperAdminUser()) {
       return { success: false, message: "Hanya Admin yang dapat mengekspor backup penuh!" };
     }
@@ -4226,7 +4226,16 @@ class CBTAdmin {
       }
     };
 
-    const jsonStr = JSON.stringify(backup, null, 2);
+    return { success: true, backup, questionsCount: exportedQuestions.length, missingKeysCount };
+  }
+
+  exportAllAppData() {
+    const built = this.buildFullBackupPayload();
+    if (!built.success) {
+      return built;
+    }
+
+    const jsonStr = JSON.stringify(built.backup, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -4237,7 +4246,7 @@ class CBTAdmin {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return { success: true, questionsCount: exportedQuestions.length, missingKeysCount };
+    return { success: true, questionsCount: built.questionsCount, missingKeysCount: built.missingKeysCount };
   }
 
   importAllAppData(jsonString, options = {}) {

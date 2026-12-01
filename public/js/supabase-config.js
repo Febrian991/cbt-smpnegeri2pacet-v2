@@ -520,6 +520,12 @@ class SupabaseSyncManager {
 
       const primaryOrigin = self._normalizeUrl(self.config && self.config.supabaseUrl);
       const fallbackOrigin = getCleanFallbackOrigin();
+      const vercelOrigin = (
+        typeof window !== 'undefined' &&
+        window.location &&
+        /^https?:\/\//i.test(window.location.origin || '') &&
+        String(window.location.hostname || '').toLowerCase().endsWith('.vercel.app')
+      ) ? `${self._normalizeUrl(window.location.origin)}/api/supabase-proxy` : '';
       const canUseDirectBypass = shouldFailoverToDirect();
       const directOrigin = canUseDirectBypass ? LEGACY_DIRECT_SUPABASE_URL : '';
 
@@ -533,13 +539,14 @@ class SupabaseSyncManager {
         : '';
       const activeDirectBypass = canUseDirectBypass && Date.now() < (self._proxyBypassUntil || 0);
 
-      if (activeFailover && (activeFailover === fallbackOrigin || activeFailover === directOrigin)) {
+      if (activeFailover && (activeFailover === fallbackOrigin || activeFailover === vercelOrigin || activeFailover === directOrigin)) {
         addCandidate(activeFailover);
       } else if (activeDirectBypass && directOrigin) {
         addCandidate(directOrigin);
       }
       addCandidate(primaryOrigin);
       if (fallbackOrigin) addCandidate(fallbackOrigin);
+      if (vercelOrigin) addCandidate(vercelOrigin);
       if (directOrigin) addCandidate(directOrigin);
       if (orderedOrigins.length === 0) orderedOrigins.push('');
 
@@ -588,16 +595,16 @@ class SupabaseSyncManager {
           }
 
           const hasNextAltRoute = (routeIdx + 1) < orderedOrigins.length && orderedOrigins[routeIdx + 1] !== targetOrigin;
-          const isSwitchableQuotaError = res.status === 402 && hasNextAltRoute;
+          const isSwitchableQuotaOrMissingAlt = (res.status === 402 || (useAltOrigin && res.status === 404)) && hasNextAltRoute;
 
-          if (useAltOrigin && res.status !== 402 && !isRetryableStatus(res.status)) {
+          if (useAltOrigin && res.status !== 402 && res.status !== 404 && !isRetryableStatus(res.status)) {
             self._failoverRoute = { targetOrigin, until: Date.now() + 300000 };
             if (targetOrigin === LEGACY_DIRECT_SUPABASE_URL) {
               self._proxyBypassUntil = Date.now() + 300000;
             }
           }
 
-          if ((!isRetryableStatus(res.status) && !isSwitchableQuotaError) || attempt >= maxAttempts - 1) {
+          if ((!isRetryableStatus(res.status) && !isSwitchableQuotaOrMissingAlt) || attempt >= maxAttempts - 1) {
             return res;
           }
           lastRes = res;
@@ -858,10 +865,13 @@ class SupabaseSyncManager {
 
       const viaProxy = this.isProxyUrl(cleanUrl);
       const isHf = cleanUrl.toLowerCase().includes('.hf.space');
+      const isVercelProxy = cleanUrl.toLowerCase().includes('/api/supabase-proxy');
       const proxyNote = viaProxy
-        ? (isHf
-            ? '\n• Mode Hugging Face Proxy aktif (unlimited bandwidth & cache RAM 16 GB).'
-            : '\n• Mode Proxy terdeteksi aktif (hemat kuota Egress Supabase).')
+        ? (isVercelProxy
+            ? '\n• Mode Proxy Vercel Gratis aktif (kuota 1 juta request/bulan + CDN Cache).'
+            : isHf
+              ? '\n• Mode Hugging Face Proxy aktif (cache RAM 16 GB).'
+              : '\n• Mode Proxy terdeteksi aktif (hemat kuota Egress Supabase).')
         : '';
 
       if (health.success && (!health.rpcReady || !health.tokenRpcReady || health.classMatcherFixed === false)) {

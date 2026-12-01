@@ -14330,7 +14330,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnEl.disabled = true;
     btnEl.innerHTML = '<span>⏳ Memuat...</span>';
     try {
-      const resp = await fetch(`${filePath}?v=4.22`, { cache: 'no-store' });
+      const resp = await fetch(`${filePath}?v=4.23`, { cache: 'no-store' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const content = await resp.text();
       if (hfFilePreviewTitle) hfFilePreviewTitle.innerText = `Isi File: ${displayName} (Tempel ke Space Hugging Face Anda)`;
@@ -14363,6 +14363,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  const btnFillVercelProxyUrl = document.getElementById('btnFillVercelProxyUrl');
+  if (btnFillVercelProxyUrl) {
+    btnFillVercelProxyUrl.addEventListener('click', () => {
+      const fbEl = document.getElementById('cfgSupabaseFallbackUrl');
+      if (fbEl) {
+        const origin = (window.location && window.location.origin && /^https?:\/\//i.test(window.location.origin))
+          ? window.location.origin.replace(/\/+$/, '')
+          : 'https://cbt-smpnegeri2pacet-seven.vercel.app';
+        fbEl.value = `${origin}/api/supabase-proxy`;
+        fbEl.focus();
+      }
+    });
+  }
+
   const btnCopyHfServerMjs = document.getElementById('btnCopyHfServerMjs');
   if (btnCopyHfServerMjs) {
     btnCopyHfServerMjs.addEventListener('click', () => copyHfTemplateFile(btnCopyHfServerMjs, '/hf-proxy/server.mjs', 'server.mjs'));
@@ -14382,7 +14396,7 @@ document.addEventListener('DOMContentLoaded', () => {
       btnDownloadHfReadme.disabled = true;
       btnDownloadHfReadme.innerHTML = '<span>⏳ Mengunduh...</span>';
       try {
-        const resp = await fetch('/hf-proxy/README.md?v=4.22', { cache: 'no-store' });
+        const resp = await fetch('/hf-proxy/README.md?v=4.24', { cache: 'no-store' });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const text = await resp.text();
         const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
@@ -14399,6 +14413,66 @@ document.addEventListener('DOMContentLoaded', () => {
       } finally {
         btnDownloadHfReadme.disabled = false;
         btnDownloadHfReadme.innerHTML = origHtml;
+      }
+    });
+  }
+
+  const btnArchiveBackupToHfDataset = document.getElementById('btnArchiveBackupToHfDataset');
+  if (btnArchiveBackupToHfDataset) {
+    btnArchiveBackupToHfDataset.addEventListener('click', async () => {
+      if (!window.cbtAdmin || typeof window.cbtAdmin.isSuperAdminUser !== 'function' || !window.cbtAdmin.isSuperAdminUser()) {
+        alert("Hanya Super Admin yang dapat mengarsipkan backup ke Hugging Face Dataset.");
+        return;
+      }
+      const primaryUrl = (document.getElementById('cfgSupabaseUrl')?.value || window.supabaseSync?.config?.supabaseUrl || '').trim().replace(/\/+$/, '');
+      const fallbackUrl = (document.getElementById('cfgSupabaseFallbackUrl')?.value || window.supabaseSync?.config?.fallbackUrl || '').trim().replace(/\/+$/, '');
+      const hfSpaceUrl = [fallbackUrl, primaryUrl].find(u => u && u.toLowerCase().includes('.hf.space'));
+      const endpointUrl = hfSpaceUrl ? `${hfSpaceUrl}/__cbt-hf-backup` : '/api/hf-backup';
+
+      const creds = typeof window.cbtAdmin.getAuthRpcCredentials === 'function'
+        ? window.cbtAdmin.getAuthRpcCredentials()
+        : null;
+      if (!creds || !creds.identifier || !creds.pin) {
+        alert("Sesi Super Admin belum membawa PIN verifikasi. Silakan login ulang sebagai Admin lalu coba lagi.");
+        return;
+      }
+
+      const built = typeof window.cbtAdmin.buildFullBackupPayload === 'function'
+        ? window.cbtAdmin.buildFullBackupPayload()
+        : { success: false, message: "Helper backup tidak tersedia." };
+      if (!built || !built.success) {
+        alert(built?.message || "Gagal menyiapkan data backup.");
+        return;
+      }
+
+      const origHtml = btnArchiveBackupToHfDataset.innerHTML;
+      btnArchiveBackupToHfDataset.disabled = true;
+      btnArchiveBackupToHfDataset.innerHTML = '<span>⏳ Mengarsipkan ke HF...</span>';
+      try {
+        const anonKey = (document.getElementById('cfgSupabaseKey')?.value || window.supabaseSync?.config?.supabaseKey || '').trim();
+        const resp = await fetch(endpointUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(anonKey ? { apikey: anonKey } : {})
+          },
+          body: JSON.stringify({
+            identifier: creds.identifier,
+            pin: creds.pin,
+            backup: built.backup
+          })
+        });
+        const resData = await resp.json().catch(() => ({}));
+        if (!resp.ok || !resData.ok) {
+          alert("⚠️ " + (resData.message || `Gagal mengunggah ke Hugging Face Dataset (HTTP ${resp.status}). Pastikan sudah di-push ke Vercel & variabel HF_TOKEN diisi di Vercel Dashboard.`));
+          return;
+        }
+        alert(`✅ Backup lengkap (${built.questionsCount} soal + kunci, siswa, jadwal, guru & nilai) berhasil diarsipkan ke Hugging Face Dataset!\n\n• Repo: ${resData.datasetRepo}\n• File: ${resData.path}\n• Tersedia juga di: ${resData.latestPath}`);
+      } catch (err) {
+        alert("Gagal menghubungi jalur arsip Hugging Face Dataset: " + sanitizeUserErrorMessage(err, "Pastikan aplikasi sudah di-push ke Vercel dan variabel HF_TOKEN telah diatur."));
+      } finally {
+        btnArchiveBackupToHfDataset.disabled = false;
+        btnArchiveBackupToHfDataset.innerHTML = origHtml;
       }
     });
   }

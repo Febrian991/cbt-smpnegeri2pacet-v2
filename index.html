@@ -2328,12 +2328,17 @@
             </div>
 
             <div class="md:col-span-2">
-              <label class="block font-bold text-slate-700 mb-1" for="cfgSupabaseFallbackUrl">
-                URL Proxy Cadangan / Hugging Face Space <span class="font-normal text-slate-500">(Opsional — Failover Otomatis)</span>
-              </label>
-              <input type="url" id="cfgSupabaseFallbackUrl" placeholder="https://username-cbt-proxy.hf.space (otomatis dipakai jika Cloudflare limit/gangguan)" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label class="block font-bold text-slate-700" for="cfgSupabaseFallbackUrl">
+                  URL Proxy Cadangan <span class="font-normal text-slate-500">(Opsional — Failover Otomatis Tanpa HF Pro)</span>
+                </label>
+                <button type="button" id="btnFillVercelProxyUrl" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold transition cursor-pointer">
+                  ⚡ Pakai Proxy Vercel Gratis
+                </button>
+              </div>
+              <input type="url" id="cfgSupabaseFallbackUrl" placeholder="https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
               <p class="text-[11px] text-slate-500 mt-1">
-                Jika jalur utama penuh (429/402) atau gagal terhubung di HP siswa, aplikasi otomatis beralih ke URL Hugging Face Space ini selama ujian berlangsung.
+                Otomatis aktif sebagai jalur cadangan di Vercel (1 juta request/bulan &amp; CDN Cache gratis) jika Cloudflare Worker mencapai limit harian.
               </p>
             </div>
 
@@ -2439,63 +2444,66 @@
           </div>
         </div>
 
-        <!-- Card 4: Bantuan Proxy Hugging Face Spaces (Gratis Unlimited Bandwidth + RAM 16 GB) -->
+        <!-- Card 4: Solusi 100% Gratis Tanpa HF Pro (Proxy Vercel + Hugging Face Dataset) -->
         <div id="hfOffloadHelperCard" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-3.5">
           <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🤗 Bantuan Proxy Hugging Face Spaces (Gratis Unlimited Bandwidth &amp; RAM 16 GB)</h3>
-                <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">Anti Penuh 90%</span>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🚀 Jalur Cadangan Vercel Gratis &amp; Arsip Hugging Face Dataset (Tanpa Pro!)</h3>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">100% Gratis</span>
               </div>
               <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Ringankan beban Cloudflare Worker (batas 100rb req/hari) dan hemat bandwidth Supabase (5 GB/bulan) dengan cache bersama 16 GB RAM di Hugging Face Spaces.
+                Karena Space Docker Hugging Face sekarang mewajibkan PRO, aplikasi ini otomatis memakai <strong>Proxy Vercel Gratis</strong> (1 juta req/bulan) + <strong>Hugging Face Dataset Gratis</strong> untuk arsip backup token <code>CBT-SMPN2-PACET-STORAGE</code>.
               </p>
             </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
             <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-950">
-              <p class="font-extrabold mb-1">✅ Jika Cloudflare Worker 90%</p>
-              <p class="text-[11px] leading-relaxed">HF Spaces Docker gratis memberi <strong>bandwidth unlimited</strong> &amp; <strong>tanpa limit 100rb request/hari</strong>. Jadikan URL HF sebagai <strong>Proxy Cadangan</strong> atau <strong>URL Utama</strong>.</p>
+              <p class="font-extrabold mb-1">✅ Proxy Cadangan di Vercel (Gratis)</p>
+              <p class="text-[11px] leading-relaxed">Sudah tertanam di <code>/api/supabase-proxy</code>. Jika Cloudflare Worker 90% / penuh, HP siswa otomatis pindah ke proxy Vercel (1 juta req/bln &amp; CDN cache).</p>
             </div>
             <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-indigo-950">
-              <p class="font-extrabold mb-1">⚡ Jika Egress Supabase 90%</p>
-              <p class="text-[11px] leading-relaxed">Proxy HF menahan 250 tarikan soal serentak di <strong>RAM 16 GB</strong> (1 kali tarik Supabase dipakai bersama seluruh siswa, menghemat egress hingga ~95%).</p>
+              <p class="font-extrabold mb-1">🤗 Hugging Face Dataset (Gratis)</p>
+              <p class="text-[11px] leading-relaxed">Dataset privat <code>Febrian1919/cbt-smpn2-pacet-storage</code> gratis ratusan GB &amp; tidak butuh HF PRO! Token <code>CBT-SMPN2-PACET-STORAGE</code> langsung siap dipakai.</p>
             </div>
             <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950">
               <p class="font-extrabold mb-1">⚠️ Catatan Database 500 MB</p>
-              <p class="text-[11px] leading-relaxed">Disk gratis HF ter-reset saat Space restart, jadi <strong>database tetap di Supabase</strong>. Jika storage 500 MB Supabase penuh, pindah ke project Supabase baru lalu pulihkan lewat <strong>Backup &amp; Pulihkan</strong>.</p>
+              <p class="text-[11px] leading-relaxed">Database live tetap di Supabase. Jika storage 500 MB Supabase penuh, buat project Supabase baru lalu pulihkan cepat dari arsip backup JSON Anda.</p>
             </div>
           </div>
 
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-            <p class="font-extrabold text-slate-900">Langkah Pasang 3 Menit di Hugging Face Spaces (Gratis):</p>
+            <p class="font-extrabold text-slate-900">Langkah Lanjutan Gratis (Tanpa Hugging Face PRO):</p>
             <ol class="list-decimal pl-5 space-y-1 text-[11px] sm:text-xs">
-              <li>Buka <strong>huggingface.co/new-space</strong> → beri nama (misal <code>cbt-proxy</code>), pilih <strong>SDK: Docker</strong> → <strong>Blank</strong> → <strong>Public</strong> → <strong>Create Space</strong>.</li>
-              <li>Di tab <strong>Files</strong>, upload/buat 3 file: <code>Dockerfile</code>, <code>package.json</code>, dan <code>server.mjs</code> (salin langsung pakai tombol di bawah).</li>
-              <li>Tunggu status Space hijau <strong>Running</strong>, salin URL Space (<code>https://username-cbt-proxy.hf.space</code>).</li>
-              <li>Tempel URL tersebut pada kotak <strong>URL Proxy Cadangan / Hugging Face Space</strong> di atas (atau jadikan URL Utama) lalu klik <strong>💾 Simpan &amp; Sinkron Cloud</strong>.</li>
+              <li><strong>Push kode ini ke GitHub</strong> → Vercel otomatis mengaktifkan proxy gratis <code>/api/supabase-proxy</code> &amp; jalur arsip <code>/api/hf-backup</code>.</li>
+              <li>Di <strong>Hugging Face</strong>, buat <strong>Dataset</strong> baru (bukan Space Docker!): buka <strong>huggingface.co/new-dataset</strong> → isi nama <code>cbt-smpn2-pacet-storage</code> → pilih <strong>Private</strong> → <strong>Create dataset</strong> (Gratis!).</li>
+              <li>Di <strong>Vercel Dashboard → Project Settings → Environment Variables</strong>, tambahkan <code>HF_TOKEN</code> = token <code>CBT-SMPN2-PACET-STORAGE</code> Anda (<strong>jangan taruh token di GitHub</strong>) &amp; <code>HF_DATASET_REPO</code> = <code>Febrian1919/cbt-smpn2-pacet-storage</code> → lalu <strong>Redeploy</strong>.</li>
+              <li>Di halaman ini, klik <strong>⚡ Pakai Proxy Vercel Gratis</strong> di atas → klik <strong>💾 Simpan &amp; Sinkron Cloud</strong> (atau langsung klik <strong>☁️ Arsipkan Backup ke HF Dataset</strong>).</li>
             </ol>
           </div>
 
           <div class="flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" id="btnCopyHfServerMjs" class="px-3.5 py-2.5 rounded-xl font-bold text-white bg-amber-600 hover:bg-amber-700 transition cursor-pointer flex items-center gap-1.5">
-              <span>📋 Salin server.mjs</span>
-            </button>
-            <button type="button" id="btnCopyHfDockerfile" class="px-3.5 py-2.5 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer flex items-center gap-1.5">
-              <span>📋 Salin Dockerfile</span>
-            </button>
-            <button type="button" id="btnCopyHfPackageJson" class="px-3.5 py-2.5 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer flex items-center gap-1.5">
-              <span>📋 Salin package.json</span>
+            <button type="button" id="btnArchiveBackupToHfDataset" class="px-3.5 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5">
+              <span>☁️ Arsipkan Backup ke HF Dataset (Gratis)</span>
             </button>
             <button type="button" id="btnDownloadHfReadme" class="px-3.5 py-2.5 rounded-xl font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer flex items-center gap-1.5">
-              <span>⬇️ Download README Panduan</span>
+              <span>⬇️ Download Panduan Setup</span>
             </button>
           </div>
 
+          <details class="text-xs text-slate-600 pt-1">
+            <summary class="cursor-pointer font-bold text-slate-500 hover:text-slate-800">Opsi Lanjutan: File Docker Proxy (jika suatu saat memakai VPS / Hugging Face PRO)</summary>
+            <div class="flex flex-wrap items-center gap-2 mt-2">
+              <button type="button" id="btnCopyHfServerMjs" class="px-3 py-2 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer">📋 Salin server.mjs</button>
+              <button type="button" id="btnCopyHfDockerfile" class="px-3 py-2 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer">📋 Salin Dockerfile</button>
+              <button type="button" id="btnCopyHfPackageJson" class="px-3 py-2 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer">📋 Salin package.json</button>
+            </div>
+          </details>
+
           <div id="hfFilePreviewWrap" class="hidden p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <p id="hfFilePreviewTitle" class="text-[11px] font-bold text-slate-700">Pratinjau File Hugging Face</p>
+              <p id="hfFilePreviewTitle" class="text-[11px] font-bold text-slate-700">Pratinjau File</p>
               <button type="button" id="btnCloseHfPreview" class="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer">Tutup</button>
             </div>
             <textarea id="hfFilePreviewTextarea" readonly rows="7" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-mono text-[10px] text-slate-700 outline-none"></textarea>
@@ -4692,10 +4700,10 @@
   <script src="js/default-questions.js?v=3.51"></script>
   <script src="js/default-teachers.js?v=4.07"></script>
   <script src="js/default-students.js?v=4.21"></script>
-  <script src="js/supabase-config.js?v=4.22"></script>
+  <script src="js/supabase-config.js?v=4.24"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
-  <script src="js/admin.js?v=4.22"></script>
-  <script src="js/app.js?v=4.22"></script>
+  <script src="js/admin.js?v=4.23"></script>
+  <script src="js/app.js?v=4.24"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

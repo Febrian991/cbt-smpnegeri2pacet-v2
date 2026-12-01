@@ -4,5 +4,11 @@
   "framework": "vite",
   "installCommand": "npm install --legacy-peer-deps",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/supabase-proxy/:path*",
+      "destination": "/api/supabase-proxy?__proxy_path=:path*"
+    }
+  ]
 }

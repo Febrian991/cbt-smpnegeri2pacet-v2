@@ -16,7 +16,18 @@ const SUPABASE_ORIGIN = (
 )
   .trim()
   .replace(/\/+$/, "");
-const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || "").trim();
+const SUPABASE_ANON_KEY = (
+  process.env.SUPABASE_ANON_KEY || "sb_publishable_k_36nCyvisFcxpAN6okLHg_7076YXri"
+).trim();
+const HF_TOKEN = (process.env.HF_TOKEN || "").trim();
+const HF_DATASET_REPO = (process.env.HF_DATASET_REPO || "").trim().replace(/^\/+|\/+$/g, "");
+const HF_HUB_ORIGIN = (process.env.HF_HUB_ORIGIN || "https://huggingface.co").trim().replace(/\/+$/, "");
+
+let lastHfBackupInfo = {
+  lastBackupAt: null,
+  lastBackupPath: null,
+  lastBackupError: null,
+};
 
 const SUPABASE_EGRESS_QUOTA_GB = Math.max(
   1,
@@ -192,6 +203,9 @@ function computeQuotaSummary() {
     status,
     warningMessage,
     persistentBackend: "hf-space-ram-16gb",
+    hfDatasetBackupConfigured: Boolean(HF_TOKEN && HF_DATASET_REPO),
+    hfDatasetRepo: HF_DATASET_REPO || null,
+    lastHfBackupAt: lastHfBackupInfo.lastBackupAt,
     ramCacheEntries: MEM_CACHE.size,
     ramCacheMB: Number((totalCacheBytes / (1024 * 1024)).toFixed(2)),
     topEndpoints,
@@ -362,11 +376,142 @@ const server = http.createServer(async (req, res) => {
       ok: true,
       service: "cbt-hf-proxy",
       target: SUPABASE_ORIGIN,
+      hfDatasetBackupConfigured: Boolean(HF_TOKEN && HF_DATASET_REPO),
+      hfDatasetRepo: HF_DATASET_REPO || null,
+      lastHfBackupAt: lastHfBackupInfo.lastBackupAt,
       ramCacheEntries: MEM_CACHE.size,
       ramCacheMB: Number((totalCacheBytes / (1024 * 1024)).toFixed(2)),
       inflightCount: INFLIGHT.size,
       uptimeSeconds: Math.round(process.uptime()),
     });
+    return;
+  }
+
+  // Status & Arsip Backup Permanen ke Hugging Face Dataset (memakai Secret HF_TOKEN di Space)
+  if (pathname === "/__cbt-hf-backup/status" && method === "GET") {
+    sendJson(res, reqHeaders, 200, {
+      configured: Boolean(HF_TOKEN && HF_DATASET_REPO),
+      datasetRepo: HF_DATASET_REPO || null,
+      lastBackupAt: lastHfBackupInfo.lastBackupAt,
+      lastBackupPath: lastHfBackupInfo.lastBackupPath,
+      lastBackupError: lastHfBackupInfo.lastBackupError,
+    });
+    return;
+  }
+
+  if (pathname === "/__cbt-hf-backup" && method === "POST") {
+    if (!HF_TOKEN || !HF_DATASET_REPO) {
+      sendJson(res, reqHeaders, 400, {
+        ok: false,
+        message: "Secret HF_TOKEN atau HF_DATASET_REPO belum diatur di Settings -> Variables & Secrets Space Hugging Face.",
+      });
+      return;
+    }
+
+    let payload;
+    try {
+      const rawBuf = await readRequestBody(req);
+      payload = JSON.parse(rawBuf.toString("utf8") || "{}");
+    } catch (err) {
+      sendJson(res, reqHeaders, 400, { ok: false, message: "Format payload backup tidak valid." });
+      return;
+    }
+
+    const identifier = String(payload?.identifier || "").trim();
+    const pin = String(payload?.pin || "").trim();
+    const backupObj = payload?.backup;
+    if (!identifier || !pin || !backupObj || typeof backupObj !== "object") {
+      sendJson(res, reqHeaders, 400, { ok: false, message: "Kredensial Admin atau data backup belum lengkap." });
+      return;
+    }
+
+    const apiKeyToUse = String(reqHeaders["apikey"] || SUPABASE_ANON_KEY || "").trim();
+    if (!apiKeyToUse) {
+      sendJson(res, reqHeaders, 500, { ok: false, message: "API Key Supabase belum tersedia untuk verifikasi Admin." });
+      return;
+    }
+
+    try {
+      const authRes = await fetch(`${SUPABASE_ORIGIN}/rest/v1/rpc/cbt_verify_teacher_login`, {
+        method: "POST",
+        headers: {
+          apikey: apiKeyToUse,
+          authorization: `Bearer ${apiKeyToUse}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ p_identifier: identifier, p_pin: pin }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!authRes.ok) {
+        sendJson(res, reqHeaders, 403, { ok: false, message: "Verifikasi Admin ke Supabase gagal." });
+        return;
+      }
+      const authJson = await authRes.json();
+      if (!authJson || !authJson.ok || String(authJson.role || "").toLowerCase() !== "admin") {
+        sendJson(res, reqHeaders, 403, { ok: false, message: "Hanya Super Admin terverifikasi yang dapat mengarsipkan backup ke Hugging Face Dataset." });
+        return;
+      }
+    } catch (authErr) {
+      sendJson(res, reqHeaders, 502, { ok: false, message: "Gagal memverifikasi Admin: " + (authErr?.message || "Network error") });
+      return;
+    }
+
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const snapshotPath = `backups/snapshots/cbt-backup-${stamp}.json`;
+      const jsonB64 = Buffer.from(JSON.stringify(backupObj, null, 2), "utf8").toString("base64");
+      const ndjson = [
+        JSON.stringify({ key: "header", value: { summary: `CBT Backup Snapshot (${stamp})` } }),
+        JSON.stringify({ key: "file", value: { content: jsonB64, path: "backups/cbt-backup-latest.json", encoding: "base64" } }),
+        JSON.stringify({ key: "file", value: { content: jsonB64, path: snapshotPath, encoding: "base64" } }),
+      ].join("\n");
+
+      const hfRes = await fetch(`${HF_HUB_ORIGIN}/api/datasets/${HF_DATASET_REPO}/commit/main`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${HF_TOKEN}`,
+          "content-type": "application/x-ndjson",
+        },
+        body: ndjson,
+        signal: AbortSignal.timeout(25000),
+      });
+
+      const hfText = await hfRes.text();
+      if (!hfRes.ok) {
+        lastHfBackupInfo.lastBackupError = `HTTP ${hfRes.status}: ${hfText.slice(0, 200)}`;
+        sendJson(res, reqHeaders, hfRes.status, {
+          ok: false,
+          message: `Gagal mengunggah ke Hugging Face Dataset (${hfRes.status}). Pastikan token CBT-SMPN2-PACET-STORAGE memiliki izin Write ke dataset ${HF_DATASET_REPO}.`,
+          detail: hfText.slice(0, 200),
+        });
+        return;
+      }
+
+      let hfData = {};
+      try {
+        hfData = JSON.parse(hfText || "{}");
+      } catch (e) {}
+
+      lastHfBackupInfo = {
+        lastBackupAt: new Date().toISOString(),
+        lastBackupPath: snapshotPath,
+        lastBackupError: null,
+      };
+      sendJson(res, reqHeaders, 200, {
+        ok: true,
+        datasetRepo: HF_DATASET_REPO,
+        path: snapshotPath,
+        latestPath: "backups/cbt-backup-latest.json",
+        savedAt: lastHfBackupInfo.lastBackupAt,
+        commitUrl: hfData.commitUrl || `https://huggingface.co/datasets/${HF_DATASET_REPO}/tree/main/backups`,
+      });
+    } catch (hfErr) {
+      lastHfBackupInfo.lastBackupError = hfErr?.message || "HF Hub error";
+      sendJson(res, reqHeaders, 502, {
+        ok: false,
+        message: "Gagal menghubungi Hugging Face Hub: " + lastHfBackupInfo.lastBackupError,
+      });
+    }
     return;
   }
 
