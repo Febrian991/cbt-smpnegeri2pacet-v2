@@ -810,21 +810,25 @@ class CBTAdmin {
     const isOffline = !(typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured());
 
     if (isSuperAdmin) {
-      const fullTeachers = Array.isArray(directoryPool) && directoryPool.length > 0
+      const curLocalTeachers = Array.isArray(this.teachers) ? this.teachers : [];
+      const vaultTeachers = (vault && Array.isArray(vault.teachers)) ? vault.teachers : [];
+      const fullTeachers = (Array.isArray(directoryPool) && directoryPool.length > 0)
         ? this._normalizeTeachersArray(directoryPool)
-        : (vault && Array.isArray(vault.teachers) && vault.teachers.length > 0
-          ? this._normalizeTeachersArray(vault.teachers)
-          : this._getOfflineCandidateTeachers());
+        : (vaultTeachers.length > curLocalTeachers.length
+          ? this._normalizeTeachersArray(vaultTeachers)
+          : (curLocalTeachers.length > 1 ? this._normalizeTeachersArray(curLocalTeachers) : this._getOfflineCandidateTeachers()));
       this.teachers = fullTeachers;
       try {
         localStorage.setItem('cbt_teachers_list', JSON.stringify(this.teachers));
       } catch (e) {}
 
       if (typeof window !== 'undefined' && window.studentManager) {
-        if (isOffline && vault && Array.isArray(vault.students) && vault.students.length > 0) {
-          window.studentManager.saveStudents(vault.students, true);
+        const loadedStudents = window.studentManager.loadStudents();
+        const vaultStudents = (vault && Array.isArray(vault.students)) ? vault.students : [];
+        if (vaultStudents.length > loadedStudents.length && (isOffline || loadedStudents.length <= 15)) {
+          window.studentManager.saveStudents(vaultStudents, true);
         } else {
-          window.studentManager.students = window.studentManager.loadStudents();
+          window.studentManager.students = loadedStudents;
         }
       }
     } else {
@@ -834,24 +838,30 @@ class CBTAdmin {
         : [this.currentTeacher];
     }
 
-    if (isOffline && vault) {
-      if (Array.isArray(vault.results)) {
+    if (vault) {
+      if (Array.isArray(vault.results) && vault.results.length > 0) {
         try {
           const curRes = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-          const mergedMap = new Map();
-          [...(Array.isArray(curRes) ? curRes : []), ...(Array.isArray(vault.results) ? vault.results : [])].forEach(r => {
-            if (!r || !r.id) return;
-            const k = String(r.id);
-            const prev = mergedMap.get(k);
-            if (!prev || (prev.finalScore === undefined && r.finalScore !== undefined)) {
-              mergedMap.set(k, r);
-            }
-          });
-          localStorage.setItem('cbt_exam_results', JSON.stringify(Array.from(mergedMap.values())));
+          const curArr = Array.isArray(curRes) ? curRes : [];
+          if (isOffline || curArr.length === 0 || vault.results.length > curArr.length) {
+            const mergedMap = new Map();
+            [...curArr, ...vault.results].forEach(r => {
+              if (!r || !r.id) return;
+              const k = String(r.id);
+              const prev = mergedMap.get(k);
+              if (!prev || (prev.finalScore === undefined && r.finalScore !== undefined)) {
+                mergedMap.set(k, r);
+              }
+            });
+            localStorage.setItem('cbt_exam_results', JSON.stringify(Array.from(mergedMap.values())));
+          }
         } catch (e) {}
       }
       if (Array.isArray(vault.questions) && vault.questions.length > 0 && typeof window !== 'undefined' && window.examEngine) {
-        window.examEngine.saveQuestions(vault.questions, true);
+        const curQs = Array.isArray(window.examEngine.questions) ? window.examEngine.questions : [];
+        if (isOffline || curQs.length <= 10 || vault.questions.length > curQs.length) {
+          window.examEngine.saveQuestions(vault.questions, true);
+        }
       }
     }
 
@@ -987,41 +997,46 @@ class CBTAdmin {
     return this.currentTeacher;
   }
 
+  persistOfflineVaultSnapshot() {
+    try {
+      const prevVault = decodeCbtOfflineVault() || {};
+      const curResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const curTeachers = (this.isSuperAdminUser() && Array.isArray(this.teachers) && this.teachers.length > 0)
+        ? this.teachers
+        : [];
+      const curStudents = (this.isSuperAdminUser() && typeof window !== 'undefined' && window.studentManager)
+        ? window.studentManager.getAllStudents()
+        : [];
+      const curQuestions = (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
+        ? window.examEngine.questions
+        : [];
+      const prevTeachers = Array.isArray(prevVault.teachers) ? prevVault.teachers : [];
+      const prevStudents = Array.isArray(prevVault.students) ? prevVault.students : [];
+      const prevQuestions = Array.isArray(prevVault.questions) ? prevVault.questions : [];
+      const prevResults = Array.isArray(prevVault.results) ? prevVault.results : [];
+
+      const vaultPayload = {
+        teachers: curTeachers.length >= prevTeachers.length && curTeachers.length > 0 ? curTeachers : prevTeachers,
+        students: curStudents.length >= prevStudents.length && curStudents.length > 0 ? curStudents : prevStudents,
+        questions: curQuestions.length >= prevQuestions.length && curQuestions.length > 0 ? curQuestions : prevQuestions,
+        results: (Array.isArray(curResults) && curResults.length >= prevResults.length && curResults.length > 0) ? curResults : prevResults
+      };
+      if (
+        vaultPayload.teachers.length > 0 ||
+        vaultPayload.students.length > 0 ||
+        vaultPayload.questions.length > 0 ||
+        vaultPayload.results.length > 0
+      ) {
+        const sealed = encodeCbtOfflineVault(vaultPayload);
+        if (sealed) localStorage.setItem(CBT_OFFLINE_VAULT_STORAGE_KEY, sealed);
+      }
+    } catch (e) {}
+  }
+
   logout() {
     const syncMgr = (typeof window !== 'undefined' && window.supabaseSync) ? window.supabaseSync : null;
     const isCloud = Boolean(syncMgr && syncMgr.isCloudConfigured());
-    const hasCloudRestriction = Boolean(syncMgr && syncMgr.lastCloudRestrictionMessage);
-    const hasMissingTables = Boolean(syncMgr && (syncMgr.stateTableMissing || syncMgr.questionTableMissing));
-    const curStudents = (this.isSuperAdminUser() && typeof window !== 'undefined' && window.studentManager)
-      ? window.studentManager.getAllStudents()
-      : [];
-    const curQuestions = (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
-      ? window.examEngine.questions
-      : [];
-    const hasRichLocalData = curStudents.length > 20 || curQuestions.length > 20;
-
-    if (!isCloud || hasCloudRestriction || hasMissingTables || hasRichLocalData) {
-      try {
-        const prevVault = decodeCbtOfflineVault() || {};
-        const curResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-        const vaultPayload = {
-          teachers: this.isSuperAdminUser() && Array.isArray(this.teachers) && this.teachers.length > 0
-            ? this.teachers
-            : (Array.isArray(prevVault.teachers) ? prevVault.teachers : []),
-          students: curStudents.length > 0
-            ? curStudents
-            : (Array.isArray(prevVault.students) ? prevVault.students : []),
-          questions: curQuestions.length > 0
-            ? curQuestions
-            : (Array.isArray(prevVault.questions) ? prevVault.questions : []),
-          results: Array.isArray(curResults) && curResults.length > 0
-            ? curResults
-            : (Array.isArray(prevVault.results) ? prevVault.results : [])
-        };
-        const sealed = encodeCbtOfflineVault(vaultPayload);
-        if (sealed) localStorage.setItem(CBT_OFFLINE_VAULT_STORAGE_KEY, sealed);
-      } catch (e) {}
-    }
+    this.persistOfflineVaultSnapshot();
 
     this.isAuthenticated = false;
     this.currentTeacher = null;
@@ -4273,19 +4288,16 @@ class CBTAdmin {
       if (d.cbt_supabase_config && typeof d.cbt_supabase_config === 'object' && window.supabaseSync) {
         const curSyncCfg = typeof window.supabaseSync.getConfig === 'function' ? window.supabaseSync.getConfig() : null;
         const incomingUrl = String(d.cbt_supabase_config.supabaseUrl || '').trim();
-        const isLegacyIncoming =
-          incomingUrl.includes('ibmsfedjcathditbedpt.supabase.co') ||
-          incomingUrl.includes('cbt-supabase-proxy.febrebellion-92.workers.dev');
+        const isDeprecatedIncoming = typeof window.supabaseSync._isDeprecatedLegacyUrl === 'function'
+          ? window.supabaseSync._isDeprecatedLegacyUrl(incomingUrl)
+          : (incomingUrl.includes('.supabase.co') || incomingUrl.includes('.supabase.in') || incomingUrl.includes('workers.dev'));
         const curIsVercelProxy = Boolean(curSyncCfg && String(curSyncCfg.supabaseUrl || '').toLowerCase().includes('/api/supabase-proxy'));
         let preservedFallback = String(d.cbt_supabase_config.fallbackUrl || curSyncCfg?.fallbackUrl || '').trim();
-        if (
-          preservedFallback.includes('ibmsfedjcathditbedpt.supabase.co') ||
-          preservedFallback.includes('cbt-supabase-proxy.febrebellion-92.workers.dev')
-        ) {
+        if (typeof window.supabaseSync._isDeprecatedLegacyUrl === 'function' && window.supabaseSync._isDeprecatedLegacyUrl(preservedFallback)) {
           preservedFallback = '';
         }
-        if (curSyncCfg && typeof window.supabaseSync.isProxyUrl === 'function' && window.supabaseSync.isProxyUrl(curSyncCfg.supabaseUrl) && (isLegacyIncoming || curIsVercelProxy)) {
-          // Pertahankan koneksi Proxy/PostgreSQL aktif agar restore backup lama tidak mengembalikan ke Supabase/CF Worker lama
+        if (curSyncCfg && (isDeprecatedIncoming || curIsVercelProxy)) {
+          // Pertahankan jalur PostgreSQL (/api/supabase-proxy) agar restore backup tidak mengembalikan ke Supabase/Cloudflare
           window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, supabaseUrl: curSyncCfg.supabaseUrl, supabaseKey: curSyncCfg.supabaseKey, fallbackUrl: preservedFallback });
         } else {
           window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, fallbackUrl: preservedFallback });
@@ -4372,6 +4384,8 @@ class CBTAdmin {
           }
         }
       }
+
+      this.persistOfflineVaultSnapshot();
 
       if (!options || !options.deferCloudSync) {
         this.syncRestoredBackupToCloud(window.examEngine ? window.examEngine.questions : restoredQuestions);
@@ -4544,6 +4558,7 @@ class CBTAdmin {
         }
       }
 
+      this.persistOfflineVaultSnapshot();
       const activeMissingKeys = this._countMissingKeysQuestions(finalMerged);
       return {
         success: true,

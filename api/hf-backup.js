@@ -1,13 +1,5 @@
 import { hasPgDatabase, verifyTeacherAdminPg } from "./pg-backend.js";
 
-const SUPABASE_ORIGIN = (
-  process.env.SUPABASE_TARGET_URL || "https://ibmsfedjcathditbedpt.supabase.co"
-)
-  .trim()
-  .replace(/\/+$/, "");
-const SUPABASE_ANON_KEY = (
-  process.env.SUPABASE_ANON_KEY || "sb_publishable_k_36nCyvisFcxpAN6okLHg_7076YXri"
-).trim();
 const HF_TOKEN = (process.env.HF_TOKEN || "").trim();
 const HF_DATASET_REPO = (
   process.env.HF_DATASET_REPO || "Febrian1919/cbt-smpn2-pacet-storage"
@@ -83,33 +75,17 @@ export default async function handler(req, res) {
     return;
   }
 
-  const apiKeyToUse = String(req.headers["apikey"] || SUPABASE_ANON_KEY || "").trim();
+  if (!hasPgDatabase()) {
+    res.status(503).json({
+      ok: false,
+      message: "Database PostgreSQL belum aktif. Pasang CBT_DATABASE_URL di Vercel Environment Variables (Production) lalu Redeploy.",
+    });
+    return;
+  }
+
   try {
-    let isVerifiedAdmin = false;
-    if (hasPgDatabase()) {
-      const pgAuth = await verifyTeacherAdminPg(identifier, pin);
-      isVerifiedAdmin = Boolean(pgAuth && pgAuth.ok);
-    } else {
-      const authRes = await fetch(`${SUPABASE_ORIGIN}/rest/v1/rpc/cbt_verify_teacher_login`, {
-        method: "POST",
-        headers: {
-          apikey: apiKeyToUse,
-          authorization: `Bearer ${apiKeyToUse}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ p_identifier: identifier, p_pin: pin }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!authRes.ok) {
-        res.status(403).json({ ok: false, message: "Verifikasi Admin ke database gagal." });
-        return;
-      }
-      const authJson = await authRes.json();
-      const role = String(
-        authJson?.teacher?.role || authJson?.teacher?.id || authJson?.role || ""
-      ).toLowerCase();
-      isVerifiedAdmin = Boolean((authJson?.success || authJson?.ok) && role === "admin");
-    }
+    const pgAuth = await verifyTeacherAdminPg(identifier, pin);
+    const isVerifiedAdmin = Boolean(pgAuth && pgAuth.ok);
     if (!isVerifiedAdmin) {
       res.status(403).json({
         ok: false,
@@ -120,7 +96,7 @@ export default async function handler(req, res) {
   } catch (authErr) {
     res.status(502).json({
       ok: false,
-      message: "Gagal memverifikasi Admin: " + (authErr?.message || "Network error"),
+      message: "Gagal memverifikasi Admin ke PostgreSQL: " + (authErr?.message || "Connection error"),
     });
     return;
   }

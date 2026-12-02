@@ -7,28 +7,7 @@ export const config = {
   },
 };
 
-const SUPABASE_ORIGIN = (
-  process.env.SUPABASE_TARGET_URL || "https://ibmsfedjcathditbedpt.supabase.co"
-)
-  .trim()
-  .replace(/\/+$/, "");
-const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || "").trim();
-
-const HOP_OR_ENCODING_HEADERS = new Set([
-  "connection",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-  "content-encoding",
-  "content-length",
-  "set-cookie",
-]);
-
-function setCorsHeaders(req, res, isPostgresMode = false) {
+function setCorsHeaders(req, res) {
   const reqAllow = req.headers["access-control-request-headers"];
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
@@ -42,7 +21,7 @@ function setCorsHeaders(req, res, isPostgresMode = false) {
     "content-range, preference-applied, x-cbt-cache, x-cbt-proxy-backend"
   );
   res.setHeader("Access-Control-Max-Age", "86400");
-  res.setHeader("X-CBT-Proxy-Backend", isPostgresMode ? "vercel-postgres-v18" : "vercel-free-proxy");
+  res.setHeader("X-CBT-Proxy-Backend", "vercel-postgres-v18");
 }
 
 function readRawBody(req) {
@@ -92,8 +71,7 @@ function extractTargetPathAndQuery(req) {
 }
 
 export default async function handler(req, res) {
-  const pgActive = hasPgDatabase();
-  setCorsHeaders(req, res, pgActive);
+  setCorsHeaders(req, res);
   const method = String(req.method || "GET").toUpperCase();
 
   if (method === "OPTIONS") {
@@ -113,7 +91,7 @@ export default async function handler(req, res) {
     }
   }
 
-  if (pgActive) {
+  if (hasPgDatabase()) {
     await handlePgRestRequest({
       method,
       pathname,
@@ -125,25 +103,13 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (method === "GET" && (pathname === "/" || pathname === "/health" || pathname === "/__cbt-health")) {
-    res.setHeader("Cache-Control", "no-store");
-    res.status(200).json({
-      ok: true,
-      service: "cbt-vercel-proxy",
-      engine: "supabase-proxy",
-      hasDatabaseUrl: false,
-      target: SUPABASE_ORIGIN,
-    });
-    return;
-  }
-
   if (pathname === "/__cbt-egress-stats" || pathname === "/__quota") {
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
-      billingWindow: "vercel-hobby-free",
-      quotaBytes: 5 * 1024 * 1024 * 1024,
-      quotaGB: 5,
-      quotaMB: 5120,
+      billingWindow: "postgresql-only",
+      quotaBytes: 100 * 1024 * 1024 * 1024,
+      quotaGB: 100,
+      quotaMB: 102400,
       egressBytes: 0,
       savedBytes: 0,
       egressMB: 0,
@@ -154,87 +120,23 @@ export default async function handler(req, res) {
       upstreamHits: 0,
       cacheHits: 0,
       cacheHitRatePct: 0,
-      status: "OK",
-      warningMessage: "",
-      persistentBackend: "vercel-edge-cdn",
+      status: "POSTGRES_ONLY",
+      warningMessage: "Koneksi Supabase & Cloudflare sudah diputus. Gunakan Database PostgreSQL melalui CBT_DATABASE_URL.",
+      persistentBackend: "postgresql-v18-vpsmurah",
       topEndpoints: [],
       updatedAt: new Date().toISOString(),
     });
     return;
   }
 
-  const upstreamUrl = new URL(pathname + search, SUPABASE_ORIGIN);
-  const fwdHeaders = {};
-  for (const [k, v] of Object.entries(req.headers || {})) {
-    const lk = k.toLowerCase();
-    if (
-      lk === "host" ||
-      lk === "connection" ||
-      lk === "content-length" ||
-      lk === "accept-encoding" ||
-      lk.startsWith("x-vercel-") ||
-      lk.startsWith("x-forwarded-")
-    ) {
-      continue;
-    }
-    if (Array.isArray(v)) fwdHeaders[k] = v.join(", ");
-    else if (v !== undefined) fwdHeaders[k] = String(v);
-  }
-
-  if (SUPABASE_ANON_KEY) {
-    fwdHeaders["apikey"] = SUPABASE_ANON_KEY;
-    const authHdr = fwdHeaders["authorization"] || "";
-    if (!authHdr || authHdr.toLowerCase().startsWith("bearer ")) {
-      fwdHeaders["authorization"] = "Bearer " + SUPABASE_ANON_KEY;
-    }
-  }
-
-  try {
-    const upstreamRes = await fetch(upstreamUrl.toString(), {
-      method,
-      headers: fwdHeaders,
-      body: method === "GET" || method === "HEAD" ? undefined : bodyBuf,
-      signal: AbortSignal.timeout(22000),
-    });
-
-    const arrBuf = method === "HEAD" ? new ArrayBuffer(0) : await upstreamRes.arrayBuffer();
-    const outBuf = Buffer.from(arrBuf);
-
-    upstreamRes.headers.forEach((value, key) => {
-      const lk = key.toLowerCase();
-      if (!HOP_OR_ENCODING_HEADERS.has(lk)) {
-        res.setHeader(lk, value);
-      }
-    });
-
-    const bypass =
-      req.headers["x-cbt-bypass-cache"] === "1" ||
-      String(req.headers["cache-control"] || "").toLowerCase().includes("no-cache");
-    const isCacheableTable =
-      !bypass &&
-      method === "GET" &&
-      upstreamRes.ok &&
-      (pathname === "/rest/v1/cbt_questions" || pathname === "/rest/v1/cbt_school_state");
-
-    if (isCacheableTable) {
-      res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
-      res.setHeader("X-CBT-Cache", "VERCEL-CDN-EDGE");
-    } else {
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-CBT-Cache", "BYPASS");
-    }
-
-    res.status(upstreamRes.status);
-    if (method === "HEAD") {
-      res.end();
-    } else {
-      res.setHeader("Content-Length", String(outBuf.byteLength));
-      res.end(outBuf);
-    }
-  } catch (err) {
-    res.setHeader("Cache-Control", "no-store");
-    res.status(502).json({
-      message: "Vercel Proxy upstream error: " + (err?.message || "Network error"),
-    });
-  }
+  res.setHeader("Cache-Control", "no-store");
+  res.status(503).json({
+    ok: false,
+    code: "PG_UNCONFIGURED",
+    service: "cbt-vercel-postgres-backend",
+    engine: "postgresql-unconfigured",
+    hasDatabaseUrl: false,
+    message:
+      "Koneksi Supabase & Cloudflare sudah diputus. Pasang Environment Variable CBT_DATABASE_URL (URI PostgreSQL VPSMurah) di Vercel Dashboard (Production) lalu Redeploy.",
+  });
 }

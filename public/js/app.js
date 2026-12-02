@@ -155,7 +155,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (Array.isArray(stateMap.cbt_exam_schedules) && window.cbtAdmin) {
       const existingSchedules = Array.isArray(window.cbtAdmin.schedules) ? window.cbtAdmin.schedules : [];
-      const shouldSkipEmptyOverwrite = stateMap.cbt_exam_schedules.length === 0 && existingSchedules.length > 0 && Object.keys(stateMap).length <= 1;
+      const shouldSkipEmptyOverwrite = stateMap.cbt_exam_schedules.length === 0 && existingSchedules.length > 0;
       if (!shouldSkipEmptyOverwrite) {
         const schedPayload = isStaff
           ? stateMap.cbt_exam_schedules
@@ -193,6 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function syncFromCloud(force = false, options = {}) {
     if (!window.supabaseSync || !window.supabaseSync.isCloudConfigured()) return false;
     const isStaff = Boolean(window.cbtAdmin && window.cbtAdmin.isAuthenticated && window.cbtAdmin.getCurrentTeacher());
+    const isSuperAdmin = Boolean(isStaff && window.cbtAdmin.isSuperAdminUser());
     const publicOnly = options && options.publicOnly !== undefined ? Boolean(options.publicOnly) : !isStaff;
 
     if (cloudSyncPromise && !force && !(cloudSyncPublicOnly && !publicOnly)) {
@@ -206,7 +207,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const myPromise = (async () => {
       const res = await window.supabaseSync.pullAllSchoolState({ publicOnly, includeQuestions });
       if (res && res.success && res.state) {
-        const hasCloudData = Object.keys(res.state).length > 0;
+        const stateKeys = Object.keys(res.state);
+        const hasCloudData = stateKeys.length > 0;
+        const cloudMissingRosterOrQuestions =
+          !Array.isArray(res.state.cbt_students_list) || res.state.cbt_students_list.length === 0 ||
+          !Array.isArray(res.state.cbt_questions) || res.state.cbt_questions.length === 0;
+
+        if (!publicOnly && isSuperAdmin && (!hasCloudData || cloudMissingRosterOrQuestions)) {
+          const localStudentsCount = window.studentManager ? window.studentManager.getStudentCount() : 0;
+          const localQuestionsCount = (window.examEngine && Array.isArray(window.examEngine.questions)) ? window.examEngine.questions.length : 0;
+          const localTeachersCount = (window.cbtAdmin && Array.isArray(window.cbtAdmin.teachers)) ? window.cbtAdmin.teachers.length : 0;
+          if (localStudentsCount > 12 || localQuestionsCount > 10 || localTeachersCount > 1) {
+            if (typeof window.cbtAdmin.persistOfflineVaultSnapshot === 'function') {
+              window.cbtAdmin.persistOfflineVaultSnapshot();
+            }
+            const autoPush = await window.supabaseSync.pushAllSchoolState().catch(() => null);
+            if (autoPush && autoPush.success) {
+              if (viewAdmin && !viewAdmin.classList.contains('hidden')) {
+                renderAdminDashboard();
+              }
+              return true;
+            }
+          }
+        }
+
         if (hasCloudData) {
           applyCloudState(res.state);
           renderConfigInfoOnLogin();
@@ -14138,7 +14162,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function loadSupabaseSchemaSqlText() {
-    const resp = await fetch('/supabase-schema.sql?v=4.20', { cache: 'no-store' });
+    const resp = await fetch('/postgres-schema.sql?v=4.27', { cache: 'no-store' });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
     }
