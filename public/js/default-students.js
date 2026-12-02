@@ -80,6 +80,25 @@ function decodeOfflineVaultSafe() {
   }
 }
 
+function isSampleStudentRoster(list) {
+  if (!Array.isArray(list) || list.length === 0) return true;
+  if (list.length > 15) return false;
+  const sampleNisns = new Set(SAMPLE_INITIAL_STUDENTS.map(s => String(s.nisn || '').trim()));
+  let matchCount = 0;
+  list.forEach(s => {
+    const nisn = String(s && s.nisn || '').trim();
+    if (sampleNisns.has(nisn) || /^00812345\d{2}$/.test(nisn)) {
+      matchCount++;
+    }
+  });
+  return matchCount >= list.length;
+}
+
+if (typeof window !== 'undefined') {
+  window.SAMPLE_INITIAL_STUDENTS = SAMPLE_INITIAL_STUDENTS;
+  window.isSampleStudentRoster = isSampleStudentRoster;
+}
+
 class StudentManager {
   constructor() {
     this._hintMemoryList = null;
@@ -195,6 +214,10 @@ class StudentManager {
     return [];
   }
 
+  isSampleRoster(list = null) {
+    return isSampleStudentRoster(list !== null ? list : this.students);
+  }
+
   saveStudents(studentsList, skipCloudPush = false) {
     const list = Array.isArray(studentsList) ? studentsList : [];
     if (this._hasSuperAdminSession()) {
@@ -202,6 +225,9 @@ class StudentManager {
       try {
         localStorage.setItem('cbt_students_list', JSON.stringify(this.students));
       } catch (e) {}
+      if (!isSampleStudentRoster(this.students) && typeof window !== 'undefined' && window.cbtAdmin && typeof window.cbtAdmin.persistOfflineVaultSnapshot === 'function') {
+        window.cbtAdmin.persistOfflineVaultSnapshot();
+      }
       if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
         window.supabaseSync.pushStateKey('cbt_students_list', this.students);
       }

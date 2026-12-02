@@ -67,12 +67,19 @@ export default async function handler(req, res) {
     return;
   }
 
+  const action = String(payload?.action || "upload").trim().toLowerCase();
   const identifier = String(payload?.identifier || "").trim();
   const pin = String(payload?.pin || "").trim();
-  const backupObj = payload?.backup;
-  if (!identifier || !pin || !backupObj || typeof backupObj !== "object") {
-    res.status(400).json({ ok: false, message: "Kredensial Admin atau data backup belum lengkap." });
+  if (!identifier || !pin) {
+    res.status(400).json({ ok: false, message: "Kredensial Admin belum lengkap." });
     return;
+  }
+  if (action === "upload") {
+    const backupObj = payload?.backup;
+    if (!backupObj || typeof backupObj !== "object") {
+      res.status(400).json({ ok: false, message: "Data backup belum lengkap." });
+      return;
+    }
   }
 
   if (!hasPgDatabase()) {
@@ -89,7 +96,7 @@ export default async function handler(req, res) {
     if (!isVerifiedAdmin) {
       res.status(403).json({
         ok: false,
-        message: "Hanya Super Admin terverifikasi yang dapat mengarsipkan backup ke Hugging Face Dataset.",
+        message: "Hanya Super Admin terverifikasi yang dapat mengakses arsip backup Hugging Face Dataset.",
       });
       return;
     }
@@ -101,6 +108,153 @@ export default async function handler(req, res) {
     return;
   }
 
+  if (action === "list") {
+    try {
+      const treeRes = await fetch(
+        `${HF_HUB_ORIGIN}/api/datasets/${HF_DATASET_REPO}/tree/main/backups?recursive=true`,
+        {
+          method: "GET",
+          headers: {
+            authorization: `Bearer ${HF_TOKEN}`,
+          },
+          signal: AbortSignal.timeout(20000),
+        }
+      );
+
+      if (treeRes.status === 404) {
+        res.status(200).json({
+          ok: true,
+          datasetRepo: HF_DATASET_REPO,
+          files: [],
+          message: "Belum ada folder backups/ di Hugging Face Dataset (belum pernah diarsipkan).",
+        });
+        return;
+      }
+
+      const rawTree = await treeRes.text();
+      if (!treeRes.ok) {
+        res.status(treeRes.status).json({
+          ok: false,
+          message: `Gagal membaca daftar snapshot Hugging Face (${treeRes.status}).`,
+          detail: rawTree.slice(0, 200),
+        });
+        return;
+      }
+
+      let entries = [];
+      try {
+        entries = JSON.parse(rawTree || "[]");
+      } catch (e) {
+        entries = [];
+      }
+
+      const files = (Array.isArray(entries) ? entries : [])
+        .filter(
+          (item) =>
+            item &&
+            item.type === "file" &&
+            typeof item.path === "string" &&
+            (item.path === "backups/cbt-backup-latest.json" ||
+              /^backups\/snapshots\/cbt-backup-[A-Za-z0-9_.-]+\.json$/.test(item.path))
+        )
+        .map((item) => ({
+          path: item.path,
+          size: Number(item.size || 0),
+          oid: String(item.oid || ""),
+        }))
+        .sort((a, b) => {
+          if (a.path === "backups/cbt-backup-latest.json") return -1;
+          if (b.path === "backups/cbt-backup-latest.json") return 1;
+          return b.path.localeCompare(a.path);
+        });
+
+      res.status(200).json({
+        ok: true,
+        datasetRepo: HF_DATASET_REPO,
+        files,
+      });
+    } catch (hfErr) {
+      res.status(502).json({
+        ok: false,
+        message: "Gagal menghubungi Hugging Face Hub: " + (hfErr?.message || "Network error"),
+      });
+    }
+    return;
+  }
+
+  if (action === "restore") {
+    const requestedPath = String(payload?.snapshotPath || "backups/cbt-backup-latest.json").trim();
+    const isAllowedPath =
+      requestedPath === "backups/cbt-backup-latest.json" ||
+      /^backups\/snapshots\/cbt-backup-[A-Za-z0-9_.-]+\.json$/.test(requestedPath);
+
+    if (!isAllowedPath) {
+      res.status(400).json({ ok: false, message: "Path file snapshot Hugging Face tidak valid." });
+      return;
+    }
+
+    try {
+      const fileRes = await fetch(
+        `${HF_HUB_ORIGIN}/datasets/${HF_DATASET_REPO}/resolve/main/${requestedPath}`,
+        {
+          method: "GET",
+          headers: {
+            authorization: `Bearer ${HF_TOKEN}`,
+          },
+          signal: AbortSignal.timeout(25000),
+        }
+      );
+
+      if (fileRes.status === 404) {
+        res.status(404).json({
+          ok: false,
+          message: `Snapshot "${requestedPath}" belum ditemukan di Hugging Face Dataset (${HF_DATASET_REPO}).`,
+        });
+        return;
+      }
+
+      const rawText = await fileRes.text();
+      if (!fileRes.ok) {
+        res.status(fileRes.status).json({
+          ok: false,
+          message: `Gagal mengunduh snapshot dari Hugging Face (${fileRes.status}).`,
+          detail: rawText.slice(0, 200),
+        });
+        return;
+      }
+
+      let backupJson = null;
+      try {
+        backupJson = JSON.parse(rawText);
+      } catch (parseErr) {
+        res.status(502).json({
+          ok: false,
+          message: "Isi snapshot dari Hugging Face bukan format JSON backup yang valid.",
+        });
+        return;
+      }
+
+      res.status(200).json({
+        ok: true,
+        datasetRepo: HF_DATASET_REPO,
+        path: requestedPath,
+        backup: backupJson,
+      });
+    } catch (hfErr) {
+      res.status(502).json({
+        ok: false,
+        message: "Gagal mengunduh snapshot dari Hugging Face Hub: " + (hfErr?.message || "Network error"),
+      });
+    }
+    return;
+  }
+
+  if (action !== "upload") {
+    res.status(400).json({ ok: false, message: "Aksi HF Backup tidak dikenal." });
+    return;
+  }
+
+  const backupObj = payload.backup;
   try {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const snapshotPath = `backups/snapshots/cbt-backup-${stamp}.json`;

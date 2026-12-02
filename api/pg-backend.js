@@ -669,6 +669,212 @@ export async function handlePgRestRequest({
     return;
   }
 
+  if (pathname === "/__cbt-pg-rescue") {
+    res.setHeader("Cache-Control", "no-store");
+    if (cleanMethod !== "POST") {
+      res.status(405).json({ ok: false, message: "Gunakan metode POST untuk diagnostik/pemulihan PostgreSQL." });
+      return;
+    }
+    let payload = {};
+    try {
+      const raw = bodyBuffer && bodyBuffer.length > 0 ? bodyBuffer.toString("utf8") : "{}";
+      payload = JSON.parse(raw);
+    } catch (e) {
+      res.status(400).json({ ok: false, message: "Format JSON permintaan tidak valid." });
+      return;
+    }
+
+    const identifier = String(payload?.identifier || "").trim();
+    const pin = String(payload?.pin || "").trim();
+    const action = String(payload?.action || "inspect").trim().toLowerCase();
+    if (!identifier || !pin) {
+      res.status(400).json({ ok: false, message: "Kredensial Super Admin wajib diisi." });
+      return;
+    }
+
+    try {
+      await ensurePgSchemaInitialized(false);
+      const auth = await verifyTeacherAdminPg(identifier, pin);
+      if (!auth || !auth.ok) {
+        res.status(403).json({
+          ok: false,
+          message:
+            "Verifikasi Super Admin ke PostgreSQL ditolak. Pastikan NIP/Username & PIN Admin sesuai data PostgreSQL saat ini (jika tabel guru ter-reset ke bawaan, login menggunakan PIN bawaan 'admin123').",
+        });
+        return;
+      }
+
+      if (action === "inspect") {
+        const report = await runWithPool(async (pool) => {
+          const [stateRows, qCountRes, qSubRes, keysRes, tokRes, sessRes, resBreakdown, fbStateKeys, rosterProbe] =
+            await Promise.all([
+              pool.query(`
+                SELECT
+                  key,
+                  updated_at,
+                  jsonb_typeof(value) AS val_type,
+                  CASE WHEN jsonb_typeof(value) = 'array' THEN jsonb_array_length(value) ELSE NULL END AS arr_len
+                FROM public.cbt_school_state
+                ORDER BY key ASC
+              `),
+              pool.query(`SELECT COUNT(*)::integer AS total, MAX(updated_at) AS max_updated FROM public.cbt_questions`),
+              pool.query(`SELECT COALESCE(subject, '-') AS subject, COUNT(*)::integer AS cnt FROM public.cbt_questions GROUP BY subject ORDER BY cnt DESC, subject ASC`),
+              pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_question_keys`),
+              pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_exam_tokens`),
+              pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_student_sessions`),
+              pool.query(`
+                SELECT
+                  COUNT(*) FILTER (WHERE student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__') AND exam_title <> '__CBT_LIVE_SESSION__')::integer AS real_results,
+                  COUNT(*) FILTER (WHERE student_nisn = '__CBT_STATE__')::integer AS fallback_state_rows,
+                  COUNT(*) FILTER (WHERE student_nisn = '__CBT_QUESTION_ROW__')::integer AS fallback_question_rows,
+                  COUNT(*) FILTER (WHERE exam_title = '__CBT_LIVE_SESSION__')::integer AS fallback_session_rows
+                FROM public.cbt_exam_results
+              `),
+              pool.query(`SELECT student_name AS key, completed_at FROM public.cbt_exam_results WHERE student_nisn = '__CBT_STATE__' ORDER BY id DESC`),
+              pool.query(`SELECT key, value FROM public.cbt_school_state WHERE key IN ('cbt_teachers_list', 'cbt_students_list', 'cbt_school_config', 'cbt_config')`),
+            ]);
+
+          let sampleStudentsLikely = false;
+          let studentsCount = 0;
+          let teachersCount = 0;
+          let schoolName = "";
+          let hasKop = false;
+          let examTitle = "";
+
+          (rosterProbe.rows || []).forEach((r) => {
+            if (r.key === "cbt_students_list" && Array.isArray(r.value)) {
+              studentsCount = r.value.length;
+              sampleStudentsLikely =
+                studentsCount > 0 &&
+                studentsCount <= 15 &&
+                r.value.every((st) => /^00812345\d{2}$/.test(String(st?.nisn || "").trim()));
+            } else if (r.key === "cbt_teachers_list" && Array.isArray(r.value)) {
+              teachersCount = r.value.length;
+            } else if (r.key === "cbt_school_config" && r.value && typeof r.value === "object") {
+              schoolName = String(r.value.schoolName || "");
+              hasKop = Boolean(r.value.kopSuratImage || r.value.logoLeft);
+            } else if (r.key === "cbt_config" && r.value && typeof r.value === "object") {
+              examTitle = String(r.value.examTitle || "");
+            }
+          });
+
+          return {
+            stateEntries: stateRows.rows || [],
+            questionsTotal: qCountRes.rows?.[0]?.total ?? 0,
+            questionsUpdatedAt: qCountRes.rows?.[0]?.max_updated || null,
+            questionsBySubject: qSubRes.rows || [],
+            questionKeysTotal: keysRes.rows?.[0]?.total ?? 0,
+            examTokensTotal: tokRes.rows?.[0]?.total ?? 0,
+            studentSessionsTotal: sessRes.rows?.[0]?.total ?? 0,
+            resultsBreakdown: resBreakdown.rows?.[0] || {},
+            fallbackStateKeys: fbStateKeys.rows || [],
+            summary: {
+              studentsCount,
+              sampleStudentsLikely,
+              teachersCount,
+              schoolName,
+              hasKop,
+              examTitle,
+            },
+          };
+        });
+
+        res.status(200).json({ ok: true, action: "inspect", report });
+        return;
+      }
+
+      if (action === "recover_questions_and_fallback") {
+        const recovered = await runWithPool(async (pool) => {
+          const [qJoinRes, fbQRes, fbStateRes] = await Promise.all([
+            pool.query(`
+              SELECT
+                q.question_key,
+                q.updated_at,
+                q.raw_data,
+                k.q_type AS key_type,
+                k.correct_answer AS key_correct_answer,
+                k.statements AS key_statements
+              FROM public.cbt_questions q
+              LEFT JOIN public.cbt_question_keys k ON k.question_key = q.question_key
+              ORDER BY q.updated_at ASC NULLS LAST, q.question_key ASC
+            `),
+            pool.query(`
+              SELECT exam_title AS question_key, completed_at, raw_data
+              FROM public.cbt_exam_results
+              WHERE student_nisn = '__CBT_QUESTION_ROW__'
+              ORDER BY id ASC
+            `),
+            pool.query(`
+              SELECT student_name AS key, completed_at, raw_data
+              FROM public.cbt_exam_results
+              WHERE student_nisn = '__CBT_STATE__'
+              ORDER BY id DESC
+            `),
+          ]);
+
+          const qMap = new Map();
+          (qJoinRes.rows || []).forEach((row) => {
+            if (!row || !row.raw_data || typeof row.raw_data !== "object") return;
+            const qObj = { ...row.raw_data };
+            if (qObj.id === undefined || qObj.id === null) qObj.id = row.question_key;
+            if (!qObj.updatedAt && row.updated_at) qObj.updatedAt = row.updated_at;
+            if (row.key_correct_answer !== null && row.key_correct_answer !== undefined) {
+              qObj.correctAnswer = row.key_correct_answer;
+            }
+            if (Array.isArray(row.key_statements) && row.key_statements.length > 0) {
+              qObj.statements = row.key_statements;
+            }
+            qMap.set(String(qObj.id), qObj);
+          });
+
+          (fbQRes.rows || []).forEach((row) => {
+            if (!row || !row.raw_data || typeof row.raw_data !== "object") return;
+            const qObj = { ...row.raw_data };
+            if (qObj.id === undefined || qObj.id === null) qObj.id = row.question_key;
+            if (!qMap.has(String(qObj.id))) {
+              qMap.set(String(qObj.id), qObj);
+            }
+          });
+
+          const fallbackState = {};
+          (fbStateRes.rows || []).forEach((row) => {
+            if (row && row.key && row.raw_data !== undefined && fallbackState[row.key] === undefined) {
+              fallbackState[row.key] = row.raw_data;
+            }
+          });
+
+          return {
+            questions: Array.from(qMap.values()),
+            fallbackState,
+          };
+        });
+
+        res.status(200).json({
+          ok: true,
+          action: "recover_questions_and_fallback",
+          questionsCount: recovered.questions.length,
+          fallbackStateKeys: Object.keys(recovered.fallbackState),
+          ...recovered,
+        });
+        return;
+      }
+
+      if (action === "repair_question_keys_mirror") {
+        const remapRes = await runWithPool(async (pool) => {
+          const r = await pool.query("SELECT public.cbt_migrate_and_remap_question_keys_internal(false) AS result");
+          return r.rows?.[0]?.result || { success: true };
+        });
+        res.status(200).json({ ok: true, action: "repair_question_keys_mirror", result: remapRes });
+        return;
+      }
+
+      res.status(400).json({ ok: false, message: "Aksi pemulihan PostgreSQL tidak dikenal." });
+    } catch (err) {
+      res.status(500).json({ ok: false, message: err?.message || "Gagal memproses diagnostik PostgreSQL." });
+    }
+    return;
+  }
+
   try {
     await ensurePgSchemaInitialized(false);
   } catch (initErr) {
@@ -815,10 +1021,9 @@ export async function handlePgRestRequest({
       const bypass =
         headers["x-cbt-bypass-cache"] === "1" ||
         String(headers["cache-control"] || "").toLowerCase().includes("no-cache");
-      const isCacheable =
-        !bypass && (table === "cbt_questions" || table === "cbt_school_state");
+      const isCacheable = !bypass && table === "cbt_questions";
       if (isCacheable) {
-        res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
+        res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=120");
         res.setHeader("X-CBT-Cache", "VERCEL-CDN-EDGE");
       } else {
         res.setHeader("Cache-Control", "no-store");

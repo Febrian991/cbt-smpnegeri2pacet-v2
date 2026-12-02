@@ -767,6 +767,35 @@ class ExamEngine {
     }
   }
 
+  async readFullQuestionsFromIdb() {
+    if (typeof indexedDB === 'undefined') return [];
+    try {
+      const full = await _idbGetValue('cbt_questions_full');
+      if (Array.isArray(full) && full.length > 0) {
+        return this.normalizeQuestionsList(full);
+      }
+      const stripped = await _idbGetValue('cbt_questions_stripped');
+      return Array.isArray(stripped) ? this.normalizeQuestionsList(stripped) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  isDefaultQuestionsOnly(list = null) {
+    const arr = Array.isArray(list) ? list : (Array.isArray(this.questions) ? this.questions : []);
+    if (arr.length === 0) return true;
+    const defList = (typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS)) ? DEFAULT_QUESTIONS : [];
+    const defIds = new Set(defList.map(q => String(q && q.id)));
+    if (arr.length > Math.max(defList.length, 45)) return false;
+    return arr.every(q => {
+      if (!q || typeof q !== 'object') return false;
+      const idStr = String(q.id || '');
+      if (defIds.has(idStr)) return true;
+      if (q.isTrial === true || q.isTrial === 'true') return true;
+      return /^\[Soal\s+(?:Simulasi|Uji Coba)/i.test(String(q.question || '').trim());
+    });
+  }
+
   generateUniqueQuestionId(existingList = null) {
     const list = Array.isArray(existingList)
       ? existingList

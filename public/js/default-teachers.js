@@ -116,6 +116,23 @@ const DEFAULT_TEACHERS = [
   }
 ];
 
+function isDefaultTeachersList(list) {
+  if (!Array.isArray(list) || list.length === 0) return true;
+  if (list.length > DEFAULT_TEACHERS.length) return false;
+  const defById = new Map(DEFAULT_TEACHERS.map(t => [String(t.id || '').trim(), t]));
+  return list.every(t => {
+    if (!t || typeof t !== 'object') return false;
+    const def = defById.get(String(t.id || '').trim());
+    if (!def) return false;
+    return (
+      String(t.nip || '').trim() === String(def.nip || '').trim() &&
+      String(t.name || '').trim() === String(def.name || '').trim() &&
+      String(t.pin || '').trim() === String(def.pin || '').trim()
+    );
+  });
+}
+
 if (typeof window !== 'undefined') {
   window.DEFAULT_TEACHERS = DEFAULT_TEACHERS;
+  window.isDefaultTeachersList = isDefaultTeachersList;
 }

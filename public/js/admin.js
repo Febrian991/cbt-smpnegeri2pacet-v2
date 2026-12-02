@@ -266,8 +266,11 @@ class CBTAdmin {
       try {
         localStorage.setItem('cbt_teachers_list', JSON.stringify(this.teachers));
       } catch (e) {}
-      if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
-        window.supabaseSync.pushStateKey('cbt_teachers_list', this.teachers);
+      if (!skipCloudPush) {
+        this.persistOfflineVaultSnapshot();
+        if (typeof window !== 'undefined' && window.supabaseSync) {
+          window.supabaseSync.pushStateKey('cbt_teachers_list', this.teachers);
+        }
       }
       return;
     }
@@ -920,9 +923,11 @@ class CBTAdmin {
     if (isSuperAdmin) {
       const curLocalTeachers = Array.isArray(this.teachers) ? this.teachers : [];
       const vaultTeachers = (vault && Array.isArray(vault.teachers)) ? vault.teachers : [];
+      const curTeachersDefault = this.isDefaultTeachersOnly(curLocalTeachers);
+      const vaultTeachersCustom = vaultTeachers.length > 0 && !this.isDefaultTeachersOnly(vaultTeachers);
       const fullTeachers = (Array.isArray(directoryPool) && directoryPool.length > 0)
         ? this._normalizeTeachersArray(directoryPool)
-        : (vaultTeachers.length > curLocalTeachers.length
+        : ((vaultTeachersCustom && (curTeachersDefault || vaultTeachers.length >= curLocalTeachers.length)) || (!vaultTeachersCustom && vaultTeachers.length > curLocalTeachers.length)
           ? this._normalizeTeachersArray(vaultTeachers)
           : (curLocalTeachers.length > 1 ? this._normalizeTeachersArray(curLocalTeachers) : this._getOfflineCandidateTeachers()));
       this.teachers = fullTeachers;
@@ -933,7 +938,9 @@ class CBTAdmin {
       if (typeof window !== 'undefined' && window.studentManager) {
         const loadedStudents = window.studentManager.loadStudents();
         const vaultStudents = (vault && Array.isArray(vault.students)) ? vault.students : [];
-        if (vaultStudents.length > loadedStudents.length && (isOffline || loadedStudents.length <= 15)) {
+        const loadedIsSample = typeof window.isSampleStudentRoster === 'function' ? window.isSampleStudentRoster(loadedStudents) : loadedStudents.length <= 15;
+        const vaultIsSample = typeof window.isSampleStudentRoster === 'function' ? window.isSampleStudentRoster(vaultStudents) : vaultStudents.length <= 15;
+        if (vaultStudents.length > 0 && ((loadedIsSample && !vaultIsSample) || (vaultStudents.length > loadedStudents.length && (isOffline || loadedStudents.length <= 15)))) {
           window.studentManager.saveStudents(vaultStudents, true);
         } else {
           window.studentManager.students = loadedStudents;
@@ -1105,6 +1112,24 @@ class CBTAdmin {
     return this.currentTeacher;
   }
 
+  isDefaultTeachersOnly(list = null) {
+    const arr = Array.isArray(list) ? list : this.teachers;
+    if (typeof window !== 'undefined' && typeof window.isDefaultTeachersList === 'function') {
+      return window.isDefaultTeachersList(arr);
+    }
+    return !Array.isArray(arr) || arr.length === 0;
+  }
+
+  isDefaultQuestionsOnly(list = null) {
+    const arr = Array.isArray(list)
+      ? list
+      : (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions) ? window.examEngine.questions : []);
+    if (typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.isDefaultQuestionsOnly === 'function') {
+      return window.examEngine.isDefaultQuestionsOnly(arr);
+    }
+    return !Array.isArray(arr) || arr.length === 0;
+  }
+
   persistOfflineVaultSnapshot() {
     try {
       const prevVault = decodeCbtOfflineVault() || {};
@@ -1118,16 +1143,56 @@ class CBTAdmin {
       const curQuestions = (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
         ? window.examEngine.questions
         : [];
+      const curSchedules = (this.isSuperAdminUser() && Array.isArray(this.schedules)) ? this.schedules : [];
+      const curSchoolConfig = (this.isSuperAdminUser() && typeof this.getSchoolConfig === 'function') ? this.getSchoolConfig() : null;
+      const curExamConfig = (this.isSuperAdminUser() && typeof window !== 'undefined' && window.examEngine) ? window.examEngine.config : null;
+
       const prevTeachers = Array.isArray(prevVault.teachers) ? prevVault.teachers : [];
       const prevStudents = Array.isArray(prevVault.students) ? prevVault.students : [];
       const prevQuestions = Array.isArray(prevVault.questions) ? prevVault.questions : [];
       const prevResults = Array.isArray(prevVault.results) ? prevVault.results : [];
+      const prevSchedules = Array.isArray(prevVault.schedules) ? prevVault.schedules : [];
+
+      const isSampleStudents = (arr) => (typeof window !== 'undefined' && typeof window.isSampleStudentRoster === 'function')
+        ? window.isSampleStudentRoster(arr)
+        : (!Array.isArray(arr) || arr.length <= 15);
+
+      const pickBestTeachers = () => {
+        if (curTeachers.length === 0) return prevTeachers;
+        const curDef = this.isDefaultTeachersOnly(curTeachers);
+        const prevDef = this.isDefaultTeachersOnly(prevTeachers);
+        if (prevTeachers.length > 0 && !prevDef && curDef) return prevTeachers;
+        if (!curDef && (prevDef || curTeachers.length >= prevTeachers.length)) return curTeachers;
+        return curTeachers.length >= prevTeachers.length ? curTeachers : prevTeachers;
+      };
+
+      const pickBestStudents = () => {
+        if (curStudents.length === 0) return prevStudents;
+        const curSamp = isSampleStudents(curStudents);
+        const prevSamp = isSampleStudents(prevStudents);
+        if (prevStudents.length > 0 && !prevSamp && curSamp) return prevStudents;
+        if (!curSamp && (prevSamp || curStudents.length >= prevStudents.length)) return curStudents;
+        return curStudents.length >= prevStudents.length ? curStudents : prevStudents;
+      };
+
+      const pickBestQuestions = () => {
+        if (curQuestions.length === 0) return prevQuestions;
+        const curDefQ = this.isDefaultQuestionsOnly(curQuestions);
+        const prevDefQ = this.isDefaultQuestionsOnly(prevQuestions);
+        if (prevQuestions.length > 0 && !prevDefQ && curDefQ) return prevQuestions;
+        if (!curDefQ && (prevDefQ || curQuestions.length >= prevQuestions.length)) return curQuestions;
+        return curQuestions.length >= prevQuestions.length ? curQuestions : prevQuestions;
+      };
 
       const vaultPayload = {
-        teachers: curTeachers.length >= prevTeachers.length && curTeachers.length > 0 ? curTeachers : prevTeachers,
-        students: curStudents.length >= prevStudents.length && curStudents.length > 0 ? curStudents : prevStudents,
-        questions: curQuestions.length >= prevQuestions.length && curQuestions.length > 0 ? curQuestions : prevQuestions,
-        results: (Array.isArray(curResults) && curResults.length >= prevResults.length && curResults.length > 0) ? curResults : prevResults
+        savedAt: new Date().toISOString(),
+        teachers: pickBestTeachers(),
+        students: pickBestStudents(),
+        questions: pickBestQuestions(),
+        results: (Array.isArray(curResults) && curResults.length >= prevResults.length && curResults.length > 0) ? curResults : prevResults,
+        schedules: (curSchedules.length >= prevSchedules.length && curSchedules.length > 0) ? curSchedules : prevSchedules,
+        schoolConfig: (curSchoolConfig && (curSchoolConfig.kopSuratImage || curSchoolConfig.schoolName)) ? curSchoolConfig : (prevVault.schoolConfig || curSchoolConfig || null),
+        examConfig: (curExamConfig && curExamConfig.examTitle) ? curExamConfig : (prevVault.examConfig || curExamConfig || null)
       };
       if (
         vaultPayload.teachers.length > 0 ||
@@ -1139,6 +1204,158 @@ class CBTAdmin {
         if (sealed) localStorage.setItem(CBT_OFFLINE_VAULT_STORAGE_KEY, sealed);
       }
     } catch (e) {}
+  }
+
+  async readOfflineRecoverySnapshot() {
+    const vault = decodeCbtOfflineVault();
+    let idbQuestions = [];
+    if (typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.readFullQuestionsFromIdb === 'function') {
+      idbQuestions = await window.examEngine.readFullQuestionsFromIdb().catch(() => []);
+    }
+    const vaultTeachers = vault && Array.isArray(vault.teachers) ? vault.teachers : [];
+    const vaultStudents = vault && Array.isArray(vault.students) ? vault.students : [];
+    const vaultQuestions = vault && Array.isArray(vault.questions) ? vault.questions : [];
+    const vaultResults = vault && Array.isArray(vault.results) ? vault.results : [];
+    const vaultSchedules = vault && Array.isArray(vault.schedules) ? vault.schedules : [];
+
+    const qMergedMap = new Map();
+    [...vaultQuestions, ...idbQuestions].forEach(q => {
+      if (!q || q.id === undefined || q.id === null) return;
+      const k = String(q.id);
+      const prev = qMergedMap.get(k);
+      if (!prev) {
+        qMergedMap.set(k, q);
+      } else {
+        const prevImgLen = String(prev.image || '').length + String(prev.passageImage || '').length;
+        const nextImgLen = String(q.image || '').length + String(q.passageImage || '').length;
+        const prevHasKey = this._hasQuestionKeyMaterial(prev);
+        const nextHasKey = this._hasQuestionKeyMaterial(q);
+        qMergedMap.set(k, {
+          ...prev,
+          ...q,
+          image: nextImgLen >= prevImgLen ? (q.image || prev.image) : prev.image,
+          passageImage: nextImgLen >= prevImgLen ? (q.passageImage || prev.passageImage) : prev.passageImage,
+          correctAnswer: (nextHasKey && q.correctAnswer !== undefined) ? q.correctAnswer : prev.correctAnswer,
+          statements: (Array.isArray(q.statements) && q.statements.some(s => s && s.correct)) ? q.statements : (prev.statements || q.statements)
+        });
+      }
+    });
+    const combinedQuestions = Array.from(qMergedMap.values());
+
+    return {
+      hasVault: Boolean(vault),
+      savedAt: vault && vault.savedAt ? vault.savedAt : '',
+      teachers: vaultTeachers,
+      students: vaultStudents,
+      questions: combinedQuestions,
+      vaultQuestionsCount: vaultQuestions.length,
+      idbQuestionsCount: idbQuestions.length,
+      results: vaultResults,
+      schedules: vaultSchedules,
+      schoolConfig: vault && vault.schoolConfig ? vault.schoolConfig : null,
+      examConfig: vault && vault.examConfig ? vault.examConfig : null,
+      teachersIsDefault: this.isDefaultTeachersOnly(vaultTeachers),
+      studentsIsSample: typeof window !== 'undefined' && typeof window.isSampleStudentRoster === 'function'
+        ? window.isSampleStudentRoster(vaultStudents)
+        : vaultStudents.length <= 15,
+      questionsIsDefault: this.isDefaultQuestionsOnly(combinedQuestions)
+    };
+  }
+
+  async restoreFromOfflineVault(options = {}) {
+    if (!this.isSuperAdminUser()) {
+      return { success: false, message: "Hanya Super Admin yang dapat memulihkan data dari brankas browser." };
+    }
+    const snap = await this.readOfflineRecoverySnapshot();
+    const hasAnyReal =
+      (snap.teachers.length > 0 && !snap.teachersIsDefault) ||
+      (snap.students.length > 0 && !snap.studentsIsSample) ||
+      (snap.questions.length > 0 && !snap.questionsIsDefault) ||
+      snap.results.length > 0;
+
+    if (!hasAnyReal && snap.students.length === 0 && snap.questions.length === 0) {
+      return {
+        success: false,
+        message: "Brankas darurat (cbt_offline_vault_v1) dan cache IndexedDB di browser ini kosong atau hanya berisi data contoh."
+      };
+    }
+
+    let restoredTeachers = 0;
+    let restoredStudents = 0;
+    let restoredQuestions = 0;
+    let restoredResults = 0;
+    let restoredSchedules = 0;
+
+    if (snap.teachers.length > 0 && (!snap.teachersIsDefault || this.isDefaultTeachersOnly(this.teachers))) {
+      this.saveTeachers(snap.teachers, true);
+      restoredTeachers = this.teachers.length;
+    }
+    if (snap.students.length > 0 && window.studentManager && (!snap.studentsIsSample || (typeof window.isSampleStudentRoster === 'function' && window.isSampleStudentRoster(window.studentManager.getAllStudents())))) {
+      window.studentManager.saveStudents(snap.students, true);
+      restoredStudents = window.studentManager.getStudentCount();
+    }
+    if (snap.schedules.length > 0 && (this.schedules.length === 0 || options.overwriteSchedules)) {
+      this.saveSchedules(snap.schedules, true);
+      restoredSchedules = this.schedules.length;
+    }
+    if (snap.schoolConfig && typeof snap.schoolConfig === 'object' && options.restoreConfigs !== false) {
+      const curCfg = this.getSchoolConfig();
+      if (!curCfg.kopSuratImage && snap.schoolConfig.kopSuratImage) {
+        this.saveSchoolConfig(snap.schoolConfig, true);
+      }
+    }
+    if (snap.results.length > 0) {
+      try {
+        const curRes = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+        const mapRes = new Map();
+        [...(Array.isArray(curRes) ? curRes : []), ...snap.results].forEach(r => {
+          if (r && r.id) mapRes.set(String(r.id), r);
+        });
+        const mergedRes = Array.from(mapRes.values());
+        localStorage.setItem('cbt_exam_results', JSON.stringify(mergedRes));
+        restoredResults = mergedRes.length;
+      } catch (e) {}
+    }
+    if (snap.questions.length > 0 && window.examEngine) {
+      const curQs = Array.isArray(window.examEngine.questions) ? window.examEngine.questions : [];
+      if (snap.questions.length >= curQs.length || !snap.questionsIsDefault) {
+        let ordered = snap.questions;
+        if (typeof window.examEngine.ensureQuestionsSortOrder === 'function') {
+          ordered = window.examEngine.ensureQuestionsSortOrder(ordered, { preserveExisting: true });
+        }
+        if (typeof window.examEngine.sortQuestionsByOrder === 'function') {
+          ordered = window.examEngine.sortQuestionsByOrder(ordered);
+        }
+        window.examEngine.saveQuestions(ordered, true);
+        if (window.supabaseSync) {
+          if (typeof window.supabaseSync.setLocalQuestionsAuthoritative === 'function') {
+            window.supabaseSync.setLocalQuestionsAuthoritative(true);
+          }
+          if (typeof window.supabaseSync.markQuestionsPendingUpsert === 'function') {
+            window.supabaseSync.markQuestionsPendingUpsert(window.examEngine.questions);
+          }
+        }
+        restoredQuestions = window.examEngine.questions.length;
+      }
+    }
+
+    this.persistOfflineVaultSnapshot();
+
+    let cloudSync = null;
+    if (options.syncToCloud && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+      cloudSync = await this.syncRestoredBackupToCloud(window.examEngine ? window.examEngine.questions : null);
+    }
+
+    return {
+      success: true,
+      restoredTeachers,
+      restoredStudents,
+      restoredQuestions,
+      restoredResults,
+      restoredSchedules,
+      savedAt: snap.savedAt,
+      cloudSync
+    };
   }
 
   logout() {
@@ -3356,8 +3573,11 @@ class CBTAdmin {
           : (existing.participantCard16x21Format || null)
       };
       localStorage.setItem('cbt_school_config', JSON.stringify(normalizedCfg));
-      if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
-        window.supabaseSync.pushStateKey('cbt_school_config', normalizedCfg);
+      if (!skipCloudPush) {
+        if (this.isSuperAdminUser()) this.persistOfflineVaultSnapshot();
+        if (typeof window !== 'undefined' && window.supabaseSync) {
+          window.supabaseSync.pushStateKey('cbt_school_config', normalizedCfg);
+        }
       }
       return { success: true };
     } catch (e) {
@@ -4315,8 +4535,11 @@ class CBTAdmin {
   saveSchedules(list, skipCloudPush = false) {
     this.schedules = list;
     localStorage.setItem('cbt_exam_schedules', JSON.stringify(this.schedules));
-    if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
-      window.supabaseSync.pushStateKey('cbt_exam_schedules', this.schedules);
+    if (!skipCloudPush) {
+      if (this.isSuperAdminUser()) this.persistOfflineVaultSnapshot();
+      if (typeof window !== 'undefined' && window.supabaseSync) {
+        window.supabaseSync.pushStateKey('cbt_exam_schedules', this.schedules);
+      }
     }
   }
 

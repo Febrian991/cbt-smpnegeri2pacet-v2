@@ -620,6 +620,20 @@ class SupabaseSyncManager {
         let timerId = null;
         let onCallerAbort = null;
         const attemptInit = { ...(init || {}) };
+        const isStaffLogged = Boolean(self.getPrivilegedCredentials());
+        const wantsBypass =
+          isStaffLogged ||
+          originalUrl.includes('cbt_school_state') ||
+          originalUrl.includes('cbt_exam_results') ||
+          originalUrl.includes('/rpc/');
+        if (wantsBypass && typeof Headers !== 'undefined') {
+          try {
+            const baseHeaders = attemptInit.headers || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
+            const h = new Headers(baseHeaders || {});
+            if (!h.has('x-cbt-bypass-cache')) h.set('x-cbt-bypass-cache', '1');
+            attemptInit.headers = h;
+          } catch (eHdr) {}
+        }
 
         if (typeof AbortController === 'function') {
           ctrl = new AbortController();
@@ -834,7 +848,7 @@ class SupabaseSyncManager {
     }
   }
 
-  async migrateFallbackToDedicatedTables() {
+  async migrateFallbackToDedicatedTables(options = {}) {
     if (!this.client || !this.isConnected) {
       return { success: false, message: "Supabase Cloud belum terhubung." };
     }
@@ -854,7 +868,10 @@ class SupabaseSyncManager {
     this.sessionTableMissing = false;
     this.securityRpcMissing = !health.rpcReady;
 
-    const pushRes = await this.pushAllSchoolState();
+    const pushRes = await this.pushAllSchoolState(options);
+    if (pushRes && pushRes.blockedBySafetyGuard) {
+      return pushRes;
+    }
     const qRes = await this.fetchAllQuestionRows();
     const finalHealth = await this.checkTablesHealth();
 
@@ -2582,8 +2599,91 @@ class SupabaseSyncManager {
     }
   }
 
-  // Kirim seluruh data sekolah dari perangkat saat ini ke Cloud Supabase (tanpa menimpa soal guru lain atau menghidupkan soal yang sudah dihapus)
-  async pushAllSchoolState() {
+  async inspectCloudStateSnapshot() {
+    if (!this.client || !this.isConnected) {
+      return { success: false, stateMap: {}, questionsCount: 0 };
+    }
+    const stateMap = {};
+    let questionsCount = 0;
+    try {
+      if (!this.stateTableMissing) {
+        const { data, error } = await this.client
+          .from('cbt_school_state')
+          .select('key, value')
+          .in('key', ['cbt_teachers_list', 'cbt_students_list', 'cbt_exam_schedules', 'cbt_school_config', 'cbt_questions']);
+        if (!error && Array.isArray(data)) {
+          data.forEach(r => {
+            if (r && r.key && r.value !== undefined) stateMap[r.key] = r.value;
+          });
+        }
+      }
+      if (!this.questionTableMissing) {
+        const { count, error } = await this.client
+          .from('cbt_questions')
+          .select('question_key', { count: 'exact', head: true });
+        if (!error && typeof count === 'number') {
+          questionsCount = count;
+        }
+      }
+      if (questionsCount === 0 && Array.isArray(stateMap.cbt_questions)) {
+        questionsCount = stateMap.cbt_questions.length;
+      }
+      return { success: true, stateMap, questionsCount };
+    } catch (e) {
+      return { success: false, stateMap, questionsCount: 0 };
+    }
+  }
+
+  async callPgRescue(action = 'inspect', credOverride = null) {
+    const creds = credOverride && credOverride.identifier && credOverride.pin
+      ? credOverride
+      : this.getPrivilegedCredentials();
+    if (!creds || !creds.identifier || !creds.pin) {
+      return { ok: false, message: 'Kredensial Super Admin tidak ditemukan di sesi aktif.' };
+    }
+    const candidates = [
+      this._normalizeUrl(this.config?.supabaseUrl),
+      this._normalizeUrl(this.config?.fallbackUrl),
+      resolveDefaultCloudProxyUrl()
+    ].filter((u, idx, arr) => u && arr.indexOf(u) === idx && this.isProxyUrl(u));
+
+    if (candidates.length === 0) {
+      return { ok: false, message: 'Endpoint PostgreSQL Proxy (/api/supabase-proxy) tidak aktif.' };
+    }
+
+    let lastMsg = 'Gagal menghubungi server PostgreSQL.';
+    for (const baseUrl of candidates) {
+      try {
+        const resp = await fetch(`${baseUrl}/__cbt-pg-rescue`, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(this.config?.supabaseKey ? { apikey: this.config.supabaseKey } : {})
+          },
+          body: JSON.stringify({
+            action,
+            identifier: creds.identifier,
+            pin: creds.pin
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data && data.ok) {
+          return { ...data, sourceUrl: baseUrl };
+        }
+        if (data && data.message) lastMsg = data.message;
+        if (resp.status === 403 || resp.status === 400) {
+          return { ok: false, status: resp.status, message: lastMsg };
+        }
+      } catch (e) {
+        lastMsg = e && e.message ? e.message : lastMsg;
+      }
+    }
+    return { ok: false, message: lastMsg };
+  }
+
+  // Kirim seluruh data sekolah dari perangkat saat ini ke Cloud Supabase (dengan pengaman anti-timpa data contoh/kosong)
+  async pushAllSchoolState(options = {}) {
     if (!this.client || !this.isConnected) {
       return { success: false, message: "Supabase Cloud belum terhubung." };
     }
@@ -2595,22 +2695,104 @@ class SupabaseSyncManager {
       window.cbtAdmin.isSuperAdminUser()
     );
 
+    const localTeachers = (isSuperAdmin && typeof window !== 'undefined' && window.cbtAdmin && typeof window.cbtAdmin.getAllTeachers === 'function')
+      ? (window.cbtAdmin.getAllTeachers() || [])
+      : [];
+    const localStudents = (isSuperAdmin && typeof window !== 'undefined' && window.studentManager && typeof window.studentManager.getAllStudents === 'function')
+      ? (window.studentManager.getAllStudents() || [])
+      : [];
+    const localSchedules = (typeof window !== 'undefined' && window.cbtAdmin && Array.isArray(window.cbtAdmin.schedules))
+      ? window.cbtAdmin.schedules
+      : [];
+    const localQuestionsSnapshot = (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
+      ? window.examEngine.questions
+      : [];
+
+    const localIsSampleStudents = (typeof window !== 'undefined' && typeof window.isSampleStudentRoster === 'function')
+      ? window.isSampleStudentRoster(localStudents)
+      : (localStudents.length <= 15);
+    const localIsDefaultTeachers = (typeof window !== 'undefined' && window.cbtAdmin && typeof window.cbtAdmin.isDefaultTeachersOnly === 'function')
+      ? window.cbtAdmin.isDefaultTeachersOnly(localTeachers)
+      : false;
+    const localIsDefaultQuestions = (typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.isDefaultQuestionsOnly === 'function')
+      ? window.examEngine.isDefaultQuestionsOnly(localQuestionsSnapshot)
+      : false;
+
+    const forceOverwriteSample = Boolean(options && options.forceOverwriteSample);
+    const bypassOverwriteGuard = Boolean(options && options.bypassOverwriteGuard);
+
+    let cloudCheck = { success: false, stateMap: {}, questionsCount: 0 };
+    if (isSuperAdmin) {
+      cloudCheck = await this.inspectCloudStateSnapshot();
+    }
+    const cloudStateMap = cloudCheck.stateMap || {};
+    const cloudTeachers = Array.isArray(cloudStateMap.cbt_teachers_list) ? cloudStateMap.cbt_teachers_list : [];
+    const cloudStudents = Array.isArray(cloudStateMap.cbt_students_list) ? cloudStateMap.cbt_students_list : [];
+    const cloudSchedules = Array.isArray(cloudStateMap.cbt_exam_schedules) ? cloudStateMap.cbt_exam_schedules : [];
+    const cloudQuestionsCount = Number(cloudCheck.questionsCount || 0);
+
+    const cloudIsSampleStudents = (typeof window !== 'undefined' && typeof window.isSampleStudentRoster === 'function')
+      ? window.isSampleStudentRoster(cloudStudents)
+      : (cloudStudents.length <= 15);
+    const cloudIsDefaultTeachers = (typeof window !== 'undefined' && window.cbtAdmin && typeof window.cbtAdmin.isDefaultTeachersOnly === 'function')
+      ? window.cbtAdmin.isDefaultTeachersOnly(cloudTeachers)
+      : false;
+
+    if (isSuperAdmin && cloudCheck.success && !bypassOverwriteGuard) {
+      const sampleOverRealStudents = !forceOverwriteSample && localIsSampleStudents && cloudStudents.length > 0 && !cloudIsSampleStudents;
+      const defaultOverCustomTeachers = !forceOverwriteSample && localIsDefaultTeachers && cloudTeachers.length > 0 && !cloudIsDefaultTeachers;
+      const shrinkingStudents = cloudStudents.length > localStudents.length;
+      const shrinkingQuestions = cloudQuestionsCount > Math.max(localQuestionsSnapshot.length + 3, 15) && !this.isLocalQuestionsAuthoritative();
+      const emptySchedulesOverReal = !forceOverwriteSample && localSchedules.length === 0 && cloudSchedules.length > 0;
+
+      if (sampleOverRealStudents || defaultOverCustomTeachers || shrinkingStudents || shrinkingQuestions || emptySchedulesOverReal) {
+        return {
+          success: false,
+          blockedBySafetyGuard: true,
+          cloudCounts: {
+            teachers: cloudTeachers.length,
+            students: cloudStudents.length,
+            schedules: cloudSchedules.length,
+            questions: cloudQuestionsCount
+          },
+          localCounts: {
+            teachers: localTeachers.length,
+            students: localStudents.length,
+            schedules: localSchedules.length,
+            questions: localQuestionsSnapshot.length
+          },
+          localFlags: {
+            sampleStudents: localIsSampleStudents,
+            defaultTeachers: localIsDefaultTeachers,
+            defaultQuestions: localIsDefaultQuestions
+          },
+          message:
+            `PENGAMAN ANTI-TIMPA AKTIF: Data di Cloud PostgreSQL masih berisi data lebih banyak/asli ` +
+            `(Siswa: ${cloudStudents.length}, Guru: ${cloudTeachers.length}, Soal: ${cloudQuestionsCount}), ` +
+            `sedangkan di browser ini hanya (${localStudents.length} siswa${localIsSampleStudents ? ' bawaan/contoh' : ''}, ${localTeachers.length} guru${localIsDefaultTeachers ? ' bawaan' : ''}, ${localQuestionsSnapshot.length} soal). ` +
+            `Pengiriman otomatis dibatalkan agar data Cloud tidak hilang.`
+        };
+      }
+    }
+
     // Pastikan cbt_teachers_list & identitas dikirim PALING PERTAMA agar RPC cbt_sync_token_vault & cbt_sync_question_vault
     // langsung mengenali kredensial Admin saat migrasi ke database Cloud baru yang masih kosong!
     const entries = [];
     if (isSuperAdmin) {
-      if (window.cbtAdmin) {
-        entries.push(['cbt_teachers_list', window.cbtAdmin.getAllTeachers()]);
+      if (window.cbtAdmin && (forceOverwriteSample || !localIsDefaultTeachers || cloudTeachers.length === 0 || cloudIsDefaultTeachers)) {
+        entries.push(['cbt_teachers_list', localTeachers]);
       }
-      if (window.studentManager) {
-        entries.push(['cbt_students_list', window.studentManager.getAllStudents()]);
+      if (window.studentManager && (forceOverwriteSample || !localIsSampleStudents || cloudStudents.length === 0 || cloudIsSampleStudents)) {
+        entries.push(['cbt_students_list', localStudents]);
       }
     }
     entries.push(
       ['cbt_school_config', window.cbtAdmin ? window.cbtAdmin.getSchoolConfig() : null],
-      ['cbt_config', window.examEngine ? window.examEngine.config : null],
-      ['cbt_exam_schedules', window.cbtAdmin ? window.cbtAdmin.schedules : null]
+      ['cbt_config', window.examEngine ? window.examEngine.config : null]
     );
+    if (localSchedules.length > 0 || cloudSchedules.length === 0 || forceOverwriteSample) {
+      entries.push(['cbt_exam_schedules', window.cbtAdmin ? window.cbtAdmin.schedules : null]);
+    }
 
     const validEntries = entries.filter(([, val]) => val !== null && val !== undefined);
 
@@ -2849,12 +3031,17 @@ class SupabaseSyncManager {
         }
       }
 
+      let hadQuestionVaultError = false;
+      let remoteQuestionsCount = 0;
+
       // Ambil soal per-baris dari cbt_questions / brankas soal guru HANYA jika diminta (hemat Egress Supabase!)
       if (includeQuestions) {
         const creds = this.getPrivilegedCredentials();
         const scopeKey = creds && creds.identifier ? `staff:${creds.identifier}` : 'public';
         const qRes = await this.fetchAllQuestionRows();
+        hadQuestionVaultError = Boolean(qRes && !qRes.success);
         const remoteRows = (qRes && qRes.success && Array.isArray(qRes.rows)) ? qRes.rows : [];
+        remoteQuestionsCount = remoteRows.length;
         const localQuestions = (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
           ? window.examEngine.questions
           : [];
@@ -2871,18 +3058,22 @@ class SupabaseSyncManager {
             await this.markQuestionsMigrationDoneRemote();
           }
           stateMap.cbt_questions_migrated = true;
+          remoteQuestionsCount = stateMap.cbt_questions.length;
         } else if (qRes && qRes.success && remoteRows.length === 0 && localQuestions.length > 0) {
           // PERLINDUNGAN ANTI-HAPUS: Cloud cbt_questions kosong (0 baris), JANGAN timpa soal lokal yang masih ada!
-          if (!publicOnly && (this.isLocalQuestionsAuthoritative() || this.hasPendingQuestionUpserts())) {
+          const isLocalDefaultQ = typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.isDefaultQuestionsOnly === 'function'
+            ? window.examEngine.isDefaultQuestionsOnly(localQuestions)
+            : false;
+          if (!publicOnly && !isLocalDefaultQ && (this.isLocalQuestionsAuthoritative() || this.hasPendingQuestionUpserts())) {
             await this.upsertQuestionRows(localQuestions, { skipMigrationCheck: true, skipPendingMark: true });
           }
         }
       }
 
-      return { success: true, state: stateMap };
+      return { success: true, state: stateMap, hadQuestionVaultError, remoteQuestionsCount };
     } catch (err) {
       console.warn("Gagal pullAllSchoolState:", err);
-      return { success: false, state: stateMap };
+      return { success: false, state: stateMap, hadQuestionVaultError: true, remoteQuestionsCount: 0 };
     }
   }
 

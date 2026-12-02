@@ -773,6 +773,22 @@
       <!-- TAB 0: DASHBOARD RINGKASAN CBT -->
       <div id="tabDashboard" class="admin-tab-pane flex flex-col gap-4">
 
+        <!-- Peringatan Otomatis Jika Data Terdeteksi Masih Data Bawaan / Kosong -->
+        <div id="dashboardRecoveryAlertBanner" class="hidden bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-300 dark:border-rose-800 rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div class="flex items-start gap-3 min-w-0 flex-1">
+            <span class="w-10 h-10 rounded-2xl bg-rose-600 text-white font-black text-lg flex items-center justify-center shrink-0">🆘</span>
+            <div class="min-w-0">
+              <h4 id="dashboardRecoveryAlertTitle" class="text-xs sm:text-sm font-extrabold text-rose-950 dark:text-rose-100">Terdeteksi Data Masih Bawaan/Contoh atau Sebagian Hilang</h4>
+              <p id="dashboardRecoveryAlertDesc" class="text-[11px] sm:text-xs text-rose-800 dark:text-rose-200 mt-0.5 leading-relaxed">
+                Jangan klik "Kirim Semua Data ke Cloud" dulu agar data di server tidak tertimpa. Gunakan Pusat Pemulihan Data untuk mengecek brankas browser lama, tabel PostgreSQL, atau snapshot Hugging Face.
+              </p>
+            </div>
+          </div>
+          <button type="button" data-jump-tab="tabBackup" class="dash-jump-btn px-4 py-2.5 rounded-xl text-xs font-extrabold text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer shadow-xs whitespace-nowrap">
+            🆘 Buka Pusat Pemulihan Data
+          </button>
+        </div>
+
         <!-- Bar Selamat Datang & Aksi Cepat -->
         <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -2507,6 +2523,12 @@
             <button type="button" id="btnArchiveBackupToHfDataset" class="px-3.5 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5">
               <span>☁️ Arsipkan Backup ke HF Dataset (Gratis)</span>
             </button>
+            <button type="button" id="btnRestoreFromHfQuickDb" class="px-3.5 py-2.5 rounded-xl font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 transition cursor-pointer flex items-center gap-1.5">
+              <span>🤗 Pulihkan Snapshot dari HF Dataset</span>
+            </button>
+            <button type="button" data-jump-tab="tabBackup" class="dash-jump-btn px-3.5 py-2.5 rounded-xl font-bold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1.5">
+              <span>🆘 Pusat Pemulihan Data</span>
+            </button>
             <button type="button" id="btnDownloadHfReadme" class="px-3.5 py-2.5 rounded-xl font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer flex items-center gap-1.5">
               <span>⬇️ Download Panduan Setup</span>
             </button>
@@ -2533,6 +2555,62 @@
 
       <!-- TAB 7: BACKUP & PULIHKAN DATA SEKOLAH -->
       <div id="tabBackup" class="admin-tab-pane hidden flex flex-col gap-4">
+        <!-- Card Darurat: Pusat Pemulihan Data Lintas Sumber -->
+        <div class="bg-white dark:bg-slate-900 rounded-3xl border-2 border-rose-200 dark:border-rose-900/60 p-5 sm:p-6 space-y-3.5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 font-black text-base flex items-center justify-center shrink-0">🆘</span>
+              <div>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">Pusat Pemulihan Data Darurat (Brankas Browser, PostgreSQL &amp; Hugging Face)</h3>
+                <p class="text-[11px] text-slate-500">Periksa &amp; pulihkan data sekolah (Guru, Siswa, Bank Soal, Jadwal, Nilai) dari seluruh cadangan yang masih tersisa setelah update / reset.</p>
+              </div>
+            </div>
+            <button type="button" id="btnInspectAllRecoverySources" class="px-3.5 py-2 rounded-xl font-bold text-xs text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer shadow-xs whitespace-nowrap">
+              🔍 Cek Semua Sumber Pemulihan
+            </button>
+          </div>
+
+          <div id="recoveryDiagnosticSummary" class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+            <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <p class="font-extrabold text-slate-800 dark:text-slate-200">1. Brankas Browser Ini</p>
+              <p class="text-[11px] text-slate-500 mt-1">Klik <strong>🔍 Cek Semua Sumber Pemulihan</strong> untuk memindai <code>cbt_offline_vault_v1</code> &amp; IndexedDB browser Anda.</p>
+            </div>
+            <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <p class="font-extrabold text-slate-800 dark:text-slate-200">2. Database PostgreSQL Live</p>
+              <p class="text-[11px] text-slate-500 mt-1">Memeriksa isi 6 tabel PostgreSQL &amp; baris fallback yang mungkin masih menyimpan soal/state lama.</p>
+            </div>
+            <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <p class="font-extrabold text-slate-800 dark:text-slate-200">3. Snapshot Hugging Face Dataset</p>
+              <p class="text-[11px] text-slate-500 mt-1">Mengecek daftar file <code>backups/cbt-backup-*.json</code> jika pernah diarsipkan.</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button type="button" id="btnRestoreFromOfflineVault" class="flex-1 min-w-[210px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer shadow-xs">
+              🛡️ Pulihkan dari Brankas Browser Ini
+            </button>
+            <button type="button" id="btnRestoreFromPgRescue" class="flex-1 min-w-[210px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
+              🐘 Tarik Soal &amp; Fallback dari PostgreSQL
+            </button>
+            <div class="flex-1 min-w-[250px] flex flex-wrap items-center gap-1.5">
+              <select id="selectHfSnapshotPath" class="flex-1 min-w-[140px] py-2.5 px-2.5 rounded-xl border border-amber-300 bg-amber-50/70 text-xs font-bold text-amber-950 outline-none">
+                <option value="backups/cbt-backup-latest.json">backups/cbt-backup-latest.json (Terbaru)</option>
+              </select>
+              <button type="button" id="btnRestoreFromHfDataset" class="py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition cursor-pointer whitespace-nowrap">
+                🤗 Pulihkan dari HF
+              </button>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950 leading-relaxed space-y-1">
+            <p><strong>📌 Catatan Pemulihan Cepat:</strong></p>
+            <ul class="list-disc pl-4 space-y-0.5">
+              <li>Buka halaman ini di <strong>laptop &amp; browser Chrome utama</strong> yang sebelumnya menampilkan data lengkap (jangan hapus cache browser tersebut), lalu klik <strong>🔍 Cek Semua Sumber Pemulihan</strong> → <strong>🛡️ Pulihkan dari Brankas Browser Ini</strong>.</li>
+              <li>Jika semua tabel PostgreSQL terlanjur tertimpa dan tidak ada arsip Hugging Face atau file <code>.json</code> lokal, Anda juga dapat memulihkan snapshot harian database langsung dari panel layanan PostgreSQL VPSMurah Anda.</li>
+            </ul>
+          </div>
+        </div>
+
         <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6">
           <div class="flex items-center gap-2 mb-2">
             <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 font-black text-sm flex items-center justify-center">💾</span>
