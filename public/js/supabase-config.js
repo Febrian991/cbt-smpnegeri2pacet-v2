@@ -919,18 +919,47 @@ class SupabaseSyncManager {
 
     try {
       const testClient = window.supabase.createClient(cleanUrl, cleanKey);
-      const { error, status, statusText } = await testClient
+      let { error, status, statusText } = await testClient
         .from('cbt_exam_results')
         .select('id')
         .limit(1);
 
+      if (error && error.code !== 'PGRST116' && isVercelProxyUrl && this.isTableMissingErr(error, 'cbt_exam_results')) {
+        try {
+          const initResp = await fetch(`${cleanUrl}/__cbt-pg-init`, { method: 'POST', cache: 'no-store' });
+          const rawInitText = await initResp.text();
+          let initJson = null;
+          try { initJson = rawInitText ? JSON.parse(rawInitText) : null; } catch (e) {}
+          if (!initResp.ok || (initJson && initJson.ok === false)) {
+            const initErrMsg =
+              (initJson && initJson.message) ||
+              (rawInitText && !rawInitText.trim().startsWith('<') ? rawInitText.trim().slice(0, 220) : '') ||
+              `HTTP ${initResp.status} ${initResp.statusText || ''}`.trim();
+            return {
+              success: false,
+              normalizedUrl: urlChanged ? cleanUrl : null,
+              message: `Koneksi PostgreSQL berhasil, namun gagal membuat tabel otomatis: ${initErrMsg}`
+            };
+          }
+          const retryRes = await testClient.from('cbt_exam_results').select('id').limit(1);
+          error = retryRes.error;
+          status = retryRes.status;
+          statusText = retryRes.statusText;
+        } catch (initCallErr) {
+          // Biarkan ditangani oleh pemeriksaan error di bawah
+        }
+      }
+
       if (error && error.code !== 'PGRST116') {
         if (this.isTableMissingErr(error, 'cbt_exam_results')) {
+          const detailNote = [error.code, error.message].filter(Boolean).join(': ');
           return {
             success: true,
             warning: true,
             normalizedUrl: urlChanged ? cleanUrl : null,
-            message: "Koneksi PostgreSQL berhasil! Namun tabel 'cbt_exam_results' belum dibuat."
+            message: detailNote
+              ? `Koneksi PostgreSQL berhasil, namun tabel 'cbt_exam_results' belum siap (${detailNote}).`
+              : "Koneksi PostgreSQL berhasil! Namun tabel 'cbt_exam_results' belum dibuat."
           };
         }
         const errMsgText = String(error.message || '').trim();

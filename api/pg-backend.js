@@ -172,13 +172,17 @@ function resolveInitialSslConfig(dbUrl) {
 }
 
 function createPgPool(dbUrl, sslOpt) {
-  return new Pool({
+  const pool = new Pool({
     connectionString: dbUrl,
     ssl: sslOpt,
     max: 4,
     idleTimeoutMillis: 15000,
     connectionTimeoutMillis: 10000,
   });
+  pool.on("connect", (client) => {
+    client.query("SET search_path TO public").catch(() => {});
+  });
+  return pool;
 }
 
 async function getPgPool() {
@@ -277,9 +281,14 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
 
     const client = await pool.connect();
     try {
+      await client.query("SET search_path TO public");
       await client.query("SELECT pg_advisory_lock(8421001)");
       const schemaSql = loadPostgresSchemaSql();
       await client.query(schemaSql);
+      const verifyRes = await client.query("SELECT to_regclass('public.cbt_exam_results') AS tbl_res");
+      if (!verifyRes.rows?.[0]?.tbl_res) {
+        throw new Error("Tabel public.cbt_exam_results gagal terbentuk setelah inisialisasi schema.");
+      }
       globalCache.schemaReady = true;
       return { ok: true, initialized: true };
     } finally {
@@ -294,6 +303,19 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
 
   if (!forceRun) globalCache.schemaPromise = task;
   return task;
+}
+
+async function runTableQueryWithSchemaRetry(fn) {
+  try {
+    return await runWithPool(fn);
+  } catch (err) {
+    if (String(err?.code || "").toUpperCase() === "42P01") {
+      globalCache.schemaReady = false;
+      await ensurePgSchemaInitialized(true);
+      return await runWithPool(fn);
+    }
+    throw err;
+  }
 }
 
 function coerceScalarParam(val, colType) {
@@ -569,6 +591,7 @@ export async function handlePgRestRequest({
       await runWithPool((pool) => pool.query("SELECT 1"));
       stage = "schema";
       await ensurePgSchemaInitialized(false);
+      await runWithPool((pool) => pool.query('SELECT 1 FROM public."cbt_exam_results" LIMIT 1'));
       res.setHeader("Cache-Control", "no-store");
       res.status(200).json({
         ok: true,
@@ -589,7 +612,9 @@ export async function handlePgRestRequest({
       } else if (code === "28P01" || rawMsg.toLowerCase().includes("password authentication failed")) {
         hintMsg = "Username atau password PostgreSQL pada CBT_DATABASE_URL di Vercel salah (kode 28P01).";
       } else if (code === "3D000" || rawMsg.toLowerCase().includes("does not exist")) {
-        hintMsg = "Nama database di URI CBT_DATABASE_URL tidak ditemukan di server PostgreSQL (kode 3D000).";
+        hintMsg = `Database/relasi belum tersedia atau tidak ditemukan (${code || "3D000"}: ${rawMsg}).`;
+      } else if (code === "42501" || rawMsg.toLowerCase().includes("permission denied")) {
+        hintMsg = `Hak akses user PostgreSQL pada schema public kurang (${code || "42501"}: ${rawMsg}). Jalankan: GRANT ALL ON SCHEMA public TO <user_db>; di VPSMurah.`;
       } else if (rawMsg.toLowerCase().includes("invalid url") || rawMsg.toLowerCase().includes("missing")) {
         hintMsg = "Format CBT_DATABASE_URL di Vercel tidak valid. Pastikan diawali postgresql://user:pass@host:port/dbname tanpa tanda kutip.";
       }
@@ -746,8 +771,8 @@ export async function handlePgRestRequest({
 
       let totalCount = null;
       if (prefer.countExact || cleanMethod === "HEAD") {
-        const countRes = await runWithPool((pool) =>
-          pool.query(`SELECT COUNT(*)::integer AS cnt FROM "${table}" ${whereSql}`, values)
+        const countRes = await runTableQueryWithSchemaRetry((pool) =>
+          pool.query(`SELECT COUNT(*)::integer AS cnt FROM public."${table}" ${whereSql}`, values)
         );
         totalCount = countRes.rows?.[0]?.cnt ?? 0;
       }
@@ -774,8 +799,8 @@ export async function handlePgRestRequest({
       if (countOnlyMode) {
         rows = [{ count: totalCount ?? 0 }];
       } else {
-        const querySql = `SELECT ${selectSql} FROM "${table}" ${whereSql} ${orderSql}${limitSql}`;
-        const qRes = await runWithPool((pool) => pool.query(querySql, dataValues));
+        const querySql = `SELECT ${selectSql} FROM public."${table}" ${whereSql} ${orderSql}${limitSql}`;
+        const qRes = await runTableQueryWithSchemaRetry((pool) => pool.query(querySql, dataValues));
         rows = qRes.rows || [];
       }
 
@@ -843,7 +868,7 @@ export async function handlePgRestRequest({
     if (conflictCols.length === 0) conflictCols.push(schema.pk);
 
     try {
-      const returnedRows = await runWithPool(async (pool) => {
+      const returnedRows = await runTableQueryWithSchemaRetry(async (pool) => {
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
@@ -877,7 +902,7 @@ export async function handlePgRestRequest({
             }
 
             const retSql = prefer.returnRep ? " RETURNING *" : "";
-            const insertSql = `INSERT INTO "${table}" (${validCols.map((c) => `"${c}"`).join(", ")}) VALUES (${placeholders.join(", ")})${conflictSql}${retSql}`;
+            const insertSql = `INSERT INTO public."${table}" (${validCols.map((c) => `"${c}"`).join(", ")}) VALUES (${placeholders.join(", ")})${conflictSql}${retSql}`;
             const insRes = await client.query(insertSql, vals);
             if (prefer.returnRep && Array.isArray(insRes.rows)) {
               out.push(...insRes.rows);
@@ -936,8 +961,8 @@ export async function handlePgRestRequest({
       });
       const whereSql = buildWhereClause(table, searchParams, values);
       const retSql = prefer.returnRep ? " RETURNING *" : "";
-      const sql = `UPDATE "${table}" SET ${setParts.join(", ")} ${whereSql}${retSql}`;
-      const updRes = await runWithPool((pool) => pool.query(sql, values));
+      const sql = `UPDATE public."${table}" SET ${setParts.join(", ")} ${whereSql}${retSql}`;
+      const updRes = await runTableQueryWithSchemaRetry((pool) => pool.query(sql, values));
       res.setHeader("Cache-Control", "no-store");
       if (prefer.returnRep) {
         res.setHeader("Content-Type", "application/json");
@@ -957,8 +982,8 @@ export async function handlePgRestRequest({
       const values = [];
       const whereSql = buildWhereClause(table, searchParams, values);
       const retSql = prefer.returnRep ? " RETURNING *" : "";
-      const delSql = `DELETE FROM "${table}" ${whereSql}${retSql}`;
-      const delRes = await runWithPool((pool) => pool.query(delSql, values));
+      const delSql = `DELETE FROM public."${table}" ${whereSql}${retSql}`;
+      const delRes = await runTableQueryWithSchemaRetry((pool) => pool.query(delSql, values));
       res.setHeader("Cache-Control", "no-store");
       if (prefer.returnRep) {
         res.setHeader("Content-Type", "application/json");
