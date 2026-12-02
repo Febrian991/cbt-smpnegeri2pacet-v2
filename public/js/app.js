@@ -9332,6 +9332,7 @@ document.addEventListener('DOMContentLoaded', () => {
       academicYear: document.getElementById('nqAcademicYear')?.value.trim() || '2025/2026',
       duration: document.getElementById('nqDuration')?.value.trim() || `${examCfg.durationMinutes || 80} Menit`,
       layoutCols: parseInt(document.getElementById('nqLayoutCols')?.value, 10) || 2,
+      fontSizePt: parseInt(document.getElementById('nqFontSize')?.value, 10) === 11 ? 11 : 12,
       dateText: document.getElementById('nqDateText')?.value.trim() || '',
       includeAnswerKey: Boolean(document.getElementById('nqIncludeAnswerKey')?.checked),
       subject: subjectName,
@@ -9624,7 +9625,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  ['nqExamTitle', 'nqSemester', 'nqAcademicYear', 'nqDuration', 'nqDateText', 'nqLayoutCols', 'nqIncludeAnswerKey'].forEach(id => {
+  ['nqExamTitle', 'nqSemester', 'nqAcademicYear', 'nqDuration', 'nqDateText', 'nqLayoutCols', 'nqFontSize', 'nqIncludeAnswerKey'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('input', refreshQuestionsPaperPreview);
@@ -12815,12 +12816,159 @@ document.addEventListener('DOMContentLoaded', () => {
     expectedInput.classList.toggle('bg-white', !isAuto);
   }
 
+  function populateBeritaAcaraScheduleSelect(preferredId = '') {
+    const sel = document.getElementById('rdBaScheduleSelect');
+    if (!sel || !window.cbtAdmin) return;
+    const rawSchedules = typeof window.cbtAdmin.getAllSchedules === 'function' ? window.cbtAdmin.getAllSchedules() : [];
+    const schedules = [...rawSchedules].sort((a, b) => {
+      const da = String(a && a.dateIso ? a.dateIso : '');
+      const db = String(b && b.dateIso ? b.dateIso : '');
+      if (da && db && da !== db) return da.localeCompare(db);
+      if (da && !db) return -1;
+      if (!da && db) return 1;
+      return String(a && a.timeRange ? a.timeRange : '').localeCompare(String(b && b.timeRange ? b.timeRange : ''));
+    });
+
+    const knownSubjectMap = new Map();
+    const registerSubj = (rawSubj) => {
+      const clean = String(rawSubj || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!knownSubjectMap.has(key)) knownSubjectMap.set(key, clean);
+    };
+    (typeof window.cbtAdmin.getAllSubjects === 'function' ? window.cbtAdmin.getAllSubjects() : []).forEach(registerSubj);
+    schedules.forEach(s => { if (s && s.subject) registerSubj(s.subject); });
+    const allSortedSubjects = Array.from(knownSubjectMap.values()).sort((a, b) => a.localeCompare(b, 'id'));
+
+    sel.innerHTML = '';
+    if (schedules.length > 0) {
+      const schGroup = document.createElement('optgroup');
+      schGroup.label = '📅 Jadwal Ujian Harian (Otomatis Hari, Tanggal, Jam & Mapel)';
+      schedules.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        const schDay = (typeof window.cbtAdmin.resolveScheduleDayName === 'function' ? window.cbtAdmin.resolveScheduleDayName(s) : s.day) || '';
+        const schDate = s.dateFormatted || (s.dateIso && window.cbtAdmin.formatIndonesianDate ? window.cbtAdmin.formatIndonesianDate(s.dateIso) : '');
+        const whenStr = [schDay, schDate, s.timeRange].filter(Boolean).join(' • ');
+        opt.innerText = `${s.isActive ? '🟢 ' : ''}${s.subject}${s.classLevel ? ' (' + s.classLevel + ')' : ''}${whenStr ? ' — ' + whenStr : ''}`;
+        schGroup.appendChild(opt);
+      });
+      sel.appendChild(schGroup);
+    }
+    if (allSortedSubjects.length > 0) {
+      const subjGroup = document.createElement('optgroup');
+      subjGroup.label = '📚 Semua Mata Pelajaran';
+      allSortedSubjects.forEach(subj => {
+        const opt = document.createElement('option');
+        opt.value = `__SUBJ__:${subj}`;
+        opt.innerText = `📘 ${subj}`;
+        subjGroup.appendChild(opt);
+      });
+      sel.appendChild(subjGroup);
+    }
+    const manualOpt = document.createElement('option');
+    manualOpt.value = '__MANUAL__';
+    manualOpt.innerText = '-- Edit Mapel / Jadwal Manual --';
+    sel.appendChild(manualOpt);
+
+    if (preferredId && Array.from(sel.options).some(o => o.value === preferredId)) {
+      sel.value = preferredId;
+    } else if (!preferredId) {
+      const activeSch = schedules.find(s => s.isActive) || schedules[0];
+      if (activeSch) {
+        sel.value = activeSch.id;
+      } else if (allSortedSubjects.length > 0) {
+        sel.value = `__SUBJ__:${allSortedSubjects[0]}`;
+      } else {
+        sel.value = '__MANUAL__';
+      }
+    }
+  }
+
+  function applyScheduleToBeritaAcaraFields(scheduleId) {
+    if (!window.cbtAdmin) return;
+    if (!scheduleId || scheduleId === '__MANUAL__') return;
+
+    const schedules = typeof window.cbtAdmin.getAllSchedules === 'function' ? window.cbtAdmin.getAllSchedules() : [];
+    const subjEl = document.getElementById('rdBaSubjectName');
+    const dayEl = document.getElementById('rdBaDayName');
+    const dateNumEl = document.getElementById('rdBaDateNum');
+    const monthEl = document.getElementById('rdBaMonthName');
+    const yearEl = document.getElementById('rdBaYearNum');
+    const timeStartEl = document.getElementById('rdBaTimeStart');
+    const timeEndEl = document.getElementById('rdBaTimeEnd');
+
+    const IND_MONTHS = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+
+    const applyScheduleObj = (sch, fallbackSubj = '') => {
+      if (!sch) {
+        if (subjEl && fallbackSubj) subjEl.value = fallbackSubj;
+        return;
+      }
+      if (subjEl && sch.subject) subjEl.value = sch.subject;
+
+      const dayStr = typeof window.cbtAdmin.resolveScheduleDayName === 'function'
+        ? window.cbtAdmin.resolveScheduleDayName(sch)
+        : String(sch.day || '').trim();
+      if (dayEl && dayStr) dayEl.value = dayStr;
+
+      if (sch.dateIso && /^\d{4}-\d{2}-\d{2}/.test(String(sch.dateIso))) {
+        const parts = String(sch.dateIso).slice(0, 10).split('-');
+        const y = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10);
+        const d = parseInt(parts[2], 10);
+        if (dateNumEl && Number.isFinite(d)) dateNumEl.value = String(d);
+        if (monthEl && Number.isFinite(m) && IND_MONTHS[m - 1]) monthEl.value = IND_MONTHS[m - 1];
+        if (yearEl && Number.isFinite(y)) yearEl.value = String(y);
+      } else {
+        const fmtDate = String(sch.dateFormatted || '').trim();
+        const m = fmtDate.match(/(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\s+(\d{4})/);
+        if (m) {
+          if (dateNumEl) dateNumEl.value = String(parseInt(m[1], 10));
+          if (monthEl) monthEl.value = m[2];
+          if (yearEl) yearEl.value = m[3];
+        }
+      }
+
+      const rawRange = String(sch.timeRange || '').trim();
+      if (rawRange) {
+        const tMatch = rawRange.match(/(\d{1,2}[:.]\d{2})\s*(?:-|–|—|s\/d|sd|to)\s*(\d{1,2}[:.]\d{2})/i);
+        if (tMatch) {
+          if (timeStartEl) timeStartEl.value = tMatch[1].replace('.', ':');
+          if (timeEndEl) timeEndEl.value = tMatch[2].replace('.', ':');
+        }
+      }
+    };
+
+    if (String(scheduleId).startsWith('__SUBJ__:')) {
+      const subjName = String(scheduleId).slice('__SUBJ__:'.length).trim();
+      const matched = schedules.find(s =>
+        s.isActive && (window.examEngine && typeof window.examEngine.matchesSubject === 'function'
+          ? window.examEngine.matchesSubject(s.subject, subjName)
+          : String(s.subject || '').trim().toLowerCase() === subjName.toLowerCase())
+      ) || schedules.find(s =>
+        window.examEngine && typeof window.examEngine.matchesSubject === 'function'
+          ? window.examEngine.matchesSubject(s.subject, subjName)
+          : String(s.subject || '').trim().toLowerCase() === subjName.toLowerCase()
+      );
+      applyScheduleObj(matched, subjName);
+      return;
+    }
+
+    const sch = schedules.find(s => String(s.id) === String(scheduleId));
+    applyScheduleObj(sch);
+  }
+
   function setRoomDocMode(mode) {
     activeRoomDocMode = (mode === 'seating' || mode === 'berita_acara') ? mode : 'roster';
     const commonGrp = document.getElementById('rdCommonSchoolFormatGroup');
     const rosterGrp = document.getElementById('rdRosterFormatGroup');
     const seatingGrp = document.getElementById('rdSeatingFormatGroup');
     const baGrp = document.getElementById('rdBeritaAcaraFormatGroup');
+    const baScheduleTopWrap = document.getElementById('rdBaScheduleTopWrap');
     const modalIconEl = document.getElementById('roomDocsModalIcon');
     const modalTitleEl = document.getElementById('roomDocsModalTitle');
 
@@ -12859,8 +13007,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (baGrp) {
       baGrp.classList.toggle('hidden', activeRoomDocMode !== 'berita_acara');
     }
+    if (baScheduleTopWrap) {
+      baScheduleTopWrap.classList.toggle('hidden', activeRoomDocMode !== 'berita_acara');
+    }
     if (btnAddStudentFromRoomDocs) {
       btnAddStudentFromRoomDocs.classList.toggle('hidden', activeRoomDocMode === 'berita_acara');
+    }
+    if (activeRoomDocMode === 'berita_acara') {
+      const baSel = document.getElementById('rdBaScheduleSelect');
+      const subjEl = document.getElementById('rdBaSubjectName');
+      if (baSel && (!baSel.options || baSel.options.length === 0)) {
+        populateBeritaAcaraScheduleSelect('');
+      }
+      if (baSel && subjEl && !String(subjEl.value || '').trim() && baSel.value && baSel.value !== '__MANUAL__') {
+        applyScheduleToBeritaAcaraFields(baSel.value);
+      }
     }
     refreshRoomDocsPreview();
   }
@@ -12911,6 +13072,11 @@ document.addEventListener('DOMContentLoaded', () => {
     setVal('rdBaMonthName', fmt.baMonthName !== undefined ? fmt.baMonthName : '');
     setVal('rdBaYearNum', fmt.baYearNum !== undefined ? fmt.baYearNum : '');
     setVal('rdBaLocationText', fmt.baLocationText !== undefined ? fmt.baLocationText : '');
+    const baSchSel = document.getElementById('rdBaScheduleSelect');
+    if (baSchSel && fmt.baScheduleId && Array.from(baSchSel.options).some(o => o.value === fmt.baScheduleId)) {
+      baSchSel.value = fmt.baScheduleId;
+    }
+    setVal('rdBaSubjectName', fmt.baSubjectName !== undefined ? fmt.baSubjectName : '');
     setVal('rdBaExamDesc', fmt.baExamDesc !== undefined ? fmt.baExamDesc : '');
     setVal('rdBaTimeStart', fmt.baTimeStart !== undefined ? fmt.baTimeStart : '07:30');
     setVal('rdBaTimeEnd', fmt.baTimeEnd !== undefined ? fmt.baTimeEnd : '09:30');
@@ -12983,6 +13149,8 @@ document.addEventListener('DOMContentLoaded', () => {
       baMonthName: String(getVal('rdBaMonthName', base.baMonthName) ?? '').trim(),
       baYearNum: String(getVal('rdBaYearNum', base.baYearNum) ?? '').trim(),
       baLocationText: String(getVal('rdBaLocationText', base.baLocationText) ?? '').trim(),
+      baScheduleId: String(getVal('rdBaScheduleSelect', base.baScheduleId || '') ?? '').trim(),
+      baSubjectName: String(getVal('rdBaSubjectName', base.baSubjectName || '') ?? '').trim(),
       baExamDesc: String(getVal('rdBaExamDesc', base.baExamDesc) ?? '').trim(),
       baTimeStart: String(getVal('rdBaTimeStart', base.baTimeStart) ?? '').trim(),
       baTimeEnd: String(getVal('rdBaTimeEnd', base.baTimeEnd) ?? '').trim(),
@@ -13084,7 +13252,8 @@ document.addEventListener('DOMContentLoaded', () => {
       exportOptions: {
         docType: activeRoomDocMode,
         paperSize: fmt.paperSize,
-        scopeLabel
+        scopeLabel,
+        subjectLabel: activeRoomDocMode === 'berita_acara' ? fmt.baSubjectName : ''
       }
     };
   }
@@ -13117,7 +13286,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const cfg = window.cbtAdmin.getSchoolConfig();
     const defFmt = window.cbtAdmin.getDefaultRoomDocsFormat(cfg);
     const fmt = { ...defFmt, ...(cfg.roomDocsFormat || {}) };
+    populateBeritaAcaraScheduleSelect(fmt.baScheduleId || '');
     populateRoomDocsFormatInputs(fmt);
+    if (!fmt.baScheduleId && !fmt.baSubjectName) {
+      const baSel = document.getElementById('rdBaScheduleSelect');
+      if (baSel && baSel.value && baSel.value !== '__MANUAL__') {
+        applyScheduleToBeritaAcaraFields(baSel.value);
+      }
+    }
 
     const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
     const classes = window.studentManager.getAllClasses();
@@ -13307,6 +13483,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const rdBaScheduleSel = document.getElementById('rdBaScheduleSelect');
+  if (rdBaScheduleSel) {
+    rdBaScheduleSel.addEventListener('change', () => {
+      const val = rdBaScheduleSel.value;
+      if (val && val !== '__MANUAL__') {
+        applyScheduleToBeritaAcaraFields(val);
+      }
+      refreshRoomDocsPreview();
+    });
+  }
+
   [
     'roomDocPaperSize', 'rdProvinceName', 'rdCityRegency', 'rdSchoolName', 'rdExamSubtitle',
     'rdAcademicYear', 'rdSignCity', 'rdSignDate', 'rdSignerRole', 'rdHeadmasterName',
@@ -13316,7 +13503,7 @@ document.addEventListener('DOMContentLoaded', () => {
     'rdSeatingAccentColor', 'rdSeatingShowLegend',
     'rdBaLogoMode', 'rdBaTitle1', 'rdBaTitle2', 'rdBaTitle3',
     'rdBaDayName', 'rdBaDateNum', 'rdBaMonthName', 'rdBaYearNum',
-    'rdBaLocationText', 'rdBaExamDesc', 'rdBaTimeStart', 'rdBaTimeEnd',
+    'rdBaLocationText', 'rdBaSubjectName', 'rdBaExamDesc', 'rdBaTimeStart', 'rdBaTimeEnd',
     'rdBaRoomOverride', 'rdBaTotalExpected', 'rdBaPresentCount', 'rdBaAbsentCount',
     'rdBaAbsentUsernames', 'rdBaAutoSyncPengawas',
     'rdBaRole2Label', 'rdBaRole2Name', 'rdBaRole2Nip',

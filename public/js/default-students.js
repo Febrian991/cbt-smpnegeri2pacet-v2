@@ -2857,13 +2857,21 @@ class StudentManager {
       daysToRender = this.getDefaultParticipantCardDaysTemplate();
     }
 
-    const totalSubRows = daysToRender.reduce((sum, d) => sum + Math.max(1, (d.sessions || []).length), 0);
-    const isDenseSchedule = totalSubRows > 12;
-    const isExtraDense = totalSubRows > 15;
+    const totalWeightedLines = daysToRender.reduce((sum, d) => {
+      const sessList = Array.isArray(d.sessions) && d.sessions.length > 0 ? d.sessions : [{ subject: '' }];
+      const dayLines = sessList.reduce((acc, s) => {
+        const len = String((s && s.subject) || '').trim().length;
+        return acc + (len > 28 ? 2 : 1);
+      }, 0);
+      return sum + Math.max(1.5, dayLines);
+    }, 0);
+    const isDenseSchedule = totalWeightedLines > 12;
+    const isExtraDense = totalWeightedLines > 16;
 
     const kopBaseFont = isCompactA4 ? 9.2 : 10;
-    const bodyBaseFont = isExtraDense ? (isCompactA4 ? 7.8 : 8.5) : (isDenseSchedule ? (isCompactA4 ? 8.4 : 9.1) : (isCompactA4 ? 9.0 : 9.8));
-    const tableCellPad = isExtraDense ? '2px 4px' : (isDenseSchedule ? '2.8px 4px' : (isCompactA4 ? '3.4px 4.5px' : '4.2px 5px'));
+    const bodyBaseFont = isExtraDense ? (isCompactA4 ? 7.8 : 8.4) : (isDenseSchedule ? (isCompactA4 ? 8.3 : 9.0) : (isCompactA4 ? 8.9 : 9.6));
+    const tableCellPad = isExtraDense ? '2.5px 4px' : (isDenseSchedule ? '3px 4px' : (isCompactA4 ? '3.5px 4.5px' : '4px 5px'));
+    const subCellPad = isExtraDense ? '2.5px 4px' : (isDenseSchedule ? '3px 4px' : (isCompactA4 ? '3.5px 4.5px' : '4px 5px'));
     const sigSpacerH = isExtraDense ? '24px' : (isDenseSchedule ? '30px' : (isCompactA4 ? '32px' : '38px'));
 
     const logoLeftSrc = schoolCfg.logoLeft || '';
@@ -2976,49 +2984,70 @@ class StudentManager {
       const sessions = (Array.isArray(dayItem.sessions) && dayItem.sessions.length > 0)
         ? dayItem.sessions
         : [{ time: '-', subject: '-', sigNo: `${fallbackCounter}.` }];
-      const rowSpan = sessions.length;
       const timesCombinedHtml = sessions
-        .map(s => `<div style="line-height:1.35; white-space:nowrap;">${this.escapeHtml(s.time || '-')}</div>`)
+        .map((s, sIdx) => `<div style="line-height:1.38; ${sIdx > 0 ? 'margin-top:2px;' : ''} white-space:nowrap; color:#000000 !important;">${this.escapeHtml(s.time || '-')}</div>`)
         .join('');
 
-      sessions.forEach((sess, sIdx) => {
+      const nestedSessionRows = sessions.map((sess, sIdx) => {
         const sigIndex = fallbackCounter++;
         const sigLabel = String(sess.sigNo || '').trim() || `${sigIndex}.`;
         const isEven = (sigIndex % 2) === 0;
-        const sigCellStyle = isEven
-          ? `padding:${tableCellPad}; border:1px solid #000000; vertical-align:middle; text-align:left; padding-left:48%; font-size:${bodyBaseFont}px;`
-          : `padding:${tableCellPad}; border:1px solid #000000; vertical-align:middle; text-align:left; padding-left:5px; font-size:${bodyBaseFont}px;`;
+        const topBorderCss = sIdx > 0 ? 'border-top:1px solid #000000;' : 'border-top:none;';
+        const sigLayoutHtml = `
+          <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:#ffffff !important;">
+            <tbody>
+              <tr style="background:#ffffff !important;">
+                <td style="width:50%; border:none !important; padding:0 2px 0 0; text-align:left; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25; color:#000000 !important; background:#ffffff !important;">${!isEven ? this.escapeHtml(sigLabel) : '&nbsp;'}</td>
+                <td style="width:50%; border:none !important; padding:0 0 0 2px; text-align:left; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25; color:#000000 !important; background:#ffffff !important;">${isEven ? this.escapeHtml(sigLabel) : '&nbsp;'}</td>
+              </tr>
+            </tbody>
+          </table>
+        `;
 
-        if (sIdx === 0) {
-          bodyRowsHtml += `
-            <tr style="background:#ffffff !important;">
-              <td rowspan="${rowSpan}" style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px;">${dayIdx + 1}</td>
-              <td rowspan="${rowSpan}" style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25;">${this.escapeHtml(dayItem.dayDate || '')}</td>
-              <td rowspan="${rowSpan}" style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px;">${timesCombinedHtml}</td>
-              <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.22;">${this.escapeHtml(sess.subject || '')}</td>
-              <td style="${sigCellStyle}">${this.escapeHtml(sigLabel)}</td>
-            </tr>
-          `;
-        } else {
-          bodyRowsHtml += `
-            <tr style="background:#ffffff !important;">
-              <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.22;">${this.escapeHtml(sess.subject || '')}</td>
-              <td style="${sigCellStyle}">${this.escapeHtml(sigLabel)}</td>
-            </tr>
-          `;
-        }
-      });
+        return `
+          <tr style="background:#ffffff !important;">
+            <td style="width:59.615%; padding:${subCellPad}; ${topBorderCss} border-left:none; border-bottom:none; border-right:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25; word-break:break-word; color:#000000 !important; background:#ffffff !important;">${this.escapeHtml(sess.subject || '-')}</td>
+            <td style="width:40.385%; padding:${subCellPad}; ${topBorderCss} border-left:none; border-bottom:none; border-right:none; text-align:left; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25; color:#000000 !important; background:#ffffff !important;">${sigLayoutHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      bodyRowsHtml += `
+        <tr style="background:#ffffff !important;">
+          <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25; color:#000000 !important; background:#ffffff !important;">${dayIdx + 1}</td>
+          <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25; word-break:break-word; color:#000000 !important; background:#ffffff !important;">${this.escapeHtml(dayItem.dayDate || '')}</td>
+          <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; color:#000000 !important; background:#ffffff !important;">${timesCombinedHtml}</td>
+          <td colspan="2" style="padding:0; border:1px solid #000000; vertical-align:top; background:#ffffff !important;">
+            <table style="width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#ffffff !important;">
+              <colgroup>
+                <col style="width:59.615%;">
+                <col style="width:40.385%;">
+              </colgroup>
+              <tbody>
+                ${nestedSessionRows}
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      `;
     });
 
     const scheduleTableHtml = `
       <table class="full-card-schedule-table" style="width:100%; border-collapse:collapse; border:1px solid #000000; background:#ffffff !important; color:#000000 !important; table-layout:fixed;">
+        <colgroup>
+          <col style="width:6%;">
+          <col style="width:23.5%;">
+          <col style="width:18.5%;">
+          <col style="width:31%;">
+          <col style="width:21%;">
+        </colgroup>
         <thead>
           <tr style="background:#ffffff !important;">
-            <th style="width:6.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">No.</th>
-            <th style="width:22.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">Hari/ Tanggal</th>
-            <th style="width:19.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">WAKTU</th>
-            <th style="width:30.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">Mata Pelajaran</th>
-            <th style="width:21%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">Tanda Tangan</th>
+            <th style="width:6%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px; color:#000000 !important; background:#ffffff !important;">No.</th>
+            <th style="width:23.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px; color:#000000 !important; background:#ffffff !important;">Hari/ Tanggal</th>
+            <th style="width:18.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px; color:#000000 !important; background:#ffffff !important;">WAKTU</th>
+            <th style="width:31%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px; color:#000000 !important; background:#ffffff !important;">Mata Pelajaran</th>
+            <th style="width:21%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px; color:#000000 !important; background:#ffffff !important;">Tanda Tangan</th>
           </tr>
         </thead>
         <tbody>
@@ -3246,6 +3275,20 @@ class StudentManager {
               clonedDoc.body.style.background = '#ffffff';
               clonedDoc.body.style.backgroundImage = 'none';
             }
+            const resetStyle = clonedDoc.createElement('style');
+            resetStyle.textContent = `
+              .full-card-16x21, .full-card-16x21 div, .full-card-16x21 table,
+              .full-card-16x21 thead, .full-card-16x21 tbody, .full-card-16x21 tr,
+              .full-card-16x21 th, .full-card-16x21 td {
+                background: #ffffff !important;
+                background-color: #ffffff !important;
+                color: #000000 !important;
+              }
+              .full-card-16x21 * {
+                box-sizing: border-box !important;
+              }
+            `;
+            if (clonedDoc.head) clonedDoc.head.appendChild(resetStyle);
             const container = clonedDoc.querySelector('.html2pdf__container');
             if (container) {
               container.style.left = '0px';

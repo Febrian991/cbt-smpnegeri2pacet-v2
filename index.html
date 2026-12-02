@@ -63,7 +63,7 @@
   <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
 
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=4.16">
+  <link rel="stylesheet" href="css/styles.css?v=4.17">
 </head>
 <body class="bg-gradient-to-br from-[#b8c7dc] via-[#c6d3e6] to-[#aec0d8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col antialiased select-none pb-safe transition-colors duration-200">
 
@@ -4265,6 +4265,13 @@
             <label class="block font-bold text-slate-600 mb-1" for="nqDateText">Hari / Tanggal (Opsional)</label>
             <input type="text" id="nqDateText" placeholder="Kosongkan untuk titik-titik (........)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-blue-500">
           </div>
+          <div>
+            <label class="block font-bold text-slate-600 mb-1" for="nqFontSize">Ukuran Font Soal</label>
+            <select id="nqFontSize" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="12" selected>12 pt (Jelas)</option>
+              <option value="11">11 pt (Standar)</option>
+            </select>
+          </div>
           <div class="col-span-2 sm:col-span-2">
             <label class="block font-bold text-slate-600 mb-1">Kop Surat Resmi (Opsional)</label>
             <input type="file" id="nqKopImageFile" accept="image/*" class="hidden">
@@ -4278,10 +4285,10 @@
               <span id="nqKopImageStatus" class="text-[11px] font-semibold text-slate-500 truncate max-w-[150px]">Kop Otomatis Sekolah</span>
             </div>
           </div>
-          <div class="col-span-2 sm:col-span-2 flex items-end pb-1">
+          <div class="col-span-2 sm:col-span-1 flex items-end pb-1">
             <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
               <input type="checkbox" id="nqIncludeAnswerKey" class="w-4 h-4 rounded border-slate-300 text-blue-600 cursor-pointer">
-              <span>Sertakan Kunci Jawaban</span>
+              <span>Kunci Jawaban</span>
             </label>
           </div>
         </div>
@@ -4549,6 +4556,11 @@
             <select id="roomDocClassFilter" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 outline-none focus:ring-2 focus:ring-violet-500 max-w-[260px]"></select>
           </div>
 
+          <div id="rdBaScheduleTopWrap" class="hidden">
+            <label class="block font-bold text-sky-800 mb-1" for="rdBaScheduleSelect">📅 Pilih Mapel / Jadwal Hari</label>
+            <select id="rdBaScheduleSelect" class="px-2.5 py-1.5 rounded-lg border-2 border-sky-400 bg-white font-bold text-sky-900 outline-none focus:ring-2 focus:ring-sky-500 max-w-[280px] shadow-xs"></select>
+          </div>
+
           <div>
             <label class="block font-bold text-slate-600 mb-1" for="roomDocPaperSize">Kertas</label>
             <select id="roomDocPaperSize" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold outline-none focus:ring-2 focus:ring-violet-500">
@@ -4808,6 +4820,10 @@
                 <label class="block font-bold text-slate-700 mb-1" for="rdBaLocationText">Lokasi Pelaksanaan ("di ...")</label>
                 <input type="text" id="rdBaLocationText" placeholder="SMP NEGERI 2 PACET KABUPATEN CIANJUR" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold outline-none focus:ring-2 focus:ring-sky-500">
               </div>
+              <div class="sm:col-span-2">
+                <label class="block font-bold text-slate-700 mb-1" for="rdBaSubjectName">Mata Pelajaran (Otomatis dari Jadwal / Edit Manual)</label>
+                <input type="text" id="rdBaSubjectName" placeholder="Pilih di dropdown Mapel / Jadwal Hari di atas atau ketik manual" class="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-bold text-sky-950 outline-none focus:ring-2 focus:ring-sky-500">
+              </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1" for="rdBaExamDesc">Nama Ujian (Narasi)</label>
                 <input type="text" id="rdBaExamDesc" placeholder="ASESMEN NASIONAL SMP/MTS" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold outline-none focus:ring-2 focus:ring-sky-500">
@@ -4961,11 +4977,11 @@
   <!-- ======================== SCRIPTS ======================== -->
   <script src="js/default-questions.js?v=3.51"></script>
   <script src="js/default-teachers.js?v=4.07"></script>
-  <script src="js/default-students.js?v=4.31"></script>
+  <script src="js/default-students.js?v=4.32"></script>
   <script src="js/supabase-config.js?v=4.29"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
-  <script src="js/admin.js?v=4.31"></script>
-  <script src="js/app.js?v=4.31"></script>
+  <script src="js/admin.js?v=4.32"></script>
+  <script src="js/app.js?v=4.32"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

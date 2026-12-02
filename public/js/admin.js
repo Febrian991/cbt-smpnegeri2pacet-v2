@@ -3129,6 +3129,8 @@ class CBTAdmin {
       baMonthName: new Date().toLocaleDateString('id-ID', { month: 'long' }),
       baYearNum: String(new Date().getFullYear()),
       baLocationText: `${String(cfg.schoolName || 'SMP NEGERI 2 PACET').toUpperCase()} ${inferredCity}`.trim(),
+      baScheduleId: '',
+      baSubjectName: '',
       baExamDesc: 'ASESMEN NASIONAL SMP/MTS',
       baTimeStart: '07:30',
       baTimeEnd: '09:30',
@@ -4747,7 +4749,7 @@ class CBTAdmin {
       .replace(/"/g, '&quot;');
   }
 
-  renderQuestionTableHtml(tableData, isPrint = false, extraClass = '') {
+  renderQuestionTableHtml(tableData, isPrint = false, extraClass = '', fontSizePt = 11) {
     if (!tableData || typeof tableData !== 'object') return '';
     const headers = Array.isArray(tableData.headers) ? tableData.headers : [];
     const rows = Array.isArray(tableData.rows) ? tableData.rows : [];
@@ -4755,15 +4757,16 @@ class CBTAdmin {
 
     const colCount = Math.max(headers.length, ...rows.map(r => (Array.isArray(r) ? r.length : 0)), 1);
     const padRow = (arr) => Array.from({ length: colCount }, (_, idx) => (arr && arr[idx] !== undefined ? String(arr[idx]) : ''));
+    const tblPt = Math.max(10, (Number(fontSizePt) || 11) - 0.5);
 
     if (isPrint) {
       const theadHtml = headers.some(h => String(h || '').trim() !== '')
-        ? `<thead class="cbt-rich-table-print"><tr>${padRow(headers).map(h => `<th style="border:1px solid #000000; padding:3px 5px; font-size:9.5px; font-weight:bold; text-align:left; background:#ffffff; background-color:#ffffff; color:#000000;">${this.escapePrintHtml(h)}</th>`).join('')}</tr></thead>`
+        ? `<thead class="cbt-rich-table-print"><tr>${padRow(headers).map(h => `<th style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; font-weight:bold; text-align:left; background:#ffffff; background-color:#ffffff; color:#000000; word-break:break-word;">${this.escapePrintHtml(h)}</th>`).join('')}</tr></thead>`
         : '';
-      const tbodyHtml = rows.map(r => `<tr>${padRow(r).map(c => `<td style="border:1px solid #000000; padding:3px 5px; font-size:9.5px; line-height:1.3; vertical-align:top; background:#ffffff; background-color:#ffffff; color:#000000;">${this.escapePrintHtml(c)}</td>`).join('')}</tr>`).join('');
+      const tbodyHtml = rows.map(r => `<tr>${padRow(r).map(c => `<td style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; line-height:1.32; vertical-align:top; background:#ffffff; background-color:#ffffff; color:#000000; word-break:break-word;">${this.escapePrintHtml(c)}</td>`).join('')}</tr>`).join('');
       return `
         <div style="margin:4px 0 6px 0; background:#ffffff;">
-          <table class="cbt-question-table cbt-rich-table-print" style="width:100%; border-collapse:collapse; border:1px solid #000000; background:#ffffff; background-color:#ffffff;">
+          <table class="cbt-question-table cbt-rich-table-print" style="width:100%; border-collapse:collapse; border:1px solid #000000; table-layout:fixed; background:#ffffff; background-color:#ffffff;">
             ${theadHtml}
             <tbody>${tbodyHtml}</tbody>
           </table>
@@ -5019,11 +5022,12 @@ class CBTAdmin {
     const skipHeader = Boolean(opts && opts.skipHeader);
     const customParagraphs = Array.isArray(opts && opts.customParagraphs) ? opts.customParagraphs : null;
     const includeExtras = !opts || opts.includeExtras !== false;
+    const fontPt = Number(opts && opts.fontSizePt) === 11 ? 11 : 12;
 
     const formatPrintParagraphs = (lines) => {
       if (!lines || lines.length === 0) return '';
       return lines.map(line => (
-        `<p align="justify" class="naskah-justify" style="margin:0 0 3px 0; text-indent:14px; text-align:justify; text-justify:inter-word; line-height:1.4; font-size:10.5px;">${this.escapePrintHtml(line)}</p>`
+        `<p align="justify" class="naskah-justify" style="margin:0 0 4px 0; text-indent:16px; text-align:justify; text-justify:inter-word; line-height:1.38; font-size:${fontPt}pt; word-break:break-word;">${this.escapePrintHtml(line)}</p>`
       )).join('');
     };
 
@@ -5033,17 +5037,17 @@ class CBTAdmin {
       : (q.passageText ? `<div style="white-space:pre-line; line-height:1.48; font-size:13px;">${this.escapePrintHtml(q.passageText)}</div>` : '');
     const imgHtml = (includeExtras && q.passageImage)
       ? (isPrint
-        ? `<div style="margin:3px 0 4px 0; text-align:center;"><img src="${q.passageImage}" alt="Gambar Wacana" style="max-width:100%; max-height:165px; width:auto; height:auto; object-fit:contain; display:inline-block;"></div>`
+        ? `<div style="margin:4px 0 5px 0; text-align:center;"><img src="${q.passageImage}" alt="Gambar Wacana" style="max-width:100%; max-height:165px; width:auto; height:auto; object-fit:contain; display:inline-block;"></div>`
         : `<div class="mt-2"><img src="${q.passageImage}" alt="Gambar Wacana" class="rounded-xl max-h-48 object-contain border border-slate-200 bg-white p-1"></div>`)
       : '';
-    const tblHtml = (includeExtras && q.passageTable) ? this.renderQuestionTableHtml(q.passageTable, isPrint) : '';
+    const tblHtml = (includeExtras && q.passageTable) ? this.renderQuestionTableHtml(q.passageTable, isPrint, '', fontPt) : '';
     const chartHtml = (includeExtras && q.passageChart) ? this.renderChartSvgHtml(q.passageChart, { isPrint, compact: isPrint }) : '';
 
     if (isPrint) {
       return `
-        <div class="naskah-stimulus-box" style="margin:${skipHeader ? '0 0 4px 0' : '2px 0 6px 0'}; padding:1px 0; background:#ffffff;">
-          ${!skipHeader ? `<div class="naskah-justify" style="font-size:10.5px; font-weight:normal; margin-bottom:4px; text-align:justify; text-justify:inter-word;">${this.escapePrintHtml(printHeaderNote)}</div>` : ''}
-          ${(!skipHeader && titleStr) ? `<div style="font-weight:bold; font-size:11.5px; text-align:center; margin:1px 0 5px 0;">${this.escapePrintHtml(titleStr)}</div>` : ''}
+        <div class="naskah-stimulus-box" style="margin:${skipHeader ? '0 0 5px 0' : '2px 0 7px 0'}; padding:1px 0; background:#ffffff;">
+          ${!skipHeader ? `<div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.36; font-weight:normal; margin-bottom:4px; text-align:justify; text-justify:inter-word;">${this.escapePrintHtml(printHeaderNote)}</div>` : ''}
+          ${(!skipHeader && titleStr) ? `<div style="font-weight:bold; font-size:${fontPt + 0.5}pt; line-height:1.32; text-align:center; margin:2px 0 5px 0;">${this.escapePrintHtml(titleStr)}</div>` : ''}
           ${textHtml}
           ${imgHtml}
           ${tblHtml}
@@ -5068,45 +5072,48 @@ class CBTAdmin {
     `;
   }
 
-  estimateQuestionHeightPx(q, layoutCols = 2) {
-    const charsPerLine = layoutCols === 2 ? 56 : 112;
+  estimateQuestionHeightPx(q, layoutCols = 2, fontSizePt = 12) {
+    const fontPt = Number(fontSizePt) === 11 ? 11 : 12;
+    const scale = fontPt / 11;
+    const charsPerLine = Math.round((layoutCols === 2 ? 46 : 96) / (fontPt / 11));
+    const lineH = Math.ceil(fontPt * 1.333 * 1.42);
     const text = String(q.question || '');
     const explicitLines = text.split(/\r?\n/);
     let stemLines = 0;
     explicitLines.forEach(line => {
-      stemLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+      stemLines += Math.max(1, Math.ceil(line.length / Math.max(24, charsPerLine)));
     });
 
-    let h = 12 + stemLines * 14.5;
+    let h = 14 + stemLines * lineH;
     if (q.image && String(q.image).trim() !== '') {
       h += layoutCols === 2 ? 142 : 220;
     }
     if (q.tableData && Array.isArray(q.tableData.rows)) {
-      h += 28 + q.tableData.rows.length * 22;
+      h += 30 + q.tableData.rows.length * Math.round(24 * scale);
     }
     if (q.chartData && Array.isArray(q.chartData.nodes)) {
-      h += q.chartData.layout === 'horizontal' ? 110 : Math.max(120, q.chartData.nodes.length * 64);
+      h += q.chartData.layout === 'horizontal' ? 115 : Math.max(125, q.chartData.nodes.length * 64);
     }
 
     const type = q.type || 'single';
     if (type === 'true_false') {
       const stmts = Array.isArray(q.statements) ? q.statements : [];
-      h += 28 + stmts.length * 24;
+      h += 32 + stmts.length * Math.round(28 * scale);
     } else {
       const rawOpts = Array.isArray(q.options) ? q.options : [];
       const nonEmptyOpts = rawOpts.filter(opt => String(opt && opt.text ? opt.text : '').trim() !== '' || (q.optionTables && q.optionTables[opt?.key]));
       const opts = nonEmptyOpts.length > 0 ? nonEmptyOpts : rawOpts;
-      const optCharsPerLine = layoutCols === 2 ? 50 : 104;
+      const optCharsPerLine = Math.max(22, charsPerLine - 5);
       opts.forEach(opt => {
         const oLen = String(opt.text || '').length;
-        h += Math.max(1, Math.ceil(oLen / optCharsPerLine)) * 14.5 + 2;
+        h += Math.max(1, Math.ceil(oLen / optCharsPerLine)) * lineH + 3;
         const optTbl = q.optionTables && q.optionTables[String(opt.key || '').toUpperCase()];
         if (optTbl && Array.isArray(optTbl.rows)) {
-          h += 24 + optTbl.rows.length * 20;
+          h += 26 + optTbl.rows.length * Math.round(22 * scale);
         }
       });
     }
-    return Math.ceil(h + 8);
+    return Math.ceil(h + 10);
   }
 
   _formatJustifiedLinesHtml(cleanText) {
@@ -5114,22 +5121,24 @@ class CBTAdmin {
     if (!str) return '';
     const lines = str.split(/\r?\n/);
     if (lines.length === 1) {
-      return `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word;">${this.escapePrintHtml(lines[0])}</div>`;
+      return `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word;">${this.escapePrintHtml(lines[0])}</div>`;
     }
     return lines.map((line) => (
-      `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word;">${line.trim() ? this.escapePrintHtml(line) : '&nbsp;'}</div>`
+      `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word;">${line.trim() ? this.escapePrintHtml(line) : '&nbsp;'}</div>`
     )).join('');
   }
 
-  renderSingleQuestionPrintHtml(q, displayNumber, layoutCols = 2) {
+  renderSingleQuestionPrintHtml(q, displayNumber, layoutCols = 2, fontSizePt = 12) {
+    const fontPt = Number(fontSizePt) === 11 ? 11 : 12;
+    const tblPt = Math.max(10, fontPt - 1);
     const type = q.type || 'single';
     const cleanedQuestion = this._cleanPrintText(q.question || '', false);
     const qTextHtml = this._formatJustifiedLinesHtml(cleanedQuestion);
     const imgMaxH = layoutCols === 2 ? '128px' : '200px';
     const imgHtml = (q.image && String(q.image).trim() !== '')
-      ? `<div style="margin:3px 0 4px 0; text-align:left;"><img src="${q.image}" alt="Gambar Soal ${displayNumber}" style="max-width:100%; max-height:${imgMaxH}; width:auto; height:auto; object-fit:contain; display:block; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#ffffff;"></div>`
+      ? `<div style="margin:4px 0 5px 0; text-align:left;"><img src="${q.image}" alt="Gambar Soal ${displayNumber}" style="max-width:100%; max-height:${imgMaxH}; width:auto; height:auto; object-fit:contain; display:block; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#ffffff;"></div>`
       : '';
-    const stemTableHtml = q.tableData ? this.renderQuestionTableHtml(q.tableData, true) : '';
+    const stemTableHtml = q.tableData ? this.renderQuestionTableHtml(q.tableData, true, '', fontPt) : '';
     const stemChartHtml = q.chartData ? this.renderChartSvgHtml(q.chartData, { isPrint: true, compact: layoutCols === 2 }) : '';
 
     let bodyHtml = '';
@@ -5137,19 +5146,19 @@ class CBTAdmin {
       const stmts = Array.isArray(q.statements) ? q.statements : [];
       const rows = stmts.map((st, idx) => `
         <tr>
-          <td align="justify" class="naskah-justify" style="border:1px solid #000000; padding:2.5px 5px; font-size:10px; line-height:1.32; text-align:justify; text-justify:inter-word; background:#ffffff;">${idx + 1}. ${this.escapePrintHtml(this._cleanPrintText(st.text || '', false))}</td>
-          <td style="border:1px solid #000000; padding:2.5px 4px; width:24px; text-align:center; font-size:10px; background:#ffffff;"></td>
-          <td style="border:1px solid #000000; padding:2.5px 4px; width:24px; text-align:center; font-size:10px; background:#ffffff;"></td>
+          <td align="justify" class="naskah-justify" style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; line-height:1.34; text-align:justify; text-justify:inter-word; word-break:break-word; background:#ffffff;">${idx + 1}. ${this.escapePrintHtml(this._cleanPrintText(st.text || '', false))}</td>
+          <td style="border:1px solid #000000; padding:3px 4px; width:26px; text-align:center; font-size:${tblPt}pt; background:#ffffff;"></td>
+          <td style="border:1px solid #000000; padding:3px 4px; width:26px; text-align:center; font-size:${tblPt}pt; background:#ffffff;"></td>
         </tr>
       `).join('');
       bodyHtml = `
-        <div style="padding:2px 1px 3px 1px;">
-          <table class="cbt-question-table" style="width:100%; border-collapse:collapse; border:1px solid #000000; background:#ffffff; background-color:#ffffff;">
+        <div style="padding:3px 1px 4px 1px;">
+          <table class="cbt-question-table" style="width:100%; border-collapse:collapse; border:1px solid #000000; table-layout:fixed; background:#ffffff; background-color:#ffffff;">
             <thead class="cbt-tf-print-thead">
               <tr style="background:#ffffff; background-color:#ffffff;">
-                <th style="border:1px solid #000000; padding:2.5px 5px; font-size:9.5px; text-align:left; background:#ffffff; background-color:#ffffff; color:#000000;">Pernyataan</th>
-                <th style="border:1px solid #000000; padding:2.5px 4px; width:24px; font-size:9.5px; text-align:center; background:#ffffff; background-color:#ffffff; color:#000000;">B</th>
-                <th style="border:1px solid #000000; padding:2.5px 4px; width:24px; font-size:9.5px; text-align:center; background:#ffffff; background-color:#ffffff; color:#000000;">S</th>
+                <th style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; text-align:left; background:#ffffff; background-color:#ffffff; color:#000000;">Pernyataan</th>
+                <th style="border:1px solid #000000; padding:3px 4px; width:26px; font-size:${tblPt}pt; text-align:center; background:#ffffff; background-color:#ffffff; color:#000000;">B</th>
+                <th style="border:1px solid #000000; padding:3px 4px; width:26px; font-size:${tblPt}pt; text-align:center; background:#ffffff; background-color:#ffffff; color:#000000;">S</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>
@@ -5160,17 +5169,18 @@ class CBTAdmin {
       const rawOpts = (Array.isArray(q.options) ? q.options : []).filter(opt => opt && String(opt.key || '').trim().toUpperCase() !== 'E');
       const nonEmptyOpts = rawOpts.filter(opt => String(opt.text || '').trim() !== '' || (q.optionTables && q.optionTables[String(opt.key || '').toUpperCase()]));
       const opts = nonEmptyOpts.length > 0 ? nonEmptyOpts : rawOpts;
+      const optBulletW = type === 'multiple' ? (fontPt >= 12 ? '32px' : '29px') : (fontPt >= 12 ? '21px' : '19px');
       const optRows = opts.map(opt => {
         const upKey = String(opt.key || 'A').toUpperCase();
         const lowerKey = upKey.toLowerCase();
         const bullet = type === 'multiple' ? `☐ ${lowerKey}.` : `${lowerKey}.`;
-        const optTbl = q.optionTables && q.optionTables[upKey] ? this.renderQuestionTableHtml(q.optionTables[upKey], true) : '';
+        const optTbl = q.optionTables && q.optionTables[upKey] ? this.renderQuestionTableHtml(q.optionTables[upKey], true, '', fontPt) : '';
         const cleanOptText = this._cleanPrintText(opt.text || '', false);
         const optHtml = cleanOptText ? this._formatJustifiedLinesHtml(cleanOptText) : '';
         return `
           <tr style="background:transparent;">
-            <td style="width:${type === 'multiple' ? '26px' : '16px'}; vertical-align:top; font-size:10.5px; line-height:1.35; padding:1px 0; background:transparent;">${bullet}</td>
-            <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:10.5px; line-height:1.35; padding:1px 0; text-align:justify; text-justify:inter-word; background:transparent;">
+            <td style="width:${optBulletW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.38; padding:1.5px 0; white-space:nowrap; background:transparent;">${bullet}</td>
+            <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.38; padding:1.5px 0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
               ${optHtml}${optTbl}
             </td>
           </tr>
@@ -5179,20 +5189,21 @@ class CBTAdmin {
       bodyHtml = `<table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; margin-top:2px; background:transparent;"><tbody>${optRows}</tbody></table>`;
     }
 
+    const numColW = fontPt >= 12 ? '25px' : '23px';
     const hasHeavyMedia = Boolean((q.image && String(q.image).trim() !== '') || q.tableData || q.chartData);
     const keepClass = hasHeavyMedia ? 'naskah-soal-item-media' : 'naskah-soal-item';
     const keepStyle = hasHeavyMedia ? '' : 'break-inside:avoid; page-break-inside:avoid;';
 
     return `
-      <div class="${keepClass}" style="margin-bottom:5px; padding-bottom:2px; ${keepStyle} background:transparent;">
+      <div class="${keepClass}" style="margin-bottom:6px; padding-bottom:2px; ${keepStyle} background:transparent;">
         <table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; background:transparent;">
           <tbody>
             <tr style="${keepStyle} background:transparent;">
-              <td style="width:20px; vertical-align:top; font-size:10.5px; line-height:1.35; font-weight:normal; background:transparent;">${displayNumber}.</td>
-              <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:10.5px; line-height:1.35; text-align:justify; text-justify:inter-word; background:transparent;">
+              <td style="width:${numColW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.38; font-weight:normal; white-space:nowrap; background:transparent;">${displayNumber}.</td>
+              <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.38; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
                 ${qTextHtml}
                 ${imgHtml}${stemTableHtml}${stemChartHtml}
-                <div style="margin-top:1px;">${bodyHtml}</div>
+                <div style="margin-top:2px;">${bodyHtml}</div>
               </td>
             </tr>
           </tbody>
@@ -5205,6 +5216,7 @@ class CBTAdmin {
     const cfg = this.getSchoolConfig();
     const examCfg = window.examEngine ? window.examEngine.config : {};
     const layoutCols = parseInt(options.layoutCols, 10) === 1 ? 1 : 2;
+    const fontPt = Number(options.fontSizePt) === 11 ? 11 : 12;
     const examTitle = String(options.examTitle || examCfg.examTitle || 'ASESMEN SUMATIF AKHIR SEMESTER (ASAS)').trim().toUpperCase();
     const semester = String(options.semester || 'SEMESTER GANJIL').trim().toUpperCase();
     const academicYear = String(options.academicYear || '2025/2026').trim().toUpperCase();
@@ -5253,7 +5265,7 @@ class CBTAdmin {
       ${kopBannerHtml}
 
       <!-- JUDUL UJIAN -->
-      <div style="text-align:center; font-weight:bold; font-size:12px; line-height:1.35; text-transform:uppercase; margin-bottom:6px;">
+      <div style="text-align:center; font-weight:bold; font-size:${fontPt + 1}pt; line-height:1.35; text-transform:uppercase; margin-bottom:6px;">
         <div>${this.escapePrintHtml(examTitle)}</div>
         <div>${this.escapePrintHtml(semester)}</div>
         <div>TAHUN PELAJARAN ${this.escapePrintHtml(academicYear)}</div>
@@ -5261,22 +5273,22 @@ class CBTAdmin {
 
       <!-- IDENTITAS MAPEL & PESERTA -->
       <div style="border-top:1.5px solid #000000; border-bottom:1.5px solid #000000; padding:5px 2px; margin-bottom:8px;">
-        <table class="naskah-clean-table" style="width:100%; border-collapse:collapse; font-size:10.5px; line-height:1.45;">
+        <table class="naskah-clean-table" style="width:100%; border-collapse:collapse; font-size:${fontPt}pt; line-height:1.42;">
           <tbody>
             <tr>
-              <td style="width:18%; vertical-align:top;">Mata Pelajaran</td>
+              <td style="width:20%; vertical-align:top; white-space:nowrap;">Mata Pelajaran</td>
               <td style="width:39%; vertical-align:top;">: ${this.escapePrintHtml(subjectName)}</td>
-              <td style="width:12%; vertical-align:top;">Kelas</td>
-              <td style="width:31%; vertical-align:top;">: ${this.escapePrintHtml(className)}</td>
+              <td style="width:11%; vertical-align:top; white-space:nowrap;">Kelas</td>
+              <td style="width:30%; vertical-align:top;">: ${this.escapePrintHtml(className)}</td>
             </tr>
             <tr>
-              <td style="vertical-align:top;">Nama Lengkap</td>
+              <td style="vertical-align:top; white-space:nowrap;">Nama Lengkap</td>
               <td style="vertical-align:top;">: ......................................</td>
-              <td style="vertical-align:top;">Waktu</td>
+              <td style="vertical-align:top; white-space:nowrap;">Waktu</td>
               <td style="vertical-align:top;">: ${this.escapePrintHtml(durationText)}</td>
             </tr>
             <tr>
-              <td style="vertical-align:top;">Hari/Tanggal</td>
+              <td style="vertical-align:top; white-space:nowrap;">Hari/Tanggal</td>
               <td colspan="3" style="vertical-align:top;">: ${this.escapePrintHtml(dateText)}</td>
             </tr>
           </tbody>
@@ -5284,7 +5296,7 @@ class CBTAdmin {
       </div>
 
       <!-- PETUNJUK UMUM -->
-      <div class="naskah-justify" style="font-size:10.5px; line-height:1.36; padding-bottom:5px; border-bottom:1.5px solid #000000; margin-bottom:8px; text-align:justify; text-justify:inter-word;">
+      <div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.36; padding-bottom:5px; border-bottom:1.5px solid #000000; margin-bottom:8px; text-align:justify; text-justify:inter-word;">
         <div style="font-weight:bold; margin-bottom:2px; text-align:left;">Petunjuk Umum</div>
         <div align="justify" style="text-align:justify; text-justify:inter-word;">1. Berdoalah sebelum mengerjakan</div>
         <div align="justify" style="text-align:justify; text-justify:inter-word;">2. Bacalah soal dengan baik dan teliti</div>
@@ -5321,7 +5333,8 @@ class CBTAdmin {
 
       const paragraphs = this._buildPassageParagraphList(q.passageText || '');
       const hasExtras = Boolean(q.passageImage || q.passageTable || q.passageChart);
-      const charsPerLine = layoutCols === 2 ? 48 : 96;
+      const charsPerLine = Math.round((layoutCols === 2 ? 42 : 88) / (fontPt / 11));
+      const estLinePx = Math.ceil(fontPt * 1.333 * 1.42);
 
       // Jika wacana memiliki lebih dari 1 paragraf, pecah per paragraf agar mengalir rapi di kolom tanpa meninggalkan space kosong besar
       if (paragraphs.length > 1) {
@@ -5329,32 +5342,34 @@ class CBTAdmin {
         const firstP = paragraphs[0];
         result.push({
           isHeading: true,
-          height: 36 + Math.ceil(firstP.length / charsPerLine) * 13,
+          height: 44 + Math.ceil(firstP.length / charsPerLine) * estLinePx,
           html: this.renderPassageStimulusHtml(q, rangeLabel, true, {
             skipHeader: false,
             customParagraphs: [firstP],
-            includeExtras: false
+            includeExtras: false,
+            fontSizePt: fontPt
           })
         });
         for (let pi = 1; pi < paragraphs.length; pi++) {
           const isLastP = pi === paragraphs.length - 1;
           result.push({
             isHeading: false,
-            height: 8 + Math.ceil(paragraphs[pi].length / charsPerLine) * 13 + (isLastP && hasExtras ? ((q.passageTable ? 85 : 0) + (q.passageChart ? 125 : 0) + (q.passageImage ? 145 : 0)) : 0),
+            height: 10 + Math.ceil(paragraphs[pi].length / charsPerLine) * estLinePx + (isLastP && hasExtras ? ((q.passageTable ? 90 : 0) + (q.passageChart ? 130 : 0) + (q.passageImage ? 150 : 0)) : 0),
             html: this.renderPassageStimulusHtml(q, rangeLabel, true, {
               skipHeader: true,
               customParagraphs: [paragraphs[pi]],
-              includeExtras: isLastP
+              includeExtras: isLastP,
+              fontSizePt: fontPt
             })
           });
         }
         return result;
       }
 
-      const stimHtml = this.renderPassageStimulusHtml(q, rangeLabel, true);
-      const estH = 38 + Math.ceil(String(q.passageText || '').length / charsPerLine) * 13 + (q.passageTable ? 85 : 0) + (q.passageChart ? 125 : 0) + (q.passageImage ? 145 : 0);
+      const stimHtml = this.renderPassageStimulusHtml(q, rangeLabel, true, { fontSizePt: fontPt });
+      const estH = 44 + Math.ceil(String(q.passageText || '').length / charsPerLine) * estLinePx + (q.passageTable ? 90 : 0) + (q.passageChart ? 130 : 0) + (q.passageImage ? 150 : 0);
       return [{
-        isHeading: estH <= 180,
+        isHeading: estH <= 210,
         height: estH,
         html: stimHtml
       }];
@@ -5368,8 +5383,8 @@ class CBTAdmin {
         }
         blocks.push({
           isHeading: false,
-          height: this.estimateQuestionHeightPx(q, layoutCols),
-          html: this.renderSingleQuestionPrintHtml(q, numCounter, layoutCols),
+          height: this.estimateQuestionHeightPx(q, layoutCols, fontPt),
+          html: this.renderSingleQuestionPrintHtml(q, numCounter, layoutCols, fontPt),
           answerKeyNum: numCounter,
           answerKeyText: getKeyText(q, localIdx)
         });
@@ -5382,11 +5397,11 @@ class CBTAdmin {
       firstStimBlocks.forEach(sb => blocks.push(sb));
       blocks.push({
         isHeading: true,
-        height: 34,
+        height: 44,
         html: `
-          <div style="margin:2px 0 5px 0; break-after:avoid; page-break-after:avoid;">
-            <div style="font-weight:bold; font-size:11px;">I. PILIHAN GANDA</div>
-            <div align="justify" class="naskah-justify" style="font-size:10.5px; margin-top:2px; text-align:justify; text-justify:inter-word;">Pilihlah salah satu jawaban yang tepat dari huruf a, b, c, dan d!</div>
+          <div style="margin:2px 0 6px 0; break-after:avoid; page-break-after:avoid;">
+            <div style="font-weight:bold; font-size:${fontPt + 0.5}pt;">I. PILIHAN GANDA</div>
+            <div align="justify" class="naskah-justify" style="font-size:${fontPt}pt; margin-top:2px; text-align:justify; text-justify:inter-word;">Pilihlah salah satu jawaban yang tepat dari huruf a, b, c, dan d!</div>
           </div>
         `
       });
@@ -5399,8 +5414,8 @@ class CBTAdmin {
       firstMultiStims.forEach(sb => blocks.push(sb));
       blocks.push({
         isHeading: true,
-        height: 26,
-        html: `<div align="justify" class="naskah-justify" style="font-weight:bold; font-size:11px; margin:5px 0 4px 0; text-align:justify; text-justify:inter-word; break-after:avoid; page-break-after:avoid;">${roman}. PILIHAN GANDA KOMPLEKS (Pilihlah lebih dari satu jawaban yang benar!)</div>`
+        height: 36,
+        html: `<div align="justify" class="naskah-justify" style="font-weight:bold; font-size:${fontPt + 0.5}pt; margin:6px 0 5px 0; text-align:justify; text-justify:inter-word; break-after:avoid; page-break-after:avoid;">${roman}. PILIHAN GANDA KOMPLEKS (Pilihlah lebih dari satu jawaban yang benar!)</div>`
       });
       pushSectionQuestions(multiQs, (q) => {
         const rawAns = Array.isArray(q.correctAnswer)
@@ -5414,8 +5429,8 @@ class CBTAdmin {
       const roman = (singleQs.length > 0 && multiQs.length > 0) ? 'III' : ((singleQs.length > 0 || multiQs.length > 0) ? 'II' : 'I');
       blocks.push({
         isHeading: true,
-        height: 28,
-        html: `<div style="font-weight:bold; font-size:11px; margin:6px 0 6px 0; break-after:avoid; page-break-after:avoid;">${roman}. BENAR / SALAH (Tentukan Benar atau Salah pada pernyataan berikut!)</div>`
+        height: 38,
+        html: `<div style="font-weight:bold; font-size:${fontPt + 0.5}pt; margin:6px 0 6px 0; break-after:avoid; page-break-after:avoid;">${roman}. BENAR / SALAH (Tentukan Benar atau Salah pada pernyataan berikut!)</div>`
       });
       pushSectionQuestions(tfQs, (q) => (Array.isArray(q.statements) ? q.statements.map((s, idx) => `${idx + 1}:${s.correct || s.answer || '-'}`).join(', ') : '-'));
     }
@@ -5429,11 +5444,11 @@ class CBTAdmin {
           passageImage: p.image || p.passageImage || '',
           passageTable: p.tableData || p.passageTable || null,
           passageChart: p.chartData || p.passageChart || null
-        }, pSpan > 1 ? `nomor 1 sampai dengan nomor ${pSpan}` : 'berikut', true);
+        }, pSpan > 1 ? `nomor 1 sampai dengan nomor ${pSpan}` : 'berikut', true, { fontSizePt: fontPt });
         if (orphanStim) {
           blocks.push({
             isHeading: true,
-            height: 70 + Math.ceil(String(p.passageText || p.question || '').length / (layoutCols === 2 ? 48 : 96)) * 13,
+            height: 75 + Math.ceil(String(p.passageText || p.question || '').length / (layoutCols === 2 ? 42 : 88)) * Math.ceil(fontPt * 1.9),
             html: orphanStim
           });
         }
@@ -5442,6 +5457,7 @@ class CBTAdmin {
 
     return {
       layoutCols,
+      fontSizePt: fontPt,
       examTitle,
       semester,
       academicYear,
@@ -5457,6 +5473,7 @@ class CBTAdmin {
     const paperData = this.buildExamPaperData(questionsList, options);
     const {
       layoutCols,
+      fontSizePt,
       examTitle,
       semester,
       academicYear,
@@ -5467,14 +5484,16 @@ class CBTAdmin {
       blocks
     } = paperData;
 
-    // Ukur tinggi aktual kop & setiap blok soal di lebar kertas F4 (210mm) agar halaman terisi penuh & rapi tanpa space kosong besar
-    const measured = this.measureExamPaperLayout(kopAndMetaHtml, blocks, layoutCols);
+    const footerNoteHtml = this.getPrintFooterNoteHtml();
+
+    // Ukur tinggi aktual kop, setiap blok soal & footer di lebar konten F4 (190mm = 210mm - margin 20mm)
+    const measured = this.measureExamPaperLayout(kopAndMetaHtml, blocks, layoutCols, fontSizePt, footerNoteHtml);
     const blockHeights = measured.blockHeights;
-    const pageBudgetPx = 1154; // 330mm (~1247px) - padding 15mm (57px) - footer (22px) - margin aman (14px)
-    const firstPageColLimit = Math.max(480, pageBudgetPx - measured.kopHeight);
+    // F4 height 330mm - margin/padding atas+bawah 16mm = 314mm (~1186px). Sisakan buffer footer + margin aman 64px (~17mm) agar cetak F4 & PDF bebas terpotong.
+    const pageBudgetPx = Math.max(820, Math.floor(1186 - measured.footerHeight - 64));
+    const firstPageColLimit = Math.max(200, pageBudgetPx - measured.kopHeight - 8);
     const nextPageColLimit = pageBudgetPx;
 
-    // Bagi blok ke halaman F4 (21cm x 33cm) agar padat & rapi, tanpa meninggalkan space kosong besar
     const pages = [];
     let idx = 0;
     let pageNum = 0;
@@ -5488,9 +5507,8 @@ class CBTAdmin {
           const b = blocks[idx];
           const bh = blockHeights[idx] || b.height;
           if (colItems.length > 0 && used + bh > colLimit) break;
-          // Jangan tinggalkan heading pendek sendirian di bawah halaman
           const nextBh = idx + 1 < blocks.length ? (blockHeights[idx + 1] || blocks[idx + 1].height) : 0;
-          if (b.isHeading && bh < 140 && idx + 1 < blocks.length && colItems.length > 0 && used + bh + nextBh > colLimit) break;
+          if (b.isHeading && bh < 160 && idx + 1 < blocks.length && colItems.length > 0 && used + bh + nextBh > colLimit) break;
           colItems.push(b.html);
           used += bh;
           idx += 1;
@@ -5505,7 +5523,7 @@ class CBTAdmin {
             const bh = blockHeights[idx] || b.height;
             if (items.length > 0 && used + bh > colLimit) break;
             const nextBh = idx + 1 < blocks.length ? (blockHeights[idx + 1] || blocks[idx + 1].height) : 0;
-            if (b.isHeading && bh < 140 && idx + 1 < blocks.length && items.length > 0 && used + bh + nextBh > colLimit) break;
+            if (b.isHeading && bh < 160 && idx + 1 < blocks.length && items.length > 0 && used + bh + nextBh > colLimit) break;
             items.push(b.html);
             used += bh;
             idx += 1;
@@ -5518,8 +5536,6 @@ class CBTAdmin {
       }
       pageNum += 1;
     }
-
-    const footerNoteHtml = this.getPrintFooterNoteHtml();
 
     const pagesHtml = pages.map((pg, pIndex) => {
       const breakStyle = pIndex > 0 ? 'page-break-before:always; break-before:page;' : '';
@@ -5539,7 +5555,7 @@ class CBTAdmin {
         `;
 
       return `
-        <div class="naskah-paper-sheet ${breakClass}" style="${breakStyle} width:210mm; max-width:100%; margin:0 auto 14px auto; padding:7.5mm 11mm; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12);">
+        <div class="naskah-paper-sheet ${breakClass}" style="${breakStyle} width:210mm; max-width:100%; margin:0 auto 14px auto; padding:8mm 10mm; font-size:${fontSizePt}pt; line-height:1.38; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12); box-sizing:border-box;">
           ${pIndex === 0 ? kopAndMetaHtml : ''}
           ${bodyLayout}
           ${footerNoteHtml}
@@ -5551,7 +5567,7 @@ class CBTAdmin {
     if (includeAnswerKey) {
       const keyItems = blocks.filter(b => !b.isHeading && b.answerKeyNum !== undefined);
       const keyRows = keyItems.map(item => `
-        <div style="border:1px solid #cbd5e1; padding:4px 8px; font-size:10.5px; display:flex; justify-content:space-between; gap:8px;">
+        <div style="border:1px solid #cbd5e1; padding:4px 8px; font-size:${Math.max(10, fontSizePt - 0.5)}pt; display:flex; justify-content:space-between; gap:8px;">
           <span style="font-weight:bold;">No. ${item.answerKeyNum}</span>
           <span style="font-weight:bold; color:#1d4ed8;">${this.escapePrintHtml(item.answerKeyText)}</span>
         </div>
@@ -5560,10 +5576,10 @@ class CBTAdmin {
         ? ` • ${classLevel}`
         : '';
       keyHtml = `
-        <div class="naskah-paper-sheet naskah-page-break" style="page-break-before:always; break-before:page; width:210mm; max-width:100%; margin:0 auto 14px auto; padding:7.5mm 11mm; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12);">
+        <div class="naskah-paper-sheet naskah-page-break" style="page-break-before:always; break-before:page; width:210mm; max-width:100%; margin:0 auto 14px auto; padding:8mm 10mm; font-size:${fontSizePt}pt; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12); box-sizing:border-box;">
           <div style="text-align:center; border-bottom:2px solid #000000; padding-bottom:6px; margin-bottom:12px;">
-            <div style="font-size:13px; font-weight:bold; text-transform:uppercase;">KUNCI JAWABAN • ${this.escapePrintHtml(subjectName)}${this.escapePrintHtml(keyClassSuffix)}</div>
-            <div style="font-size:11px;">${this.escapePrintHtml(examTitle)} (${this.escapePrintHtml(semester)} ${this.escapePrintHtml(academicYear)})</div>
+            <div style="font-size:${fontSizePt + 1.5}pt; font-weight:bold; text-transform:uppercase;">KUNCI JAWABAN • ${this.escapePrintHtml(subjectName)}${this.escapePrintHtml(keyClassSuffix)}</div>
+            <div style="font-size:${fontSizePt}pt;">${this.escapePrintHtml(examTitle)} (${this.escapePrintHtml(semester)} ${this.escapePrintHtml(academicYear)})</div>
           </div>
           <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px;">
             ${keyRows}
@@ -5576,16 +5592,18 @@ class CBTAdmin {
     return pagesHtml + keyHtml;
   }
 
-  measureExamPaperLayout(kopAndMetaHtml, blocks, layoutCols = 2) {
+  measureExamPaperLayout(kopAndMetaHtml, blocks, layoutCols = 2, fontSizePt = 12, footerNoteHtml = '') {
     if (typeof document === 'undefined' || !document.body) {
       return {
-        kopHeight: 325,
+        kopHeight: 335,
+        footerHeight: 28,
         blockHeights: blocks.map(b => b.height)
       };
     }
 
+    const fontPt = Number(fontSizePt) === 11 ? 11 : 12;
     const measurer = document.createElement('div');
-    measurer.style.cssText = 'position:fixed; left:-99999px; top:0; width:210mm; padding:7.5mm 11mm; box-sizing:border-box; visibility:hidden; pointer-events:none; font-family:"Times New Roman", Times, Georgia, serif; background:#ffffff; z-index:-1;';
+    measurer.style.cssText = `position:fixed; left:-99999px; top:0; width:190mm; padding:0; box-sizing:border-box; visibility:hidden; pointer-events:none; font-family:"Times New Roman", Times, Georgia, serif; font-size:${fontPt}pt; line-height:1.38; background:#ffffff; z-index:-1;`;
 
     const colInnerHtml = layoutCols === 1
       ? `<div class="_m_col" style="width:100%;"></div>`
@@ -5593,23 +5611,30 @@ class CBTAdmin {
 
     const blocksMarkup = blocks.map((b, i) => `<div class="_m_blk" data-bidx="${i}" style="display:flow-root;">${b.html}</div>`).join('');
 
-    measurer.innerHTML = `<div class="_m_kop" style="display:flow-root;">${kopAndMetaHtml}</div>${colInnerHtml}`;
+    measurer.innerHTML = `<div class="_m_kop" style="display:flow-root;">${kopAndMetaHtml}</div>${colInnerHtml}<div class="_m_ftr" style="display:flow-root;">${footerNoteHtml || ''}</div>`;
     const colEl = measurer.querySelector('._m_col');
     if (colEl) colEl.innerHTML = blocksMarkup;
 
-    let kopHeight = 325;
+    let kopHeight = 335;
+    let footerHeight = 28;
     let blockHeights = blocks.map(b => b.height);
 
     try {
       document.body.appendChild(measurer);
       const kopEl = measurer.querySelector('._m_kop');
       if (kopEl) {
-        let kh = kopEl.getBoundingClientRect().height || kopEl.offsetHeight || 335;
+        let kh = kopEl.getBoundingClientRect().height || kopEl.offsetHeight || 340;
         const kopImg = kopEl.querySelector('img');
         if (kopImg && (kopImg.getBoundingClientRect().height || kopImg.offsetHeight) < 20) {
           kh += 105;
         }
         kopHeight = Math.max(240, Math.ceil(kh));
+      }
+
+      const ftrEl = measurer.querySelector('._m_ftr');
+      if (ftrEl) {
+        const fh = ftrEl.getBoundingClientRect().height || ftrEl.offsetHeight || 28;
+        footerHeight = Math.max(20, Math.ceil(fh));
       }
 
       const blkEls = measurer.querySelectorAll('._m_blk');
@@ -5622,7 +5647,7 @@ class CBTAdmin {
               h += (layoutCols === 2 ? 136 : 214);
             }
           });
-          return Math.max(16, Math.ceil(h));
+          return Math.max(18, Math.ceil(h + 1));
         });
       }
     } catch (e) {
@@ -5631,7 +5656,7 @@ class CBTAdmin {
       if (measurer.parentNode) measurer.parentNode.removeChild(measurer);
     }
 
-    return { kopHeight, blockHeights };
+    return { kopHeight, footerHeight, blockHeights };
   }
 
   measureImageDimensions(src) {
@@ -5996,7 +6021,7 @@ class CBTAdmin {
         sheet.style.width = '210mm';
         sheet.style.maxWidth = '210mm';
         sheet.style.minHeight = 'auto';
-        sheet.style.padding = '7.5mm 11mm';
+        sheet.style.padding = '8mm 10mm';
         sheet.style.background = '#ffffff';
         sheet.style.color = '#000000';
 
@@ -6008,7 +6033,7 @@ class CBTAdmin {
         }
 
         const pageW = 210;
-        const maxPageH = 328;
+        const maxPageH = 329;
         const naturalH = (canvas.height * pageW) / canvas.width;
         if (naturalH > maxPageH) {
           const ratio = maxPageH / naturalH;
@@ -6052,6 +6077,7 @@ class CBTAdmin {
       const paperData = this.buildExamPaperData(questionsList, options);
       const {
         layoutCols,
+        fontSizePt,
         examTitle,
         semester,
         academicYear,
@@ -6263,7 +6289,7 @@ class CBTAdmin {
               mso-paper-source: 0;
             }
             div.WordSectionKey { page: WordSectionKey; }
-            html, body { font-family: "Times New Roman", Times, serif; font-size: 10pt; line-height: 1.32; color: #000000; background: #ffffff !important; background-color: #ffffff !important; margin: 0; padding: 0; }
+            html, body { font-family: "Times New Roman", Times, serif; font-size: ${fontSizePt || 12}pt; line-height: 1.38; color: #000000; background: #ffffff !important; background-color: #ffffff !important; margin: 0; padding: 0; }
             p { margin: 0; mso-margin-top-alt: 0pt; mso-margin-bottom-alt: 0pt; }
             .WordSection1, .WordSection2, .WordSectionKey,
             .WordSection1 div, .WordSection1 p, .WordSection1 span, .WordSection1 table, .WordSection1 td, .WordSection1 th,
@@ -8285,6 +8311,7 @@ class CBTAdmin {
     const monthName = String(fmt.baMonthName || '').trim() || '..........';
     const yearNum = String(fmt.baYearNum || '').trim() || '......';
     const locationText = String(fmt.baLocationText || cfg.schoolName || 'SMP NEGERI 2 PACET').trim();
+    const subjectName = String(fmt.baSubjectName || '').trim();
     const examDesc = String(fmt.baExamDesc || title2 || 'ASESMEN NASIONAL SMP/MTS').trim();
     const timeStart = String(fmt.baTimeStart || '07:30').trim();
     const timeEnd = String(fmt.baTimeEnd || '09:30').trim();
@@ -8421,6 +8448,12 @@ class CBTAdmin {
               </tr>
               <tr>
                 <td style="padding:4px 0 3px 0;">&nbsp;</td>
+                <td style="padding:4px 6px 3px 0; vertical-align:bottom;">Mata Pelajaran</td>
+                <td style="padding:4px 3px 3px 3px; vertical-align:bottom; text-align:center;">:</td>
+                <td style="padding:4px 4px 3px 4px; border-bottom:1px solid #000000; vertical-align:bottom; font-weight:600;">${valOrNbsp(subjectName)}</td>
+              </tr>
+              <tr>
+                <td style="padding:4px 0 3px 0;">&nbsp;</td>
                 <td style="padding:4px 6px 3px 0; vertical-align:bottom;">Jumlah Peserta Seharusnya</td>
                 <td style="padding:4px 3px 3px 3px; vertical-align:bottom; text-align:center;">:</td>
                 <td style="padding:4px 4px 3px 4px; border-bottom:1px solid #000000; vertical-align:bottom;">${valOrNbsp(expectedStr)}</td>
@@ -8520,8 +8553,11 @@ class CBTAdmin {
     const docSlug = options.docType === 'seating'
       ? 'Denah_Peserta'
       : (options.docType === 'berita_acara' ? 'Berita_Acara' : 'Daftar_Peserta');
+    const subjectSlug = options.subjectLabel
+      ? String(options.subjectLabel).trim().replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '')
+      : '';
     const scopeSlug = String(options.scopeLabel || 'Ruang').replace(/[^a-z0-9]+/gi, '_');
-    const filename = `${docSlug}_${scopeSlug}_${Date.now()}.pdf`;
+    const filename = `${docSlug}${subjectSlug ? '_' + subjectSlug : ''}_${scopeSlug}_${Date.now()}.pdf`;
 
     try {
       try { window.getSelection && window.getSelection().removeAllRanges(); } catch (e) {}
@@ -8681,6 +8717,9 @@ class CBTAdmin {
       const docSlug = options.docType === 'seating'
         ? 'Denah_Peserta'
         : (options.docType === 'berita_acara' ? 'Berita_Acara' : 'Daftar_Peserta');
+      const subjectSlug = options.subjectLabel
+        ? String(options.subjectLabel).trim().replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '')
+        : '';
       const scopeSlug = String(options.scopeLabel || 'Ruang').replace(/[^a-z0-9]+/gi, '_');
       const blob = await this._prepareWordImagesAndBuildBlob(tempDiv, buildRoomWordHtml, (img, dims) => {
         const alt = String(img.getAttribute('alt') || '');
@@ -8706,7 +8745,7 @@ class CBTAdmin {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${docSlug}_${scopeSlug}_${Date.now()}.doc`;
+      a.download = `${docSlug}${subjectSlug ? '_' + subjectSlug : ''}_${scopeSlug}_${Date.now()}.doc`;
       document.body.appendChild(a);
       a.click();
       a.remove();

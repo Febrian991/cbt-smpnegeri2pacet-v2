@@ -1133,7 +1133,7 @@ html.dark .cbt-wacana-card {
 
   /* 4. CETAK NASKAH SOAL UJIAN FORMAT SEKOLAH (UKURAN F4 21cm x 33cm) */
   @page naskahF4 {
-    size: 21cm 33cm;
+    size: 210mm 330mm;
     margin: 8mm 10mm;
   }
   body.printing-questions > *:not(#printableQuestionsArea) {
@@ -1145,11 +1145,10 @@ html.dark .cbt-wacana-card {
   }
   body.printing-questions #printableQuestionsArea {
     display: block !important;
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100% !important;
-    margin: 0 !important;
+    position: static !important;
+    width: 190mm !important;
+    max-width: 190mm !important;
+    margin: 0 auto !important;
     padding: 0 !important;
     background: #ffffff !important;
     page: naskahF4;
@@ -1158,10 +1157,12 @@ html.dark .cbt-wacana-card {
     box-shadow: none !important;
     border: none !important;
     margin: 0 !important;
-    padding: 6mm 8mm !important;
+    padding: 0 !important;
     width: 100% !important;
-    max-width: none !important;
+    max-width: 190mm !important;
     min-height: auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
   body.printing-questions #printableQuestionsArea .naskah-page-break {
     page-break-before: always !important;
@@ -1175,20 +1176,19 @@ html.dark .cbt-wacana-card {
   color: #000000 !important;
   font-family: "Times New Roman", Times, Georgia, serif !important;
   box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
 }
 .naskah-paper-sheet * {
   color: #000000 !important;
   border-color: #000000;
 }
+.naskah-paper-sheet img {
+  max-width: 100%;
+  height: auto;
+}
 #questionsPaperPreviewContainer .naskah-paper-sheet {
   min-height: 330mm;
-}
-body.printing-questions #printableQuestionsArea .naskah-paper-sheet {
-  margin: 0 !important;
-  box-shadow: none !important;
-  width: 210mm !important;
-  max-width: 210mm !important;
-  padding: 7.5mm 11mm !important;
 }
 .naskah-paper-sheet .naskah-justify {
   text-align: justify;
