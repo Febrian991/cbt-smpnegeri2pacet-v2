@@ -141,6 +141,7 @@ class CBTAdmin {
       }
 
       const cleanNip = String(t.nip || '').trim();
+      const cleanOfficialNip = String(t.officialNip || '').trim();
       const cleanId = String(t.id || '').trim();
       const cleanName = String(t.name || '').trim();
       const cleanRole = String(t.role || '').trim().toLowerCase() === 'pengawas' ? 'pengawas' : 'guru';
@@ -155,6 +156,7 @@ class CBTAdmin {
           ...t,
           id: t.id || prev.id,
           nip: cleanNip || prev.nip,
+          officialNip: cleanOfficialNip || prev.officialNip || '',
           name: cleanName || prev.name,
           subject: (cleanRole === 'pengawas' && (!t.subject || String(t.subject).trim() === ''))
             ? (prev.subject || "Semua Mapel Aktif (Pengawas Ruang)")
@@ -167,6 +169,7 @@ class CBTAdmin {
         dedupMap.set(dedupKey, {
           ...t,
           nip: cleanNip,
+          officialNip: cleanOfficialNip,
           name: cleanName,
           classes: t.classes ? String(t.classes).trim().toUpperCase() : '',
           role: cleanRole
@@ -610,6 +613,107 @@ class CBTAdmin {
     return null;
   }
 
+  _extractCleanNumericNip(rawVal) {
+    let s = String(rawVal || '').trim();
+    if (!s || s === '-') return '';
+    s = s.replace(/^NIP\.?\s*[:\-]?\s*/i, '').trim();
+    const digits = s.replace(/\D/g, '');
+    if (digits.length >= 6 && /^[\d\s.\-]+$/.test(s)) {
+      return s;
+    }
+    return '';
+  }
+
+  _normalizePersonBaseName(rawName) {
+    return String(rawName || '')
+      .toLowerCase()
+      .split(',')[0]
+      .replace(/^(drs?\.|h\.|hj\.|ir\.|prof\.)\s*/gi, '')
+      .replace(/[^a-z0-9]/g, '')
+      .trim();
+  }
+
+  resolveTeacherOfficialNip(teacher) {
+    if (!teacher) return '';
+    const directOfficial = String(teacher.officialNip || '').trim();
+    if (directOfficial && directOfficial !== '-') {
+      const cleanedOfficial = directOfficial.replace(/^NIP\.?\s*[:\-]?\s*/i, '').trim();
+      if (cleanedOfficial && cleanedOfficial !== '-') return cleanedOfficial;
+    }
+
+    const fromOwnNip = this._extractCleanNumericNip(teacher.nip);
+    if (fromOwnNip) return fromOwnNip;
+
+    const allTeachers = this.getAllTeachers() || [];
+    const targetExactName = String(teacher.name || '').trim().toLowerCase();
+    const targetBaseName = this._normalizePersonBaseName(teacher.name);
+
+    if (targetExactName) {
+      const exactMatch = allTeachers.find(t =>
+        t && t.id !== teacher.id &&
+        String(t.name || '').trim().toLowerCase() === targetExactName &&
+        (String(t.officialNip || '').trim() || this._extractCleanNumericNip(t.nip))
+      );
+      if (exactMatch) {
+        const off = String(exactMatch.officialNip || '').replace(/^NIP\.?\s*[:\-]?\s*/i, '').trim();
+        return (off && off !== '-') ? off : this._extractCleanNumericNip(exactMatch.nip);
+      }
+    }
+
+    if (targetBaseName && targetBaseName.length >= 4) {
+      const baseMatch = allTeachers.find(t =>
+        t && t.id !== teacher.id &&
+        this._normalizePersonBaseName(t.name) === targetBaseName &&
+        (String(t.officialNip || '').trim() || this._extractCleanNumericNip(t.nip))
+      );
+      if (baseMatch) {
+        const off = String(baseMatch.officialNip || '').replace(/^NIP\.?\s*[:\-]?\s*/i, '').trim();
+        return (off && off !== '-') ? off : this._extractCleanNumericNip(baseMatch.nip);
+      }
+    }
+
+    return '';
+  }
+
+  getAllConfiguredPengawasRooms() {
+    const pengawasList = (this.getAllTeachers() || []).filter(t => t && this.isPengawasUser(t));
+    const roomMap = new Map();
+    const addToken = (rawTok) => {
+      const tok = String(rawTok || '').trim();
+      if (!tok || /^(semua|all|semua\s*ruang|semua\s*kelas|-)$/i.test(tok)) return;
+      if (!/^(ruang|ruangan|lab|aula|r\.?\s*\d|\d{1,2}$)/i.test(tok)) return;
+      let display = tok;
+      if (/^\d{1,2}$/.test(tok)) {
+        display = `Ruang ${parseInt(tok, 10)}`;
+      } else if (/^r\.?\s*0*(\d+)$/i.test(tok)) {
+        const m = tok.match(/^r\.?\s*0*(\d+)$/i);
+        display = `Ruang ${parseInt(m[1], 10)}`;
+      } else {
+        display = tok.replace(/^ruang(?:an)?\s*/i, 'Ruang ').replace(/\s+/g, ' ').trim();
+      }
+      const key = this.normalizeRoomKey(display);
+      if (key && !roomMap.has(key)) {
+        roomMap.set(key, display);
+      }
+    };
+
+    pengawasList.forEach(t => {
+      if (t.classes) {
+        String(t.classes).split(/[,;/]+/).forEach(addToken);
+      }
+      const sched = this.normalizePengawasRoomSchedule(t.roomSchedule);
+      Object.values(sched).forEach(val => {
+        String(val || '').split(/[,;/]+/).forEach(addToken);
+      });
+    });
+
+    const list = Array.from(roomMap.values());
+    if (typeof window !== 'undefined' && window.studentManager && typeof window.studentManager.compareRoomNames === 'function') {
+      return list.sort((a, b) => window.studentManager.compareRoomNames(a, b));
+    }
+    return list.sort((a, b) => String(a).localeCompare(String(b), 'id', { numeric: true }));
+  }
+
   searchTeachers(query = "", roleFilter = "ALL") {
     const q = String(query || "").trim().toLowerCase();
     const rf = String(roleFilter || "ALL").trim().toLowerCase();
@@ -628,9 +732,10 @@ class CBTAdmin {
     });
   }
 
-  addTeacher({ name, nip, subject, classes, pin, role = "guru", roomSchedule = null }) {
+  addTeacher({ name, nip, officialNip = "", subject, classes, pin, role = "guru", roomSchedule = null }) {
     const cleanName = String(name || "").trim();
     const cleanNip = String(nip || "").trim();
+    const cleanOfficialNip = String(officialNip || "").trim();
     const cleanRole = String(role || "guru").trim().toLowerCase() === "pengawas" ? "pengawas" : "guru";
     let cleanSubject = String(subject || "").trim();
     if (cleanRole === "pengawas" && !cleanSubject) {
@@ -672,6 +777,7 @@ class CBTAdmin {
     const newTeacher = {
       id: newId,
       nip: cleanNip,
+      officialNip: cleanOfficialNip,
       name: cleanName,
       subject: cleanSubject,
       classes: cleanClasses,
@@ -701,7 +807,7 @@ class CBTAdmin {
     return { success: true, message: `Akun ${teacher.name} berhasil dihapus.` };
   }
 
-  updateTeacherProfile(teacherId, { name, nip, subject, classes, pin, role, roomSchedule }) {
+  updateTeacherProfile(teacherId, { name, nip, officialNip, subject, classes, pin, role, roomSchedule }) {
     const target = this.teachers.find(t => t.id === teacherId);
     if (!target) {
       return { success: false, message: "Data guru tidak ditemukan!" };
@@ -747,10 +853,12 @@ class CBTAdmin {
         if (nextRole === 'pengawas' && !nextSubject) {
           nextSubject = t.subject || "Semua Mapel Aktif (Pengawas Ruang)";
         }
+        const nextOfficialNip = officialNip !== undefined ? String(officialNip).trim() : (t.officialNip || '');
         const nextTeacherObj = {
           ...t,
           name: name ? String(name).trim() : t.name,
           nip: nextNip,
+          officialNip: nextOfficialNip,
           subject: nextSubject,
           classes: classes !== undefined ? String(classes).trim().toUpperCase() : (t.classes || ""),
           role: nextRole,
@@ -3481,6 +3589,480 @@ class CBTAdmin {
       console.error("Gagal parse Excel guru/pengawas:", err);
       return { success: false, message: "Format Excel tidak dapat dibaca: " + err.message };
     }
+  }
+
+  // ===================== IMPORT / EXPORT / DOWNLOAD JADWAL PENGAWAS =====================
+  getPengawasScheduleRowsSnapshot(overrideRows = null) {
+    if (Array.isArray(overrideRows) && overrideRows.length > 0) {
+      return overrideRows.map(r => ({
+        id: r.id || '',
+        loginId: String(r.loginId || r.nip || '').trim(),
+        name: String(r.name || '').trim(),
+        officialNip: String(r.officialNip || '').trim(),
+        classes: String(r.classes !== undefined ? r.classes : (r.fixedRoom || '')).trim().toUpperCase(),
+        roomSchedule: this.normalizePengawasRoomSchedule(r.roomSchedule || r.schedule || r)
+      }));
+    }
+    const pengawasList = (this.getAllTeachers() || []).filter(t => t && this.isPengawasUser(t));
+    return pengawasList.map(t => ({
+      id: t.id || '',
+      loginId: String(t.nip || '').trim(),
+      name: String(t.name || '').trim(),
+      officialNip: this.resolveTeacherOfficialNip(t) || String(t.officialNip || '').trim(),
+      classes: String(t.classes || '').trim().toUpperCase(),
+      roomSchedule: this.normalizePengawasRoomSchedule(t.roomSchedule)
+    }));
+  }
+
+  downloadPengawasScheduleTemplateExcel() {
+    if (typeof XLSX === 'undefined') {
+      alert("Pustaka SheetJS (Excel) belum dimuat. Periksa koneksi internet.");
+      return;
+    }
+    const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const currentRows = this.getPengawasScheduleRowsSnapshot();
+    let dataRows = [];
+    if (currentRows.length > 0) {
+      dataRows = currentRows.map(r => [
+        r.loginId,
+        r.name,
+        r.officialNip || '',
+        r.classes || '',
+        ...days.map(d => (r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : '')
+      ]);
+    } else {
+      dataRows = [
+        ['pengawas_1', 'Kurniawan, SST', '198501012010011001', '', 'Ruang 1', 'Ruang 2', 'Ruang 3', 'Ruang 4', 'Ruang 5', ''],
+        ['pengawas_2', 'Siti Aminah, S.Pd.', '198704122011012003', '', 'Ruang 2', 'Ruang 3', 'Ruang 4', 'Ruang 5', 'Ruang 1', '']
+      ];
+    }
+
+    const headers = [
+      ["FORMAT JADWAL PENGAWAS RUANG UJIAN (SENIN – SABTU) - SMP NEGERI 2 PACET"],
+      ["Petunjuk: Jangan ubah judul kolom di baris ke-3. Isi ID Login Pengawas (atau Nama) beserta NIP Resmi (otomatis masuk Berita Acara) dan Ruang tiap hari (misal: Ruang 1, Ruang 2, atau 7A)."],
+      [
+        "ID Login Pengawas (Wajib)",
+        "Nama Lengkap Pengawas",
+        "NIP Resmi (Untuk Berita Acara)",
+        "Ruang Tetap (Opsional)",
+        "Senin",
+        "Selasa",
+        "Rabu",
+        "Kamis",
+        "Jumat",
+        "Sabtu"
+      ],
+      ...dataRows
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(headers);
+    ws['!cols'] = [
+      { wch: 24 }, { wch: 30 }, { wch: 26 }, { wch: 20 },
+      { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, "Jadwal Pengawas");
+    XLSX.writeFile(wb, "Format_Jadwal_Pengawas_CBT.xlsx");
+  }
+
+  exportPengawasScheduleExcel(overrideRows = null) {
+    if (typeof XLSX === 'undefined') {
+      alert("Pustaka SheetJS (Excel) belum dimuat. Periksa koneksi internet.");
+      return;
+    }
+    const rows = this.getPengawasScheduleRowsSnapshot(overrideRows);
+    if (rows.length === 0) {
+      alert("Belum ada data Pengawas Ruang untuk diexport.");
+      return;
+    }
+    const cfg = this.getSchoolConfig();
+    const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const aoa = [
+      [`JADWAL PENGAWAS RUANG UJIAN - ${String(cfg.schoolName || 'SMP NEGERI 2 PACET').toUpperCase()}`],
+      [`Diekspor pada ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`],
+      ["ID Login Pengawas", "Nama Lengkap Pengawas", "NIP Resmi (Berita Acara)", "Ruang Tetap", ...days],
+      ...rows.map(r => [
+        r.loginId,
+        r.name,
+        r.officialNip || '-',
+        r.classes || '',
+        ...days.map(d => (r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : '')
+      ])
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+      { wch: 24 }, { wch: 30 }, { wch: 26 }, { wch: 20 },
+      { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, "Jadwal Pengawas");
+    const slug = String(cfg.schoolName || 'SMPN2Pacet').replace(/[^a-z0-9]+/gi, '_');
+    XLSX.writeFile(wb, `Jadwal_Pengawas_${slug}_${Date.now()}.xlsx`);
+  }
+
+  importPengawasScheduleFromExcel(arrayBuffer) {
+    if (typeof XLSX === 'undefined') {
+      return { success: false, message: "Pustaka SheetJS (Excel) tidak tersedia." };
+    }
+    try {
+      const data = new Uint8Array(arrayBuffer);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheet = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheet];
+      const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+      if (!rows || rows.length < 2) {
+        return { success: false, message: "File Excel kosong atau format tidak sesuai." };
+      }
+
+      let headerIdx = -1;
+      for (let i = 0; i < Math.min(10, rows.length); i++) {
+        const line = (rows[i] || []).join(' ').toLowerCase();
+        if (line.includes('senin') || line.includes('selasa') || line.includes('id login') || line.includes('nama')) {
+          headerIdx = i;
+          break;
+        }
+      }
+      if (headerIdx === -1) {
+        return { success: false, message: "Header kolom Jadwal Pengawas (ID Login / Nama / Senin–Sabtu) tidak ditemukan." };
+      }
+
+      const headerCells = (rows[headerIdx] || []).map(c => String(c || '').trim().toLowerCase());
+      const findCol = (patterns, excluded = []) => {
+        for (const p of patterns) {
+          const idx = headerCells.findIndex((h, i) => !excluded.includes(i) && h.includes(p));
+          if (idx !== -1) return idx;
+        }
+        return -1;
+      };
+
+      const loginIdx = findCol(['id login', 'username', 'id pengguna', 'id / nip']);
+      const nameIdx = findCol(['nama'], loginIdx >= 0 ? [loginIdx] : []);
+      const officialNipIdx = findCol(['nip resmi', 'berita acara', 'nip'], [loginIdx, nameIdx].filter(x => x >= 0));
+      const effectiveLoginIdx = loginIdx >= 0 ? loginIdx : (officialNipIdx >= 0 ? -1 : 0);
+      const fixedRoomIdx = findCol(['ruang tetap', 'ruang / kelas', 'tetap'], [effectiveLoginIdx, nameIdx, officialNipIdx].filter(x => x >= 0));
+      const dayCols = {
+        Senin: findCol(['senin']),
+        Selasa: findCol(['selasa']),
+        Rabu: findCol(['rabu']),
+        Kamis: findCol(['kamis']),
+        Jumat: findCol(['jumat', "jum'at"]),
+        Sabtu: findCol(['sabtu'])
+      };
+
+      const dataRows = rows.slice(headerIdx + 1);
+      let updatedCount = 0;
+      let createdCount = 0;
+
+      dataRows.forEach(row => {
+        if (!row || row.length === 0) return;
+        const rawLogin = effectiveLoginIdx >= 0 ? String(row[effectiveLoginIdx] || '').trim() : '';
+        const rawName = nameIdx >= 0 ? String(row[nameIdx] || '').trim() : '';
+        const rawOfficialNip = officialNipIdx >= 0 ? String(row[officialNipIdx] || '').trim() : '';
+        const rawFixed = fixedRoomIdx >= 0 ? String(row[fixedRoomIdx] || '').trim().toUpperCase() : '';
+
+        if (!rawLogin && !rawName && !rawOfficialNip) return;
+
+        const nextSchedRaw = {};
+        Object.entries(dayCols).forEach(([dayName, colIdx]) => {
+          if (colIdx >= 0 && row[colIdx] !== undefined && row[colIdx] !== null) {
+            const val = String(row[colIdx] || '').trim().toUpperCase();
+            if (val && val !== '-') nextSchedRaw[dayName] = val;
+          }
+        });
+        const normSched = this.normalizePengawasRoomSchedule(nextSchedRaw);
+
+        const loginKey = (rawLogin || rawOfficialNip).toLowerCase();
+        const nameKey = rawName.toLowerCase();
+        let target = this.teachers.find(t =>
+          this.isPengawasUser(t) && (
+            (loginKey && String(t.nip || '').trim().toLowerCase() === loginKey) ||
+            (nameKey && String(t.name || '').trim().toLowerCase() === nameKey)
+          )
+        );
+
+        if (target) {
+          if (rawName) target.name = rawName;
+          if (officialNipIdx >= 0) {
+            target.officialNip = (rawOfficialNip === '-') ? '' : rawOfficialNip;
+          }
+          if (fixedRoomIdx >= 0) {
+            target.classes = (rawFixed === '-') ? '' : rawFixed;
+          }
+          if (Object.keys(normSched).length > 0) {
+            target.roomSchedule = normSched;
+          } else if (Object.values(dayCols).some(c => c >= 0)) {
+            delete target.roomSchedule;
+          }
+          updatedCount++;
+        } else if (rawName || loginKey) {
+          const cleanLogin = rawLogin || rawOfficialNip || (`pengawas_${Date.now().toString().slice(-4)}_${createdCount + 1}`);
+          const cleanName = rawName || cleanLogin;
+          const cleanOfficial = (rawOfficialNip && rawOfficialNip !== '-') ? rawOfficialNip : this._extractCleanNumericNip(cleanLogin);
+          const newObj = {
+            id: `pengawas_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            nip: cleanLogin,
+            officialNip: cleanOfficial,
+            name: cleanName,
+            subject: "Semua Mapel Aktif (Pengawas Ruang)",
+            classes: rawFixed === '-' ? '' : rawFixed,
+            role: 'pengawas',
+            pin: 'pengawas123'
+          };
+          if (Object.keys(normSched).length > 0) {
+            newObj.roomSchedule = normSched;
+          }
+          this.teachers.push(newObj);
+          createdCount++;
+        }
+      });
+
+      this.saveTeachers(this.teachers);
+      return { success: true, updatedCount, createdCount, total: updatedCount + createdCount };
+    } catch (err) {
+      console.error("Gagal import jadwal pengawas:", err);
+      return { success: false, message: "Format Excel tidak dapat dibaca: " + (err && err.message ? err.message : 'Error') };
+    }
+  }
+
+  buildPengawasScheduleDocumentHtml(overrideRows = null) {
+    const cfg = this.getSchoolConfig();
+    const rows = this.getPengawasScheduleRowsSnapshot(overrideRows);
+    const examCfg = (typeof window !== 'undefined' && window.examEngine && window.examEngine.config) ? window.examEngine.config : {};
+    const examTitle = String(examCfg.examTitle || 'ASESMEN SUMATIF AKHIR SEMESTER').trim().toUpperCase();
+    const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    const customKopImg = String(cfg.kopSuratImage || '').trim();
+    const logoLeftHtml = cfg.logoLeft
+      ? `<img src="${cfg.logoLeft}" alt="Logo Kiri" style="width:58px; height:58px; object-fit:contain; display:block;">`
+      : '';
+    const logoRightHtml = cfg.logoRight
+      ? `<img src="${cfg.logoRight}" alt="Logo Kanan" style="width:58px; height:58px; object-fit:contain; display:block;">`
+      : '';
+
+    const kopHtml = customKopImg
+      ? `<div style="width:100%; margin:0 0 8px 0; text-align:center;"><img src="${customKopImg}" alt="Kop Surat Sekolah" style="width:100%; max-height:100px; height:auto; object-fit:contain; display:block; margin:0 auto;"></div>`
+      : `
+        <table style="width:100%; border-collapse:collapse; margin-bottom:6px;">
+          <tbody>
+            <tr>
+              <td style="width:66px; vertical-align:middle; text-align:left;">${logoLeftHtml}</td>
+              <td style="vertical-align:middle; text-align:center;">
+                <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:#1e293b;">${this.escapePrintHtml(cfg.schoolSubtitle || 'PEMERINTAH KABUPATEN CIANJUR')}</div>
+                <div style="font-size:16px; font-weight:900; text-transform:uppercase; color:#000000;">${this.escapePrintHtml(cfg.schoolName || 'SMP NEGERI 2 PACET')}</div>
+                <div style="font-size:9.5px; color:#334155;">${this.escapePrintHtml(cfg.schoolAddress || '')}</div>
+              </td>
+              <td style="width:66px; vertical-align:middle; text-align:right;">${logoRightHtml}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="border-top:2.5px solid #000000; border-bottom:1px solid #000000; height:2px; margin-bottom:10px;"></div>
+      `;
+
+    const tableRowsHtml = rows.length > 0
+      ? rows.map((r, idx) => `
+          <tr>
+            <td style="border:1px solid #000000; padding:5px 6px; text-align:center; font-size:10.5px;">${idx + 1}</td>
+            <td style="border:1px solid #000000; padding:5px 7px; font-size:10.5px; font-weight:700;">${this.escapePrintHtml(r.name || '-')}</td>
+            <td style="border:1px solid #000000; padding:5px 6px; font-size:10px; font-family:monospace;">${this.escapePrintHtml(r.officialNip || '-')}</td>
+            <td style="border:1px solid #000000; padding:5px 6px; text-align:center; font-size:10px;">${this.escapePrintHtml(r.classes || '-')}</td>
+            ${days.map(d => `<td style="border:1px solid #000000; padding:5px 4px; text-align:center; font-size:10px; font-weight:600;">${this.escapePrintHtml((r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : '-')}</td>`).join('')}
+          </tr>
+        `).join('')
+      : `<tr><td colspan="10" style="border:1px solid #000000; padding:14px; text-align:center; font-size:11px;">Belum ada data pengawas ruang.</td></tr>`;
+
+    const signCity = this.escapePrintHtml(cfg.city || 'Pacet');
+    const signDate = this.escapePrintHtml(cfg.date || new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
+    const hmName = this.escapePrintHtml(cfg.headmasterName || '.........................');
+    const hmNip = this.escapePrintHtml(cfg.headmasterNip || '-');
+    const footerNote = this.getPrintFooterNoteHtml('margin-top:16px;');
+
+    return `
+      <div class="room-doc-paper-sheet" style="width:210mm; min-height:297mm; margin:0 auto; padding:10mm 12mm; background:#ffffff; color:#000000; font-family:Arial, Helvetica, sans-serif; box-sizing:border-box;">
+        ${kopHtml}
+        <div style="text-align:center; margin-bottom:12px;">
+          <div style="font-size:13px; font-weight:800; text-transform:uppercase;">JADWAL PENGAWAS RUANG UJIAN (SENIN – SABTU)</div>
+          <div style="font-size:11.5px; font-weight:700; text-transform:uppercase; margin-top:2px;">${this.escapePrintHtml(examTitle)}</div>
+        </div>
+        <table style="width:100%; border-collapse:collapse; margin-bottom:14px;">
+          <thead>
+            <tr style="background:#f1f5f9;">
+              <th style="border:1px solid #000000; padding:6px 4px; font-size:10px; width:28px; text-align:center;">No</th>
+              <th style="border:1px solid #000000; padding:6px 6px; font-size:10px; text-align:left;">Nama Pengawas</th>
+              <th style="border:1px solid #000000; padding:6px 6px; font-size:10px; width:115px; text-align:left;">NIP</th>
+              <th style="border:1px solid #000000; padding:6px 4px; font-size:10px; width:68px; text-align:center;">Ruang Tetap</th>
+              ${days.map(d => `<th style="border:1px solid #000000; padding:6px 4px; font-size:10px; width:56px; text-align:center;">${d}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>${tableRowsHtml}</tbody>
+        </table>
+        <table style="width:100%; border-collapse:collapse; margin-top:14px;">
+          <tbody>
+            <tr>
+              <td style="width:58%; vertical-align:top; font-size:9.5px; color:#334155;">
+                <div><strong>Keterangan:</strong></div>
+                <div>- Pengawas ruang wajib hadir 15 menit sebelum ujian dimulai.</div>
+                <div>- Nama &amp; NIP pada jadwal ini otomatis tersinkron ke Berita Acara &amp; Daftar Hadir ruang terkait.</div>
+              </td>
+              <td style="width:42%; vertical-align:top; font-size:11px; text-align:left; padding-left:20px;">
+                <div>${signCity}, ${signDate}</div>
+                <div>Kepala Sekolah,</div>
+                <div style="height:48px;"></div>
+                <div style="font-weight:700; text-decoration:underline;">${hmName}</div>
+                <div>NIP. ${hmNip}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        ${footerNote}
+      </div>
+    `;
+  }
+
+  async downloadPengawasSchedulePdf(overrideRows = null) {
+    const html = this.buildPengawasScheduleDocumentHtml(overrideRows);
+    if (typeof html2pdf === 'undefined') {
+      this.printPengawasSchedule(overrideRows);
+      return;
+    }
+    const btnPdf = document.getElementById('btnDownloadPengawasSchedulePdf');
+    const prevHtml = btnPdf ? btnPdf.innerHTML : '';
+    if (btnPdf) {
+      btnPdf.disabled = true;
+      btnPdf.innerHTML = '<span>⏳ Membuat PDF...</span>';
+    }
+    const prevScrollX = window.scrollX || window.pageXOffset || 0;
+    const prevScrollY = window.scrollY || window.pageYOffset || 0;
+    try {
+      const cfg = this.getSchoolConfig();
+      const slug = String(cfg.schoolName || 'SMPN2Pacet').replace(/[^a-z0-9]+/gi, '_');
+      const filename = `Jadwal_Pengawas_Ruang_${slug}_${Date.now()}.pdf`;
+      const sheetOpt = {
+        margin: [0, 0, 0, 0],
+        filename,
+        image: { type: 'png' },
+        html2canvas: {
+          scale: 2.2,
+          useCORS: true,
+          letterRendering: true,
+          scrollX: 0,
+          scrollY: 0,
+          backgroundColor: '#ffffff',
+          onclone: (clonedDoc) => {
+            clonedDoc.documentElement.classList.remove('dark');
+            if (clonedDoc.body) {
+              clonedDoc.body.classList.remove('dark');
+              clonedDoc.body.style.background = '#ffffff';
+              clonedDoc.body.style.color = '#000000';
+            }
+            const container = clonedDoc.querySelector('.html2pdf__container');
+            if (container) {
+              container.style.left = '0px';
+              container.style.top = '0px';
+              container.style.margin = '0px';
+            }
+          }
+        },
+        jsPDF: { unit: 'mm', format: [210, 297], orientation: 'portrait' }
+      };
+      const canvas = await html2pdf().set(sheetOpt).from(html).toCanvas().get('canvas');
+      const pdfDoc = await html2pdf().set(sheetOpt).from('<div style="width:10px;height:10px;background:#ffffff;"></div>').toPdf().get('pdf');
+      const imgData = canvas.toDataURL('image/png');
+      const pageW = 210;
+      const maxPageH = 295;
+      const naturalH = (canvas.height * pageW) / canvas.width;
+      if (naturalH > maxPageH) {
+        const ratio = maxPageH / naturalH;
+        const fitW = pageW * ratio;
+        pdfDoc.addImage(imgData, 'PNG', (pageW - fitW) / 2, 0, fitW, maxPageH, undefined, 'FAST');
+      } else {
+        pdfDoc.addImage(imgData, 'PNG', 0, 0, pageW, naturalH, undefined, 'FAST');
+      }
+      pdfDoc.save(filename);
+    } catch (err) {
+      console.error("Gagal export PDF Jadwal Pengawas:", err);
+      alert("Gagal mengunduh PDF Jadwal Pengawas: " + (err && err.message ? err.message : 'Error'));
+    } finally {
+      window.scrollTo(prevScrollX, prevScrollY);
+      if (btnPdf) {
+        btnPdf.disabled = false;
+        btnPdf.innerHTML = prevHtml;
+      }
+    }
+  }
+
+  async downloadPengawasScheduleWord(overrideRows = null) {
+    const html = this.buildPengawasScheduleDocumentHtml(overrideRows);
+    const btnWord = document.getElementById('btnDownloadPengawasScheduleWord');
+    const prevHtml = btnWord ? btnWord.innerHTML : '';
+    if (btnWord) {
+      btnWord.disabled = true;
+      btnWord.innerHTML = '<span>⏳ Membuat Word...</span>';
+    }
+    try {
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = html;
+      const sheet = tempDiv.querySelector('.room-doc-paper-sheet');
+      if (sheet) {
+        sheet.style.width = '100%';
+        sheet.style.padding = '0';
+        sheet.style.margin = '0';
+        sheet.style.minHeight = 'auto';
+      }
+      const buildWord = (innerHtml) => `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office"
+              xmlns:w="urn:schemas-microsoft-com:office:word"
+              xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="utf-8">
+          <title>Jadwal Pengawas Ruang Ujian</title>
+          <style>
+            @page Section1 { size: 21.0cm 29.7cm; mso-page-orientation: portrait; margin: 1.0cm 1.2cm; }
+            div.Section1 { page: Section1; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #000000; background: #ffffff; }
+          </style>
+        </head>
+        <body><div class="Section1">${innerHtml}</div></body>
+        </html>
+      `;
+      const blob = await this._prepareWordImagesAndBuildBlob(tempDiv, buildWord, (img, dims) => {
+        const alt = String(img.getAttribute('alt') || '');
+        const natW = dims.width || 700;
+        const natH = dims.height || 150;
+        if (alt === 'Kop Surat Sekolah') {
+          const ratio = Math.min(640 / natW, 95 / natH, 1);
+          img.setAttribute('width', String(Math.round(natW * ratio)));
+          img.setAttribute('height', String(Math.round(natH * ratio)));
+        } else {
+          img.setAttribute('width', '54');
+          img.setAttribute('height', '54');
+        }
+      });
+      const cfg = this.getSchoolConfig();
+      const slug = String(cfg.schoolName || 'SMPN2Pacet').replace(/[^a-z0-9]+/gi, '_');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Jadwal_Pengawas_Ruang_${slug}_${Date.now()}.doc`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error("Gagal export Word Jadwal Pengawas:", err);
+      alert("Gagal mengunduh file Word: " + (err && err.message ? err.message : 'Error'));
+    } finally {
+      if (btnWord) {
+        btnWord.disabled = false;
+        btnWord.innerHTML = prevHtml;
+      }
+    }
+  }
+
+  printPengawasSchedule(overrideRows = null) {
+    const html = this.buildPengawasScheduleDocumentHtml(overrideRows);
+    this.printRoomDocsDirect(html);
   }
 
   // ===================== JADWAL UJIAN & AKTIFKAN MAPEL (KHUSUS ADMIN) =====================
@@ -8640,8 +9222,14 @@ class CBTAdmin {
         const matchedP = this.resolvePengawasForRoomAndDay(grp.roomLabel || roomLabel, dayName);
         if (matchedP) {
           resolvedRole2Name = matchedP.name || '';
-          const cleanNip = String(matchedP.nip || '').trim();
-          resolvedRole2Nip = /^\d[\d\s.\-]{5,}$/.test(cleanNip) ? cleanNip : '-';
+          const syncedOfficialNip = this.resolveTeacherOfficialNip(matchedP);
+          if (syncedOfficialNip) {
+            resolvedRole2Nip = syncedOfficialNip;
+          } else if (role2NipManual && role2NipManual !== '-') {
+            resolvedRole2Nip = role2NipManual;
+          } else {
+            resolvedRole2Nip = '-';
+          }
         }
       }
 

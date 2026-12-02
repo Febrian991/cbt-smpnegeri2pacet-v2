@@ -85,7 +85,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (savedTab) {
         switchAdminTab(savedTab);
       }
-      if (!window.cbtAdmin.isSuperAdminUser()) {
+      const needsInitialCloudRoster = !window.studentManager
+        || window.studentManager.getStudentCount() <= 15
+        || (typeof window.studentManager.getAllRooms === 'function' && window.studentManager.getAllRooms().length === 0);
+      if (!window.cbtAdmin.isSuperAdminUser() || needsInitialCloudRoster) {
         syncFromCloud(false, { publicOnly: false });
       }
       return;
@@ -236,6 +239,9 @@ document.addEventListener('DOMContentLoaded', () => {
           renderConfigInfoOnLogin();
           if (viewAdmin && !viewAdmin.classList.contains('hidden')) {
             renderAdminDashboard();
+          }
+          if (typeof refreshOpenAdminDocsAfterCloudSync === 'function') {
+            refreshOpenAdminDocsAfterCloudSync();
           }
           return true;
         }
@@ -12092,8 +12098,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (attPengawasPreset) attPengawasPreset.value = matched.id;
       if (nameEl) nameEl.value = matched.name || '';
       if (nipEl) {
-        const cleanNip = String(matched.nip || '').trim();
-        nipEl.value = /^\d[\d\s.\-]{5,}$/.test(cleanNip) ? cleanNip : '';
+        const resolvedNip = typeof window.cbtAdmin.resolveTeacherOfficialNip === 'function'
+          ? window.cbtAdmin.resolveTeacherOfficialNip(matched)
+          : String(matched.nip || '').trim();
+        nipEl.value = resolvedNip || '';
       }
     } else {
       if (attPengawasPreset) attPengawasPreset.value = '';
@@ -12197,14 +12205,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const matchedP = window.cbtAdmin && typeof window.cbtAdmin.resolvePengawasForRoomAndDay === 'function'
           ? window.cbtAdmin.resolvePengawasForRoomAndDay(`ROOM:${rm}`, dayTextVal)
           : null;
-        const cleanNip = matchedP ? String(matchedP.nip || '').trim() : '';
+        const resolvedNip = window.cbtAdmin && typeof window.cbtAdmin.resolveTeacherOfficialNip === 'function'
+          ? window.cbtAdmin.resolveTeacherOfficialNip(matchedP)
+          : (matchedP ? String(matchedP.nip || '').trim() : '');
         return {
           roomLabel: rm,
           serverRoom: rm,
           isMixedRoom: true,
           students: rmStudents,
           pengawasName: matchedP ? (matchedP.name || '') : '',
-          pengawasNip: /^\d[\d\s.\-]{5,}$/.test(cleanNip) ? cleanNip : ''
+          pengawasNip: resolvedNip || ''
         };
       });
       students = roomGroups.flatMap(g => g.students);
@@ -12300,6 +12310,63 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function populateAttClassFilterOptions(preferredClass = null) {
+    if (!attClassFilter || !window.studentManager) return;
+    const allStudents = window.studentManager.getAllStudents();
+    const { studentRooms, effectiveRooms } = getEffectiveExamRoomsForDocs();
+    const classes = window.studentManager.getAllClasses();
+    let optHtml = '';
+    if (effectiveRooms.length > 0) {
+      optHtml += `<option value="ALL_ROOMS">🏫 Semua Ruang Ujian (${effectiveRooms.length} Ruang • Pengawas Per Ruang)</option>`;
+      const grpLabel = studentRooms.length > 0
+        ? '🚪 Berdasarkan Ruang Ujian (Campur Kelas)'
+        : '🚪 Daftar Ruang Ujian (Dari Jadwal Pengawas)';
+      optHtml += `<optgroup label="${grpLabel}">`;
+      effectiveRooms.forEach(rm => {
+        const members = window.studentManager.getStudentsByRoom(rm);
+        const gradeNums = [...new Set(members.map(m => {
+          const gm = String(m.class || '').match(/^(VIII|VII|IX|\d+)/i);
+          return gm ? gm[1].toUpperCase() : String(m.class || '');
+        }).filter(Boolean))].sort().join(',');
+        optHtml += `<option value="ROOM:${escapeHtmlSafe(rm)}">🏫 ${escapeHtmlSafe(rm)} (${members.length} Siswa${gradeNums ? ` • Kls ${escapeHtmlSafe(gradeNums)}` : ''})</option>`;
+      });
+      optHtml += '</optgroup>';
+    }
+    if (classes.length > 0) {
+      optHtml += (effectiveRooms.length > 0 ? '<optgroup label="🎓 Berdasarkan Kelas Asli">' : '');
+      classes.forEach(c => {
+        const count = allStudents.filter(s => String(s.class || '').trim().toUpperCase() === String(c).trim().toUpperCase()).length;
+        optHtml += `<option value="${escapeHtmlSafe(c)}">Kelas ${escapeHtmlSafe(c)} (${count} Siswa)</option>`;
+      });
+      optHtml += (effectiveRooms.length > 0 ? '</optgroup>' : '');
+    }
+    optHtml += `<option value="ALL">Semua Peserta (${allStudents.length} Siswa)</option>`;
+    attClassFilter.innerHTML = optHtml;
+
+    if (preferredClass === 'ALL_ROOMS' && effectiveRooms.length > 0) {
+      attClassFilter.value = 'ALL_ROOMS';
+    } else if (preferredClass && preferredClass !== 'ALL') {
+      if (String(preferredClass).startsWith('ROOM:')) {
+        const rmName = String(preferredClass).slice(5);
+        const matchedRoom = effectiveRooms.find(r => window.studentManager.matchesRoom(r, rmName));
+        attClassFilter.value = matchedRoom ? `ROOM:${matchedRoom}` : (effectiveRooms.length > 0 ? `ROOM:${effectiveRooms[0]}` : 'ALL');
+      } else if (effectiveRooms.some(r => window.studentManager.matchesRoom(r, preferredClass))) {
+        const matchedRoom = effectiveRooms.find(r => window.studentManager.matchesRoom(r, preferredClass));
+        attClassFilter.value = `ROOM:${matchedRoom}`;
+      } else if (classes.some(c => String(c).toUpperCase() === String(preferredClass).toUpperCase()) && studentRooms.length === 0 && effectiveRooms.length === 0) {
+        attClassFilter.value = classes.find(c => String(c).toUpperCase() === String(preferredClass).toUpperCase());
+      } else {
+        attClassFilter.value = effectiveRooms.length > 0 ? `ROOM:${effectiveRooms[0]}` : (classes[0] || 'ALL');
+      }
+    } else if (effectiveRooms.length > 0) {
+      attClassFilter.value = `ROOM:${effectiveRooms[0]}`;
+    } else if (classes.length > 0) {
+      attClassFilter.value = classes[0];
+    } else {
+      attClassFilter.value = 'ALL';
+    }
+  }
+
   function openAttendanceSheetModal(preferredClass = null, preferredSubject = null) {
     if (!modalAttendanceSheet || !window.cbtAdmin || !window.studentManager) return;
     const allStudents = window.studentManager.getAllStudents();
@@ -12313,57 +12380,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const examCfg = window.examEngine ? window.examEngine.config : {};
 
     // Isi dropdown ruang ujian & kelas
-    const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
-    const classes = window.studentManager.getAllClasses();
-    if (attClassFilter) {
-      let optHtml = '';
-      if (rooms.length > 0) {
-        optHtml += `<option value="ALL_ROOMS">🏫 Semua Ruang Ujian (${rooms.length} Ruang • Pengawas Per Ruang)</option>`;
-        optHtml += '<optgroup label="🚪 Berdasarkan Ruang Ujian (Campur Kelas)">';
-        rooms.forEach(rm => {
-          const members = window.studentManager.getStudentsByRoom(rm);
-          const gradeNums = [...new Set(members.map(m => {
-            const gm = String(m.class || '').match(/^(VIII|VII|IX|\d+)/i);
-            return gm ? gm[1].toUpperCase() : String(m.class || '');
-          }).filter(Boolean))].sort().join(',');
-          optHtml += `<option value="ROOM:${escapeHtmlSafe(rm)}">🏫 ${escapeHtmlSafe(rm)} (${members.length} Siswa${gradeNums ? ` • Kls ${escapeHtmlSafe(gradeNums)}` : ''})</option>`;
-        });
-        optHtml += '</optgroup>';
-      }
-      if (classes.length > 0) {
-        optHtml += (rooms.length > 0 ? '<optgroup label="🎓 Berdasarkan Kelas Asli">' : '');
-        classes.forEach(c => {
-          const count = allStudents.filter(s => String(s.class || '').trim().toUpperCase() === String(c).trim().toUpperCase()).length;
-          optHtml += `<option value="${escapeHtmlSafe(c)}">Kelas ${escapeHtmlSafe(c)} (${count} Siswa)</option>`;
-        });
-        optHtml += (rooms.length > 0 ? '</optgroup>' : '');
-      }
-      optHtml += `<option value="ALL">Semua Peserta (${allStudents.length} Siswa)</option>`;
-      attClassFilter.innerHTML = optHtml;
-
-      if (preferredClass === 'ALL_ROOMS' && rooms.length > 0) {
-        attClassFilter.value = 'ALL_ROOMS';
-      } else if (preferredClass && preferredClass !== 'ALL') {
-        if (String(preferredClass).startsWith('ROOM:')) {
-          const rmName = String(preferredClass).slice(5);
-          const matchedRoom = rooms.find(r => window.studentManager.matchesRoom(r, rmName));
-          attClassFilter.value = matchedRoom ? `ROOM:${matchedRoom}` : (rooms.length > 0 ? `ROOM:${rooms[0]}` : 'ALL');
-        } else if (rooms.some(r => window.studentManager.matchesRoom(r, preferredClass))) {
-          const matchedRoom = rooms.find(r => window.studentManager.matchesRoom(r, preferredClass));
-          attClassFilter.value = `ROOM:${matchedRoom}`;
-        } else if (classes.some(c => String(c).toUpperCase() === String(preferredClass).toUpperCase())) {
-          attClassFilter.value = classes.find(c => String(c).toUpperCase() === String(preferredClass).toUpperCase());
-        } else {
-          attClassFilter.value = rooms.length > 0 ? `ROOM:${rooms[0]}` : (classes[0] || 'ALL');
-        }
-      } else if (rooms.length > 0) {
-        attClassFilter.value = `ROOM:${rooms[0]}`;
-      } else if (classes.length > 0) {
-        attClassFilter.value = classes[0];
-      } else {
-        attClassFilter.value = 'ALL';
-      }
-    }
+    populateAttClassFilterOptions(preferredClass);
 
     // Isi dropdown jadwal ujian & seluruh mata pelajaran yang terdaftar
     const schedules = window.cbtAdmin.getAllSchedules() || [];
@@ -12587,8 +12604,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (t) {
           if (nameEl) nameEl.value = t.name || '';
           if (nipEl) {
-            const cleanNip = String(t.nip || '').trim();
-            nipEl.value = /^\d[\d\s.\-]{5,}$/.test(cleanNip) ? cleanNip : '';
+            const resolvedNip = typeof window.cbtAdmin.resolveTeacherOfficialNip === 'function'
+              ? window.cbtAdmin.resolveTeacherOfficialNip(t)
+              : String(t.nip || '').trim();
+            nipEl.value = resolvedNip || '';
           }
         }
       }
@@ -12752,9 +12771,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!badge || !window.studentManager) return;
     const allStudents = window.studentManager.getStudents ? window.studentManager.getStudents() : [];
     const rooms = window.studentManager.getAllRooms ? window.studentManager.getAllRooms() : [];
+    const pengawasRooms = window.cbtAdmin && typeof window.cbtAdmin.getAllConfiguredPengawasRooms === 'function'
+      ? window.cbtAdmin.getAllConfiguredPengawasRooms()
+      : [];
     const assigned = allStudents.filter(s => s && String(s.examRoom || '').trim() !== '').length;
     if (rooms.length > 0) {
       badge.textContent = `${rooms.length} Ruang Ujian • ${assigned}/${allStudents.length} Siswa Ditempatkan`;
+    } else if (pengawasRooms.length > 0) {
+      badge.textContent = `${allStudents.length} Siswa Terdaftar • ${pengawasRooms.length} Ruang di Jadwal Pengawas (Silakan atur ruang siswa)`;
     } else {
       badge.textContent = `${allStudents.length} Siswa Terdaftar (Belum ada pembagian ruang)`;
     }
@@ -13189,24 +13213,166 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  function getEffectiveExamRoomsForDocs() {
+    const studentRooms = window.studentManager && typeof window.studentManager.getAllRooms === 'function'
+      ? window.studentManager.getAllRooms()
+      : [];
+    const pengawasRooms = window.cbtAdmin && typeof window.cbtAdmin.getAllConfiguredPengawasRooms === 'function'
+      ? window.cbtAdmin.getAllConfiguredPengawasRooms()
+      : [];
+    const merged = [...studentRooms];
+    pengawasRooms.forEach(pr => {
+      const exists = merged.some(sr =>
+        window.studentManager && typeof window.studentManager.matchesRoom === 'function'
+          ? window.studentManager.matchesRoom(sr, pr)
+          : String(sr || '').trim().toUpperCase() === String(pr || '').trim().toUpperCase()
+      );
+      if (!exists) merged.push(pr);
+    });
+    return {
+      studentRooms,
+      pengawasRooms,
+      effectiveRooms: merged
+    };
+  }
+
+  function populateRoomDocsClassRoomFilterOptions(preferredFilter = null) {
+    if (!roomDocClassFilter || !window.studentManager) return;
+    const allStudents = window.studentManager.getAllStudents();
+    const { studentRooms, effectiveRooms } = getEffectiveExamRoomsForDocs();
+    const classes = window.studentManager.getAllClasses();
+
+    let optHtml = '';
+    if (effectiveRooms.length > 0) {
+      optHtml += `<option value="ALL_ROOMS">🏫 Semua Ruang Ujian (${effectiveRooms.length} Ruang • 1 Hal/Ruang)</option>`;
+      const groupTitle = studentRooms.length > 0
+        ? '🚪 Pilih Per Ruang Ujian (Urutan Kursi Acak)'
+        : '🚪 Daftar Ruang Ujian (Dari Jadwal Pengawas)';
+      optHtml += `<optgroup label="${groupTitle}">`;
+      effectiveRooms.forEach(rm => {
+        const members = window.studentManager.getStudentsByRoom(rm);
+        const gradeNums = [...new Set(members.map(m => {
+          const gm = String(m.class || '').match(/^(VIII|VII|IX|\d+)/i);
+          return gm ? gm[1].toUpperCase() : String(m.class || '');
+        }).filter(Boolean))].sort().join(',');
+        optHtml += `<option value="ROOM:${escapeHtmlSafe(rm)}">🚪 ${escapeHtmlSafe(rm)} (${members.length} Siswa${gradeNums ? ` • Kls ${escapeHtmlSafe(gradeNums)}` : ''})</option>`;
+      });
+      optHtml += '</optgroup>';
+    }
+    if (classes.length > 0) {
+      optHtml += '<optgroup label="🎓 Berdasarkan Kelas Asli">';
+      classes.forEach(c => {
+        const count = allStudents.filter(s => String(s.class || '').trim().toUpperCase() === String(c).trim().toUpperCase()).length;
+        optHtml += `<option value="CLASS:${escapeHtmlSafe(c)}">Kelas ${escapeHtmlSafe(c)} (${count} Siswa)</option>`;
+      });
+      optHtml += '</optgroup>';
+    }
+    if (!optHtml) {
+      optHtml = `<option value="ALL">Semua Peserta (${allStudents.length} Siswa)</option>`;
+    }
+    roomDocClassFilter.innerHTML = optHtml;
+
+    if (preferredFilter && preferredFilter !== 'ALL') {
+      if (preferredFilter === 'ALL_ROOMS' && effectiveRooms.length > 0) {
+        roomDocClassFilter.value = 'ALL_ROOMS';
+      } else if (String(preferredFilter).startsWith('ROOM:')) {
+        const rmName = String(preferredFilter).slice(5);
+        const matchedRoom = effectiveRooms.find(r =>
+          typeof window.studentManager.matchesRoom === 'function'
+            ? window.studentManager.matchesRoom(r, rmName)
+            : String(r).toUpperCase() === rmName.toUpperCase()
+        );
+        roomDocClassFilter.value = matchedRoom
+          ? `ROOM:${matchedRoom}`
+          : (effectiveRooms.length > 0 ? `ROOM:${effectiveRooms[0]}` : roomDocClassFilter.options[0]?.value);
+      } else if (effectiveRooms.some(r => window.studentManager.matchesRoom(r, preferredFilter))) {
+        const matchedRoom = effectiveRooms.find(r => window.studentManager.matchesRoom(r, preferredFilter));
+        roomDocClassFilter.value = `ROOM:${matchedRoom}`;
+      } else if (classes.some(c => String(c).toUpperCase() === String(preferredFilter).toUpperCase()) && studentRooms.length === 0 && effectiveRooms.length === 0) {
+        const matchedCls = classes.find(c => String(c).toUpperCase() === String(preferredFilter).toUpperCase());
+        roomDocClassFilter.value = `CLASS:${matchedCls}`;
+      } else if (effectiveRooms.length > 0) {
+        roomDocClassFilter.value = `ROOM:${effectiveRooms[0]}`;
+      }
+    } else if (effectiveRooms.length > 0) {
+      roomDocClassFilter.value = `ROOM:${effectiveRooms[0]}`;
+    }
+  }
+
+  function updateBeritaAcaraSyncedPengawasStatus(groups, fmt) {
+    const statusBox = document.getElementById('rdBaSyncedPengawasStatus');
+    if (!statusBox || !window.cbtAdmin) return;
+    if (activeRoomDocMode !== 'berita_acara') {
+      statusBox.classList.add('hidden');
+      return;
+    }
+    statusBox.classList.remove('hidden');
+    if (fmt && fmt.baAutoSyncPengawas === false) {
+      statusBox.className = 'mb-2 p-2 rounded-xl border border-slate-200 bg-slate-50 text-[11px] text-slate-700 leading-relaxed';
+      statusBox.innerHTML = '✍️ Mode <strong>Manual</strong> aktif. Berita Acara memakai Nama &amp; NIP Pengawas dari kolom cadangan di bawah.';
+      return;
+    }
+    const targetGroup = Array.isArray(groups) && groups.length > 0 ? groups[0] : null;
+    const roomName = String((fmt && fmt.baRoomOverride) || (targetGroup && targetGroup.roomLabel) || 'Ruang 1').trim();
+    const dayName = String((fmt && fmt.baDayName) || '').trim();
+    const matchedP = typeof window.cbtAdmin.resolvePengawasForRoomAndDay === 'function'
+      ? window.cbtAdmin.resolvePengawasForRoomAndDay(roomName, dayName)
+      : null;
+    const resolvedNip = matchedP && typeof window.cbtAdmin.resolveTeacherOfficialNip === 'function'
+      ? window.cbtAdmin.resolveTeacherOfficialNip(matchedP)
+      : (matchedP ? String(matchedP.nip || '').trim() : '');
+    if (matchedP) {
+      const multiNote = groups && groups.length > 1
+        ? ` <span class="text-emerald-700">(dan ${groups.length - 1} ruang lainnya otomatis mengikuti jadwalnya masing-masing)</span>`
+        : '';
+      const nipMissingNote = !resolvedNip
+        ? ' <span class="text-amber-700 font-semibold">(NIP belum terisi — lengkapi di Jadwal Pengawas atau Data Guru)</span>'
+        : '';
+      statusBox.className = 'mb-2 p-2 rounded-xl border border-emerald-200 bg-emerald-50/80 text-[11px] text-emerald-950 leading-relaxed';
+      statusBox.innerHTML = `✅ Sinkron Otomatis (<strong>${escapeHtmlSafe(roomName)}</strong>${dayName ? ` • Hari ${escapeHtmlSafe(dayName)}` : ''}): <strong>${escapeHtmlSafe(matchedP.name)}</strong> • NIP: <code class="px-1 py-0.5 rounded bg-white border border-emerald-200 font-mono">${escapeHtmlSafe(resolvedNip || '-')}</code>${nipMissingNote}${multiNote}`;
+    } else {
+      statusBox.className = 'mb-2 p-2 rounded-xl border border-amber-200 bg-amber-50/80 text-[11px] text-amber-900 leading-relaxed';
+      statusBox.innerHTML = `⚠️ Belum ada Pengawas terjadwal untuk <strong>${escapeHtmlSafe(roomName)}</strong>${dayName ? ` hari <strong>${escapeHtmlSafe(dayName)}</strong>` : ''}. Saat ini menggunakan kolom Pengawas Cadangan di bawah.`;
+    }
+  }
+
+  function refreshOpenAdminDocsAfterCloudSync() {
+    renderAdministrationSummary();
+    if (modalRoomDocsStudio && !modalRoomDocsStudio.classList.contains('hidden')) {
+      const curVal = roomDocClassFilter ? roomDocClassFilter.value : null;
+      populateRoomDocsClassRoomFilterOptions(curVal);
+      if (window.cbtAdmin) {
+        const baSel = document.getElementById('rdBaScheduleSelect');
+        populateBeritaAcaraScheduleSelect(baSel ? baSel.value : '');
+      }
+      refreshRoomDocsPreview();
+    }
+    if (typeof modalAttendanceSheet !== 'undefined' && modalAttendanceSheet && !modalAttendanceSheet.classList.contains('hidden')) {
+      populateAttClassFilterOptions(attClassFilter ? attClassFilter.value : null);
+      if (typeof applyPengawasForSelectedClass === 'function') applyPengawasForSelectedClass();
+      if (typeof refreshAttendancePreview === 'function') refreshAttendancePreview();
+    }
+    if (typeof modalPengawasWeekly !== 'undefined' && modalPengawasWeekly && !modalPengawasWeekly.classList.contains('hidden')) {
+      if (typeof renderPengawasWeeklyMatrix === 'function') renderPengawasWeeklyMatrix();
+    }
+  }
+
   function getRoomDocsGroupsAndPayload() {
     const fmt = readRoomDocsFormatInputs();
     const filterVal = roomDocClassFilter ? roomDocClassFilter.value : 'ALL_ROOMS';
     const allStudents = window.studentManager ? window.studentManager.getAllStudents() : [];
-    const rooms = window.studentManager && typeof window.studentManager.getAllRooms === 'function'
-      ? window.studentManager.getAllRooms()
-      : [];
+    const { effectiveRooms } = getEffectiveExamRoomsForDocs();
 
     let groups = [];
     let scopeLabel = 'Ruang';
 
     if (filterVal === 'ALL_ROOMS') {
-      if (rooms.length > 0) {
-        groups = rooms.map(rm => ({
+      if (effectiveRooms.length > 0) {
+        groups = effectiveRooms.map(rm => ({
           roomLabel: rm,
           students: window.studentManager.getStudentsByRoom(rm)
         }));
-        scopeLabel = `Semua_${rooms.length}_Ruang`;
+        scopeLabel = `Semua_${effectiveRooms.length}_Ruang`;
       } else {
         const classes = window.studentManager ? window.studentManager.getAllClasses() : [];
         groups = classes.length > 0
@@ -13279,6 +13445,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const countBadge = document.getElementById('roomDocPreviewCountBadge');
     const paperBadge = document.getElementById('roomDocPaperBadge');
     const { fmt, groups, totalStudents, sheetsHtml } = getRoomDocsGroupsAndPayload();
+    updateBeritaAcaraSyncedPengawasStatus(groups, fmt);
     if (countBadge) {
       countBadge.innerText = `${groups.length} Ruang • ${totalStudents} Peserta`;
     }
@@ -13310,56 +13477,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
-    const classes = window.studentManager.getAllClasses();
-    if (roomDocClassFilter) {
-      let optHtml = '';
-      if (rooms.length > 0) {
-        optHtml += `<option value="ALL_ROOMS">🏫 Semua Ruang Ujian (${rooms.length} Ruang • 1 Hal/Ruang)</option>`;
-        optHtml += '<optgroup label="🚪 Pilih Per Ruang Ujian (Urutan Kursi Acak)">';
-        rooms.forEach(rm => {
-          const members = window.studentManager.getStudentsByRoom(rm);
-          const gradeNums = [...new Set(members.map(m => {
-            const gm = String(m.class || '').match(/^(VIII|VII|IX|\d+)/i);
-            return gm ? gm[1].toUpperCase() : String(m.class || '');
-          }).filter(Boolean))].sort().join(',');
-          optHtml += `<option value="ROOM:${escapeHtmlSafe(rm)}">🚪 ${escapeHtmlSafe(rm)} (${members.length} Siswa${gradeNums ? ` • Kls ${escapeHtmlSafe(gradeNums)}` : ''})</option>`;
-        });
-        optHtml += '</optgroup>';
-      }
-      if (classes.length > 0) {
-        optHtml += '<optgroup label="🎓 Berdasarkan Kelas Asli">';
-        classes.forEach(c => {
-          const count = allStudents.filter(s => String(s.class || '').trim().toUpperCase() === String(c).trim().toUpperCase()).length;
-          optHtml += `<option value="CLASS:${escapeHtmlSafe(c)}">Kelas ${escapeHtmlSafe(c)} (${count} Siswa)</option>`;
-        });
-        optHtml += '</optgroup>';
-      }
-      if (!optHtml) {
-        optHtml = `<option value="ALL">Semua Peserta (${allStudents.length} Siswa)</option>`;
-      }
-      roomDocClassFilter.innerHTML = optHtml;
-
-      if (preferredFilter && preferredFilter !== 'ALL') {
-        if (preferredFilter === 'ALL_ROOMS' && rooms.length > 0) {
-          roomDocClassFilter.value = 'ALL_ROOMS';
-        } else if (String(preferredFilter).startsWith('ROOM:')) {
-          const rmName = String(preferredFilter).slice(5);
-          const matchedRoom = rooms.find(r => window.studentManager.matchesRoom(r, rmName));
-          roomDocClassFilter.value = matchedRoom ? `ROOM:${matchedRoom}` : (rooms.length > 0 ? `ROOM:${rooms[0]}` : roomDocClassFilter.options[0]?.value);
-        } else if (rooms.some(r => window.studentManager.matchesRoom(r, preferredFilter))) {
-          const matchedRoom = rooms.find(r => window.studentManager.matchesRoom(r, preferredFilter));
-          roomDocClassFilter.value = `ROOM:${matchedRoom}`;
-        } else if (classes.some(c => String(c).toUpperCase() === String(preferredFilter).toUpperCase())) {
-          const matchedCls = classes.find(c => String(c).toUpperCase() === String(preferredFilter).toUpperCase());
-          roomDocClassFilter.value = `CLASS:${matchedCls}`;
-        } else if (rooms.length > 0) {
-          roomDocClassFilter.value = `ROOM:${rooms[0]}`;
-        }
-      } else if (rooms.length > 0) {
-        roomDocClassFilter.value = `ROOM:${rooms[0]}`;
-      }
-    }
+    populateRoomDocsClassRoomFilterOptions(preferredFilter);
 
     if (roomDocFormatEditorPanel && btnToggleRoomDocFormatEditor) {
       if (expandEditor) {
@@ -13377,6 +13495,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const previewContainerEl = document.getElementById('roomDocsPreviewContainer');
     if (previewContainerEl) previewContainerEl.scrollTop = 0;
     modalRoomDocsStudio.classList.remove('hidden');
+
+    // Jika data masih bawaan/belum ada pembagian ruang saat baru masuk/refresh, tarik cepat roster & guru dari Cloud
+    const studentRoomsNow = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
+    if ((studentRoomsNow.length === 0 || allStudents.length <= 15) && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+      window.supabaseSync.pullAllSchoolState({ publicOnly: false, includeQuestions: false })
+        .then(res => {
+          if (res && res.success && res.state) {
+            let updated = false;
+            if (Array.isArray(res.state.cbt_students_list) && res.state.cbt_students_list.length > 0) {
+              window.studentManager.saveStudents(res.state.cbt_students_list, true);
+              updated = true;
+            }
+            if (Array.isArray(res.state.cbt_teachers_list) && res.state.cbt_teachers_list.length > 0 && window.cbtAdmin.isSuperAdminUser()) {
+              window.cbtAdmin.saveTeachers(res.state.cbt_teachers_list, true);
+              updated = true;
+            }
+            if (Array.isArray(res.state.cbt_exam_schedules) && res.state.cbt_exam_schedules.length > 0) {
+              window.cbtAdmin.saveSchedules(res.state.cbt_exam_schedules, true);
+              updated = true;
+            }
+            if (updated) {
+              refreshOpenAdminDocsAfterCloudSync();
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   function closeRoomDocsModal() {
@@ -14052,11 +14197,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!tbody || !window.cbtAdmin) return;
     const pengawasList = (window.cbtAdmin.getAllTeachers() || []).filter(t => window.cbtAdmin.isPengawasUser(t));
     if (pengawasList.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" class="p-6 text-center text-slate-500">Belum ada akun dengan peran <strong>Pengawas Ruang</strong>. Klik <strong>+ Tambah Guru / Pengawas</strong> atau ubah peran guru dengan tombol <strong>👀 Jadi Pengawas</strong>.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="p-6 text-center text-slate-500">Belum ada akun dengan peran <strong>Pengawas Ruang</strong>. Klik <strong>+ Tambah Guru / Pengawas</strong> atau ubah peran guru dengan tombol <strong>👀 Jadi Pengawas</strong>.</td></tr>';
       return;
     }
     tbody.innerHTML = pengawasList.map(t => {
       const sched = window.cbtAdmin.normalizePengawasRoomSchedule(t.roomSchedule);
+      const resolvedNip = typeof window.cbtAdmin.resolveTeacherOfficialNip === 'function'
+        ? (window.cbtAdmin.resolveTeacherOfficialNip(t) || t.officialNip || '')
+        : (t.officialNip || '');
       const dayInputs = PENGAWAS_WEEKLY_DAYS.map(day => `
         <td class="p-2 text-center">
           <input type="text" data-pw-id="${escapeHtmlSafe(t.id)}" data-pw-day="${day}" value="${escapeHtmlSafe(sched[day] || '')}" placeholder="-" class="w-20 px-1.5 py-1.5 rounded-lg border border-slate-300 bg-white uppercase font-bold text-center text-xs outline-none focus:ring-2 focus:ring-teal-500">
@@ -14066,7 +14214,10 @@ document.addEventListener('DOMContentLoaded', () => {
         <tr class="border-b border-slate-100 hover:bg-slate-50/70">
           <td class="p-2.5">
             <div class="font-bold text-slate-900">${escapeHtmlSafe(t.name)}</div>
-            <div class="text-[10px] font-mono text-slate-500">${escapeHtmlSafe(t.nip)}</div>
+            <div class="text-[10px] font-mono text-slate-500">ID Login: ${escapeHtmlSafe(t.nip)}</div>
+          </td>
+          <td class="p-2">
+            <input type="text" data-pw-id="${escapeHtmlSafe(t.id)}" data-pw-nip="1" value="${escapeHtmlSafe(resolvedNip)}" placeholder="Isi NIP resmi" class="w-36 px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs outline-none focus:ring-2 focus:ring-emerald-500">
           </td>
           <td class="p-2 text-center">
             <input type="text" data-pw-id="${escapeHtmlSafe(t.id)}" data-pw-fixed="1" value="${escapeHtmlSafe(t.classes || '')}" placeholder="Kosong" class="w-24 px-1.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 uppercase font-bold text-center text-xs outline-none focus:ring-2 focus:ring-blue-500">
@@ -14075,6 +14226,33 @@ document.addEventListener('DOMContentLoaded', () => {
         </tr>
       `;
     }).join('');
+  }
+
+  function readPengawasMatrixRowsFromDom() {
+    const tbody = document.getElementById('pengawasWeeklyMatrixTbody');
+    if (!tbody || !window.cbtAdmin) return null;
+    const pengawasList = (window.cbtAdmin.getAllTeachers() || []).filter(t => window.cbtAdmin.isPengawasUser(t));
+    if (pengawasList.length === 0) return [];
+    return pengawasList.map(t => {
+      const nipInp = tbody.querySelector(`input[data-pw-id="${t.id}"][data-pw-nip="1"]`);
+      const fixedInp = tbody.querySelector(`input[data-pw-id="${t.id}"][data-pw-fixed="1"]`);
+      const officialNip = nipInp ? nipInp.value.trim() : (t.officialNip || '');
+      const fixedRoom = fixedInp ? fixedInp.value.trim().toUpperCase() : String(t.classes || '').trim().toUpperCase();
+      const schedule = {};
+      PENGAWAS_WEEKLY_DAYS.forEach(day => {
+        const dInp = tbody.querySelector(`input[data-pw-id="${t.id}"][data-pw-day="${day}"]`);
+        const val = dInp ? dInp.value.trim().toUpperCase() : '';
+        if (val) schedule[day] = val;
+      });
+      return {
+        id: t.id,
+        name: t.name || '',
+        loginId: t.nip || '',
+        officialNip,
+        classes: fixedRoom,
+        roomSchedule: schedule
+      };
+    });
   }
 
   function openPengawasWeeklyModal() {
@@ -14094,6 +14272,94 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   if (btnClosePengawasWeekly) btnClosePengawasWeekly.addEventListener('click', closePengawasWeeklyModal);
   if (btnCancelPengawasWeekly) btnCancelPengawasWeekly.addEventListener('click', closePengawasWeeklyModal);
+
+  const btnDownloadPengawasScheduleTemplate = document.getElementById('btnDownloadPengawasScheduleTemplate');
+  const btnImportPengawasScheduleExcel = document.getElementById('btnImportPengawasScheduleExcel');
+  const importPengawasScheduleFile = document.getElementById('importPengawasScheduleFile');
+  const btnExportPengawasScheduleExcel = document.getElementById('btnExportPengawasScheduleExcel');
+  const btnDownloadPengawasScheduleWord = document.getElementById('btnDownloadPengawasScheduleWord');
+  const btnDownloadPengawasSchedulePdf = document.getElementById('btnDownloadPengawasSchedulePdf');
+  const btnPrintPengawasSchedule = document.getElementById('btnPrintPengawasSchedule');
+
+  if (btnDownloadPengawasScheduleTemplate) {
+    btnDownloadPengawasScheduleTemplate.addEventListener('click', () => {
+      if (window.cbtAdmin && typeof window.cbtAdmin.downloadPengawasScheduleTemplateExcel === 'function') {
+        window.cbtAdmin.downloadPengawasScheduleTemplateExcel();
+      }
+    });
+  }
+
+  if (btnExportPengawasScheduleExcel) {
+    btnExportPengawasScheduleExcel.addEventListener('click', () => {
+      if (window.cbtAdmin && typeof window.cbtAdmin.exportPengawasScheduleExcel === 'function') {
+        window.cbtAdmin.exportPengawasScheduleExcel(readPengawasMatrixRowsFromDom());
+      }
+    });
+  }
+
+  if (btnDownloadPengawasScheduleWord) {
+    btnDownloadPengawasScheduleWord.addEventListener('click', () => {
+      if (window.cbtAdmin && typeof window.cbtAdmin.downloadPengawasScheduleWord === 'function') {
+        window.cbtAdmin.downloadPengawasScheduleWord(readPengawasMatrixRowsFromDom());
+      }
+    });
+  }
+
+  if (btnDownloadPengawasSchedulePdf) {
+    btnDownloadPengawasSchedulePdf.addEventListener('click', async () => {
+      if (!window.cbtAdmin || typeof window.cbtAdmin.downloadPengawasSchedulePdf !== 'function') return;
+      const prev = btnDownloadPengawasSchedulePdf.innerHTML;
+      btnDownloadPengawasSchedulePdf.disabled = true;
+      btnDownloadPengawasSchedulePdf.innerHTML = '<span>⏳ Membuat PDF...</span>';
+      try {
+        await window.cbtAdmin.downloadPengawasSchedulePdf(readPengawasMatrixRowsFromDom());
+      } finally {
+        btnDownloadPengawasSchedulePdf.disabled = false;
+        btnDownloadPengawasSchedulePdf.innerHTML = prev;
+      }
+    });
+  }
+
+  if (btnPrintPengawasSchedule) {
+    btnPrintPengawasSchedule.addEventListener('click', () => {
+      if (window.cbtAdmin && typeof window.cbtAdmin.printPengawasSchedule === 'function') {
+        window.cbtAdmin.printPengawasSchedule(readPengawasMatrixRowsFromDom());
+      }
+    });
+  }
+
+  if (btnImportPengawasScheduleExcel && importPengawasScheduleFile) {
+    btnImportPengawasScheduleExcel.addEventListener('click', () => importPengawasScheduleFile.click());
+    importPengawasScheduleFile.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || !window.cbtAdmin || typeof window.cbtAdmin.importPengawasScheduleFromExcel !== 'function') return;
+      try {
+        const buf = await file.arrayBuffer();
+        const res = window.cbtAdmin.importPengawasScheduleFromExcel(buf);
+        if (!res || !res.success) {
+          alert(res && res.message ? res.message : 'Gagal membaca file Excel jadwal pengawas.');
+          return;
+        }
+        renderPengawasWeeklyMatrix();
+        renderAdminTeachersList(document.getElementById('searchTeacherInput')?.value || '');
+        setupMonitoringControls();
+        refreshOpenAdminDocsAfterCloudSync();
+        let cloudMsg = '';
+        if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+          const syncRes = await window.supabaseSync.pushStateKey('cbt_teachers_list', window.cbtAdmin.teachers).catch(() => ({ success: false }));
+          cloudMsg = syncRes && syncRes.success
+            ? '\n☁️ Data berhasil disinkronkan ke Cloud.'
+            : '\n⚠️ Tersimpan di perangkat ini, namun sinkron ke Cloud tertunda.';
+        }
+        alert(`Import Jadwal Pengawas selesai!\n• Diperbarui: ${res.updatedCount} akun pengawas\n• Akun pengawas baru dibuat: ${res.createdCount} akun${res.createdCount > 0 ? '\n(Password bawaan akun baru: guru123)' : ''}${cloudMsg}`);
+      } catch (err) {
+        alert(err && err.message ? err.message : 'Gagal membaca file Excel jadwal pengawas.');
+      } finally {
+        importPengawasScheduleFile.value = '';
+      }
+    });
+  }
+
   if (btnSavePengawasWeekly) {
     btnSavePengawasWeekly.addEventListener('click', async () => {
       const tbody = document.getElementById('pengawasWeeklyMatrixTbody');
@@ -14108,7 +14374,9 @@ document.addEventListener('DOMContentLoaded', () => {
       btnSavePengawasWeekly.innerText = 'Menyimpan...';
       try {
         pengawasList.forEach(t => {
+          const nipInp = tbody.querySelector(`input[data-pw-id="${t.id}"][data-pw-nip="1"]`);
           const fixedInp = tbody.querySelector(`input[data-pw-id="${t.id}"][data-pw-fixed="1"]`);
+          const nextOfficialNip = nipInp ? nipInp.value.trim() : (t.officialNip || '');
           const nextClasses = fixedInp ? fixedInp.value.trim().toUpperCase() : (t.classes || '');
           const nextSched = {};
           PENGAWAS_WEEKLY_DAYS.forEach(day => {
@@ -14116,7 +14384,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const val = dInp ? dInp.value.trim().toUpperCase() : '';
             if (val) nextSched[day] = val;
           });
-          window.cbtAdmin.updateTeacherProfile(t.id, { classes: nextClasses, roomSchedule: nextSched });
+          window.cbtAdmin.updateTeacherProfile(t.id, { officialNip: nextOfficialNip, classes: nextClasses, roomSchedule: nextSched });
         });
 
         let cloudMsg = '';
@@ -14128,8 +14396,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         renderAdminTeachersList(document.getElementById('searchTeacherInput')?.value || '');
         setupMonitoringControls();
+        refreshOpenAdminDocsAfterCloudSync();
         closePengawasWeeklyModal();
-        alert(`Jadwal ruang pengawas Senin–Sabtu berhasil disimpan!${cloudMsg}`);
+        alert(`Jadwal ruang & NIP pengawas Senin–Sabtu berhasil disimpan!${cloudMsg}`);
       } finally {
         btnSavePengawasWeekly.disabled = false;
         btnSavePengawasWeekly.innerText = prevTxt;

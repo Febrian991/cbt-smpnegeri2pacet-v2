@@ -1904,7 +1904,7 @@
               <span>🏫 Atur / Acak Ruang</span>
             </button>
             <button id="btnAdminDocPengawasMatrix" type="button" class="px-3 py-2 rounded-xl text-xs font-bold text-cyan-800 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 transition cursor-pointer flex items-center gap-1.5">
-              <span>🗓️ Jadwal Pengawas (Senin–Jumat)</span>
+              <span>🗓️ Jadwal Pengawas (Senin–Sabtu)</span>
             </button>
           </div>
         </div>
@@ -3732,15 +3732,41 @@
         <button id="btnClosePengawasWeeklyMatrix" type="button" class="text-slate-400 hover:text-slate-700 cursor-pointer text-base">✕</button>
       </div>
       <div class="p-3 rounded-2xl bg-teal-50/80 border border-teal-200 text-[11px] text-teal-900 mb-3 leading-relaxed">
-        <strong>💡 Cara Kerja:</strong><br>
-        • Jika kolom <strong>Senin s.d. Jumat</strong> diisi (misal: Senin <code>Ruang 1</code>, Selasa <code>Ruang 2</code>, atau <code>7A</code>), maka saat Pengawas login pada hari tersebut ruangnya <strong>otomatis terkunci</strong> sesuai jadwal harinya.<br>
-        • Jika <strong>Ruang Tetap &amp; Jadwal Senin–Sabtu dikosongkan</strong>, akun bersifat <strong>Fleksibel</strong>: Pengawas memilih sendiri ruang yang diawasi ketika login di hari ujian.
+        <strong>💡 Cara Kerja &amp; Sinkronisasi Otomatis:</strong><br>
+        • Kolom <strong>NIP (Berita Acara)</strong> disinkronkan otomatis ke <strong>Berita Acara</strong> &amp; <strong>Daftar Hadir</strong> sesuai jadwal pengawas tiap ruang &amp; hari (jika akun pengawas memakai ID login pendek, NIP resmi bisa diisi di sini atau disamakan dengan akun Data Guru).<br>
+        • Jika kolom <strong>Senin s.d. Sabtu</strong> diisi (misal: <code>Ruang 1</code>), ruang Pengawas otomatis terkunci sesuai jadwal harinya. Kosongkan semua kolom hari &amp; ruang tetap untuk mode <strong>Fleksibel</strong>.
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btnDownloadPengawasScheduleTemplate" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 transition cursor-pointer">
+            📥 Download Format (.xlsx)
+          </button>
+          <button id="btnImportPengawasScheduleExcel" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
+            📤 Import Excel (.xlsx)
+          </button>
+          <input type="file" id="importPengawasScheduleFile" accept=".xlsx,.xls" class="hidden">
+          <button id="btnExportPengawasScheduleExcel" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer">
+            📊 Export Excel (.xlsx)
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btnDownloadPengawasScheduleWord" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-blue-600 hover:bg-blue-700 transition cursor-pointer">
+            📝 Download Word (.doc)
+          </button>
+          <button id="btnDownloadPengawasSchedulePdf" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer">
+            📥 Download PDF (.pdf)
+          </button>
+          <button id="btnPrintPengawasSchedule" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-slate-700 hover:bg-slate-800 transition cursor-pointer">
+            🖨️ Cetak Jadwal
+          </button>
+        </div>
       </div>
       <div class="overflow-auto flex-1 border border-slate-200 rounded-2xl">
         <table class="w-full text-left border-collapse text-xs">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider sticky top-0 z-10">
             <tr>
-              <th class="p-2.5 min-w-[170px]">Nama Pengawas &amp; NIP/ID</th>
+              <th class="p-2.5 min-w-[170px]">Nama Pengawas &amp; ID Login</th>
+              <th class="p-2.5 min-w-[155px]">NIP (Berita Acara)</th>
               <th class="p-2.5 w-24 text-center">Ruang Tetap</th>
               <th class="p-2.5 w-20 text-center">Senin</th>
               <th class="p-2.5 w-20 text-center">Selasa</th>
@@ -4881,6 +4907,7 @@
                 <span>Sinkronkan Pengawas Ruang otomatis sesuai Jadwal Ruang &amp; Hari</span>
               </label>
             </div>
+            <div id="rdBaSyncedPengawasStatus" class="hidden mb-2 p-2 rounded-xl border border-emerald-200 bg-emerald-50/80 text-[11px] text-emerald-950 leading-relaxed"></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
               <div>
                 <label class="block font-bold text-slate-700 mb-1" for="rdBaRole2Label">1. Jabatan Atas</label>
@@ -4980,8 +5007,8 @@
   <script src="js/default-students.js?v=4.32"></script>
   <script src="js/supabase-config.js?v=4.29"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
-  <script src="js/admin.js?v=4.34"></script>
-  <script src="js/app.js?v=4.33"></script>
+  <script src="js/admin.js?v=4.35"></script>
+  <script src="js/app.js?v=4.34"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
