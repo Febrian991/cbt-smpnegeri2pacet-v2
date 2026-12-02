@@ -1154,6 +1154,7 @@ html.dark .cbt-wacana-card {
     page: naskahF4;
   }
   body.printing-questions #printableQuestionsArea .naskah-paper-sheet {
+    display: block !important;
     box-shadow: none !important;
     border: none !important;
     margin: 0 !important;
@@ -1188,7 +1189,7 @@ html.dark .cbt-wacana-card {
   height: auto;
 }
 #questionsPaperPreviewContainer .naskah-paper-sheet {
-  min-height: 330mm;
+  min-height: 327mm;
 }
 .naskah-paper-sheet .naskah-justify {
   text-align: justify;

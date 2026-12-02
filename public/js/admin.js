@@ -5027,7 +5027,7 @@ class CBTAdmin {
     const formatPrintParagraphs = (lines) => {
       if (!lines || lines.length === 0) return '';
       return lines.map(line => (
-        `<p align="justify" class="naskah-justify" style="margin:0 0 4px 0; text-indent:16px; text-align:justify; text-justify:inter-word; line-height:1.38; font-size:${fontPt}pt; word-break:break-word;">${this.escapePrintHtml(line)}</p>`
+        `<p align="justify" class="naskah-justify" style="margin:0 0 3px 0; text-indent:16px; text-align:justify; text-justify:inter-word; line-height:1.32; font-size:${fontPt}pt; word-break:break-word;">${this.escapePrintHtml(line)}</p>`
       )).join('');
     };
 
@@ -5037,7 +5037,7 @@ class CBTAdmin {
       : (q.passageText ? `<div style="white-space:pre-line; line-height:1.48; font-size:13px;">${this.escapePrintHtml(q.passageText)}</div>` : '');
     const imgHtml = (includeExtras && q.passageImage)
       ? (isPrint
-        ? `<div style="margin:4px 0 5px 0; text-align:center;"><img src="${q.passageImage}" alt="Gambar Wacana" style="max-width:100%; max-height:165px; width:auto; height:auto; object-fit:contain; display:inline-block;"></div>`
+        ? `<div style="margin:3px 0 4px 0; text-align:center;"><img src="${q.passageImage}" alt="Gambar Wacana" style="max-width:100%; max-height:160px; width:auto; height:auto; object-fit:contain; display:inline-block;"></div>`
         : `<div class="mt-2"><img src="${q.passageImage}" alt="Gambar Wacana" class="rounded-xl max-h-48 object-contain border border-slate-200 bg-white p-1"></div>`)
       : '';
     const tblHtml = (includeExtras && q.passageTable) ? this.renderQuestionTableHtml(q.passageTable, isPrint, '', fontPt) : '';
@@ -5045,9 +5045,9 @@ class CBTAdmin {
 
     if (isPrint) {
       return `
-        <div class="naskah-stimulus-box" style="margin:${skipHeader ? '0 0 5px 0' : '2px 0 7px 0'}; padding:1px 0; background:#ffffff;">
-          ${!skipHeader ? `<div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.36; font-weight:normal; margin-bottom:4px; text-align:justify; text-justify:inter-word;">${this.escapePrintHtml(printHeaderNote)}</div>` : ''}
-          ${(!skipHeader && titleStr) ? `<div style="font-weight:bold; font-size:${fontPt + 0.5}pt; line-height:1.32; text-align:center; margin:2px 0 5px 0;">${this.escapePrintHtml(titleStr)}</div>` : ''}
+        <div class="naskah-stimulus-box" style="margin:${skipHeader ? '0 0 4px 0' : '1px 0 5px 0'}; padding:1px 0; background:#ffffff;">
+          ${!skipHeader ? `<div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.3; font-weight:normal; margin-bottom:3px; text-align:justify; text-justify:inter-word;">${this.escapePrintHtml(printHeaderNote)}</div>` : ''}
+          ${(!skipHeader && titleStr) ? `<div style="font-weight:bold; font-size:${fontPt + 0.5}pt; line-height:1.28; text-align:center; margin:2px 0 4px 0;">${this.escapePrintHtml(titleStr)}</div>` : ''}
           ${textHtml}
           ${imgHtml}
           ${tblHtml}
@@ -5179,14 +5179,14 @@ class CBTAdmin {
         const optHtml = cleanOptText ? this._formatJustifiedLinesHtml(cleanOptText) : '';
         return `
           <tr style="background:transparent;">
-            <td style="width:${optBulletW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.38; padding:1.5px 0; white-space:nowrap; background:transparent;">${bullet}</td>
-            <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.38; padding:1.5px 0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
+            <td style="width:${optBulletW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.3; padding:1px 0; white-space:nowrap; background:transparent;">${bullet}</td>
+            <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; padding:1px 0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
               ${optHtml}${optTbl}
             </td>
           </tr>
         `;
       }).join('');
-      bodyHtml = `<table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; margin-top:2px; background:transparent;"><tbody>${optRows}</tbody></table>`;
+      bodyHtml = `<table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; margin-top:1px; background:transparent;"><tbody>${optRows}</tbody></table>`;
     }
 
     const numColW = fontPt >= 12 ? '25px' : '23px';
@@ -5195,15 +5195,15 @@ class CBTAdmin {
     const keepStyle = hasHeavyMedia ? '' : 'break-inside:avoid; page-break-inside:avoid;';
 
     return `
-      <div class="${keepClass}" style="margin-bottom:6px; padding-bottom:2px; ${keepStyle} background:transparent;">
+      <div class="${keepClass}" style="margin-bottom:4px; padding-bottom:1px; ${keepStyle} background:transparent;">
         <table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; background:transparent;">
           <tbody>
             <tr style="${keepStyle} background:transparent;">
-              <td style="width:${numColW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.38; font-weight:normal; white-space:nowrap; background:transparent;">${displayNumber}.</td>
-              <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.38; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
+              <td style="width:${numColW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.3; font-weight:normal; white-space:nowrap; background:transparent;">${displayNumber}.</td>
+              <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
                 ${qTextHtml}
                 ${imgHtml}${stemTableHtml}${stemChartHtml}
-                <div style="margin-top:2px;">${bodyHtml}</div>
+                <div style="margin-top:1px;">${bodyHtml}</div>
               </td>
             </tr>
           </tbody>
@@ -5238,8 +5238,8 @@ class CBTAdmin {
     const kopBannerHtml = (customKopImg && String(customKopImg).trim() !== '')
       ? `
         <!-- KOP SURAT GAMBAR UPLOAD RESMI -->
-        <div style="width:100%; margin:0 0 6px 0; padding:0; text-align:center;">
-          <img src="${customKopImg}" alt="Kop Surat Sekolah" style="width:100%; max-height:105px; height:auto; object-fit:contain; display:block; margin:0 auto;">
+        <div style="width:100%; margin:0 0 4px 0; padding:0; text-align:center;">
+          <img src="${customKopImg}" alt="Kop Surat Sekolah" style="width:100%; max-height:92px; height:auto; object-fit:contain; display:block; margin:0 auto;">
         </div>
       `
       : `
@@ -5247,33 +5247,33 @@ class CBTAdmin {
         <table class="naskah-clean-table" style="width:100%; border-collapse:collapse; margin:0 0 2px 0;">
           <tbody>
             <tr>
-              <td style="width:74px; vertical-align:middle; text-align:left; padding-bottom:5px;">
+              <td style="width:74px; vertical-align:middle; text-align:left; padding-bottom:4px;">
                 ${logoHtml}
               </td>
-              <td style="vertical-align:middle; text-align:center; padding-bottom:5px; padding-right:20px;">
-                <div style="font-size:12.5px; font-weight:normal; letter-spacing:0.4px; text-transform:uppercase; line-height:1.2;">${this.escapePrintHtml(cfg.schoolSubtitle || 'PEMERINTAH KABUPATEN CIANJUR')}</div>
-                <div style="font-size:17.5px; font-weight:bold; letter-spacing:0.6px; text-transform:uppercase; line-height:1.22; margin-top:1px;">${this.escapePrintHtml(cfg.schoolName || 'SMP NEGERI 2 PACET')}</div>
-                <div style="font-size:10px; line-height:1.28; margin-top:2px;">${this.escapePrintHtml(cfg.schoolAddress || '')}</div>
+              <td style="vertical-align:middle; text-align:center; padding-bottom:4px; padding-right:20px;">
+                <div style="font-size:12.5px; font-weight:normal; letter-spacing:0.4px; text-transform:uppercase; line-height:1.18;">${this.escapePrintHtml(cfg.schoolSubtitle || 'PEMERINTAH KABUPATEN CIANJUR')}</div>
+                <div style="font-size:17.5px; font-weight:bold; letter-spacing:0.6px; text-transform:uppercase; line-height:1.2; margin-top:1px;">${this.escapePrintHtml(cfg.schoolName || 'SMP NEGERI 2 PACET')}</div>
+                <div style="font-size:10px; line-height:1.24; margin-top:1px;">${this.escapePrintHtml(cfg.schoolAddress || '')}</div>
               </td>
             </tr>
           </tbody>
         </table>
-        <div style="border-top:2.5px solid #000000; border-bottom:1px solid #000000; height:2px; margin-bottom:6px;"></div>
+        <div style="border-top:2.5px solid #000000; border-bottom:1px solid #000000; height:2px; margin-bottom:4px;"></div>
       `;
 
     const kopAndMetaHtml = `
       ${kopBannerHtml}
 
       <!-- JUDUL UJIAN -->
-      <div style="text-align:center; font-weight:bold; font-size:${fontPt + 1}pt; line-height:1.35; text-transform:uppercase; margin-bottom:6px;">
+      <div style="text-align:center; font-weight:bold; font-size:${fontPt + 1}pt; line-height:1.28; text-transform:uppercase; margin-bottom:4px;">
         <div>${this.escapePrintHtml(examTitle)}</div>
         <div>${this.escapePrintHtml(semester)}</div>
         <div>TAHUN PELAJARAN ${this.escapePrintHtml(academicYear)}</div>
       </div>
 
       <!-- IDENTITAS MAPEL & PESERTA -->
-      <div style="border-top:1.5px solid #000000; border-bottom:1.5px solid #000000; padding:5px 2px; margin-bottom:8px;">
-        <table class="naskah-clean-table" style="width:100%; border-collapse:collapse; font-size:${fontPt}pt; line-height:1.42;">
+      <div style="border-top:1.5px solid #000000; border-bottom:1.5px solid #000000; padding:4px 2px; margin-bottom:5px;">
+        <table class="naskah-clean-table" style="width:100%; border-collapse:collapse; font-size:${fontPt}pt; line-height:1.34;">
           <tbody>
             <tr>
               <td style="width:20%; vertical-align:top; white-space:nowrap;">Mata Pelajaran</td>
@@ -5296,8 +5296,8 @@ class CBTAdmin {
       </div>
 
       <!-- PETUNJUK UMUM -->
-      <div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.36; padding-bottom:5px; border-bottom:1.5px solid #000000; margin-bottom:8px; text-align:justify; text-justify:inter-word;">
-        <div style="font-weight:bold; margin-bottom:2px; text-align:left;">Petunjuk Umum</div>
+      <div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.3; padding-bottom:4px; border-bottom:1.5px solid #000000; margin-bottom:6px; text-align:justify; text-justify:inter-word;">
+        <div style="font-weight:bold; margin-bottom:1px; text-align:left;">Petunjuk Umum</div>
         <div align="justify" style="text-align:justify; text-justify:inter-word;">1. Berdoalah sebelum mengerjakan</div>
         <div align="justify" style="text-align:justify; text-justify:inter-word;">2. Bacalah soal dengan baik dan teliti</div>
         <div align="justify" style="text-align:justify; text-justify:inter-word;">3. Kerjakan dengan jujur, dan dilarang bekerjasama karena Allah Maha Mengetahui</div>
@@ -5484,14 +5484,14 @@ class CBTAdmin {
       blocks
     } = paperData;
 
-    const footerNoteHtml = this.getPrintFooterNoteHtml();
+    const footerNoteHtml = this.getPrintFooterNoteHtml('margin-top:auto; padding-top:4px; flex-shrink:0;');
 
     // Ukur tinggi aktual kop, setiap blok soal & footer di lebar konten F4 (190mm = 210mm - margin 20mm)
     const measured = this.measureExamPaperLayout(kopAndMetaHtml, blocks, layoutCols, fontSizePt, footerNoteHtml);
     const blockHeights = measured.blockHeights;
-    // F4 height 330mm - margin/padding atas+bawah 16mm = 314mm (~1186px). Sisakan buffer footer + margin aman 64px (~17mm) agar cetak F4 & PDF bebas terpotong.
-    const pageBudgetPx = Math.max(820, Math.floor(1186 - measured.footerHeight - 64));
-    const firstPageColLimit = Math.max(200, pageBudgetPx - measured.kopHeight - 8);
+    // F4 height 330mm - margin/padding atas+bawah 16mm = 314mm (~1186px). Sisakan buffer footer + margin aman 14px agar soal padat rapi & bebas terpotong.
+    const pageBudgetPx = Math.max(880, Math.floor(1186 - measured.footerHeight - 14));
+    const firstPageColLimit = Math.max(220, pageBudgetPx - measured.kopHeight);
     const nextPageColLimit = pageBudgetPx;
 
     const pages = [];
@@ -5555,9 +5555,9 @@ class CBTAdmin {
         `;
 
       return `
-        <div class="naskah-paper-sheet ${breakClass}" style="${breakStyle} width:210mm; max-width:100%; margin:0 auto 14px auto; padding:8mm 10mm; font-size:${fontSizePt}pt; line-height:1.38; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12); box-sizing:border-box;">
-          ${pIndex === 0 ? kopAndMetaHtml : ''}
-          ${bodyLayout}
+        <div class="naskah-paper-sheet ${breakClass}" style="${breakStyle} display:flex; flex-direction:column; width:210mm; max-width:100%; min-height:327mm; margin:0 auto 14px auto; padding:8mm 10mm; font-size:${fontSizePt}pt; line-height:1.3; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12); box-sizing:border-box;">
+          ${pIndex === 0 ? `<div style="flex-shrink:0;">${kopAndMetaHtml}</div>` : ''}
+          <div style="flex:1 1 auto;">${bodyLayout}</div>
           ${footerNoteHtml}
         </div>
       `;
@@ -5576,13 +5576,15 @@ class CBTAdmin {
         ? ` • ${classLevel}`
         : '';
       keyHtml = `
-        <div class="naskah-paper-sheet naskah-page-break" style="page-break-before:always; break-before:page; width:210mm; max-width:100%; margin:0 auto 14px auto; padding:8mm 10mm; font-size:${fontSizePt}pt; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12); box-sizing:border-box;">
-          <div style="text-align:center; border-bottom:2px solid #000000; padding-bottom:6px; margin-bottom:12px;">
-            <div style="font-size:${fontSizePt + 1.5}pt; font-weight:bold; text-transform:uppercase;">KUNCI JAWABAN • ${this.escapePrintHtml(subjectName)}${this.escapePrintHtml(keyClassSuffix)}</div>
-            <div style="font-size:${fontSizePt}pt;">${this.escapePrintHtml(examTitle)} (${this.escapePrintHtml(semester)} ${this.escapePrintHtml(academicYear)})</div>
-          </div>
-          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px;">
-            ${keyRows}
+        <div class="naskah-paper-sheet naskah-page-break" style="page-break-before:always; break-before:page; display:flex; flex-direction:column; width:210mm; max-width:100%; min-height:327mm; margin:0 auto 14px auto; padding:8mm 10mm; font-size:${fontSizePt}pt; line-height:1.3; background:#ffffff; color:#000000; box-shadow:0 4px 18px rgba(15,23,42,0.12); box-sizing:border-box;">
+          <div style="flex:1 1 auto;">
+            <div style="text-align:center; border-bottom:2px solid #000000; padding-bottom:6px; margin-bottom:12px;">
+              <div style="font-size:${fontSizePt + 1.5}pt; font-weight:bold; text-transform:uppercase;">KUNCI JAWABAN • ${this.escapePrintHtml(subjectName)}${this.escapePrintHtml(keyClassSuffix)}</div>
+              <div style="font-size:${fontSizePt}pt;">${this.escapePrintHtml(examTitle)} (${this.escapePrintHtml(semester)} ${this.escapePrintHtml(academicYear)})</div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px;">
+              ${keyRows}
+            </div>
           </div>
           ${footerNoteHtml}
         </div>
@@ -5603,7 +5605,7 @@ class CBTAdmin {
 
     const fontPt = Number(fontSizePt) === 11 ? 11 : 12;
     const measurer = document.createElement('div');
-    measurer.style.cssText = `position:fixed; left:-99999px; top:0; width:190mm; padding:0; box-sizing:border-box; visibility:hidden; pointer-events:none; font-family:"Times New Roman", Times, Georgia, serif; font-size:${fontPt}pt; line-height:1.38; background:#ffffff; z-index:-1;`;
+    measurer.style.cssText = `position:fixed; left:-99999px; top:0; width:190mm; padding:0; box-sizing:border-box; visibility:hidden; pointer-events:none; font-family:"Times New Roman", Times, Georgia, serif; font-size:${fontPt}pt; line-height:1.3; background:#ffffff; z-index:-1;`;
 
     const colInnerHtml = layoutCols === 1
       ? `<div class="_m_col" style="width:100%;"></div>`
@@ -5615,20 +5617,20 @@ class CBTAdmin {
     const colEl = measurer.querySelector('._m_col');
     if (colEl) colEl.innerHTML = blocksMarkup;
 
-    let kopHeight = 335;
-    let footerHeight = 28;
+    let kopHeight = 315;
+    let footerHeight = 24;
     let blockHeights = blocks.map(b => b.height);
 
     try {
       document.body.appendChild(measurer);
       const kopEl = measurer.querySelector('._m_kop');
       if (kopEl) {
-        let kh = kopEl.getBoundingClientRect().height || kopEl.offsetHeight || 340;
+        let kh = kopEl.getBoundingClientRect().height || kopEl.offsetHeight || 315;
         const kopImg = kopEl.querySelector('img');
         if (kopImg && (kopImg.getBoundingClientRect().height || kopImg.offsetHeight) < 20) {
-          kh += 105;
+          kh += 92;
         }
-        kopHeight = Math.max(240, Math.ceil(kh));
+        kopHeight = Math.max(220, Math.ceil(kh));
       }
 
       const ftrEl = measurer.querySelector('._m_ftr');
@@ -6018,9 +6020,11 @@ class CBTAdmin {
         sheet.style.boxShadow = 'none';
         sheet.style.pageBreakBefore = 'auto';
         sheet.style.breakBefore = 'auto';
+        sheet.style.display = 'flex';
+        sheet.style.flexDirection = 'column';
         sheet.style.width = '210mm';
         sheet.style.maxWidth = '210mm';
-        sheet.style.minHeight = 'auto';
+        sheet.style.minHeight = '327mm';
         sheet.style.padding = '8mm 10mm';
         sheet.style.background = '#ffffff';
         sheet.style.color = '#000000';
