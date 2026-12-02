@@ -9342,8 +9342,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   let lastPreviewSuspiciousWacanaIds = [];
+  let nqPreviewRenderSeq = 0;
 
   function refreshQuestionsPaperPreview() {
+    const renderSeq = ++nqPreviewRenderSeq;
     const container = document.getElementById('questionsPaperPreviewContainer');
     const countBadge = document.getElementById('questionsPreviewCountBadge');
     const warnBanner = document.getElementById('nqSuspiciousWacanaBanner');
@@ -9378,7 +9380,20 @@ document.addEventListener('DOMContentLoaded', () => {
       container.innerHTML = `<div class="text-center py-14 text-slate-500 font-semibold text-sm bg-white rounded-2xl border border-slate-200 px-4">Belum ada butir soal pada pilihan <strong>${options.subject}${options.classLevel ? ' — ' + options.classLevel : ''}</strong>.<br><span class="text-xs font-normal text-slate-400">Silakan pilih paket Mapel per Kelas lain pada kolom di atas.</span></div>`;
       return;
     }
+
     container.innerHTML = window.cbtAdmin.generateExamPaperHtml(questions, options);
+
+    if (typeof window.cbtAdmin.preloadPaperImages === 'function') {
+      const hasImages = questions.some(q => (q && q.image) || (q && q.passageImage)) || Boolean(options.kopSuratImage);
+      if (hasImages) {
+        window.cbtAdmin.preloadPaperImages(questions, options).then(() => {
+          if (renderSeq !== nqPreviewRenderSeq) return;
+          const modal = document.getElementById('downloadQuestionsModal');
+          if (!modal || modal.classList.contains('hidden')) return;
+          container.innerHTML = window.cbtAdmin.generateExamPaperHtml(questions, options);
+        }).catch(() => {});
+      }
+    }
   }
 
   const btnToggleNqSettingsPanel = document.getElementById('btnToggleNqSettingsPanel');

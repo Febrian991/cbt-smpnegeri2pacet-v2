@@ -4761,9 +4761,9 @@ class CBTAdmin {
 
     if (isPrint) {
       const theadHtml = headers.some(h => String(h || '').trim() !== '')
-        ? `<thead class="cbt-rich-table-print"><tr>${padRow(headers).map(h => `<th style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; font-weight:bold; text-align:left; background:#ffffff; background-color:#ffffff; color:#000000; word-break:break-word;">${this.escapePrintHtml(h)}</th>`).join('')}</tr></thead>`
+        ? `<thead class="cbt-rich-table-print"><tr>${padRow(headers).map(h => `<th style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; font-weight:bold; text-align:left; background:#ffffff; background-color:#ffffff; color:#000000; word-break:normal; overflow-wrap:break-word;">${this._formatPrintInlineHtml(h)}</th>`).join('')}</tr></thead>`
         : '';
-      const tbodyHtml = rows.map(r => `<tr>${padRow(r).map(c => `<td style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; line-height:1.32; vertical-align:top; background:#ffffff; background-color:#ffffff; color:#000000; word-break:break-word;">${this.escapePrintHtml(c)}</td>`).join('')}</tr>`).join('');
+      const tbodyHtml = rows.map(r => `<tr>${padRow(r).map(c => `<td style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; line-height:1.3; text-align:left; vertical-align:top; background:#ffffff; background-color:#ffffff; color:#000000; word-break:normal; overflow-wrap:break-word;">${this._formatPrintInlineHtml(c)}</td>`).join('')}</tr>`).join('');
       return `
         <div style="margin:4px 0 6px 0; background:#ffffff;">
           <table class="cbt-question-table cbt-rich-table-print" style="width:100%; border-collapse:collapse; border:1px solid #000000; table-layout:fixed; background:#ffffff; background-color:#ffffff;">
@@ -5026,9 +5026,10 @@ class CBTAdmin {
 
     const formatPrintParagraphs = (lines) => {
       if (!lines || lines.length === 0) return '';
-      return lines.map(line => (
-        `<p align="justify" class="naskah-justify" style="margin:0 0 3px 0; text-indent:16px; text-align:justify; text-justify:inter-word; line-height:1.32; font-size:${fontPt}pt; word-break:break-word;">${this.escapePrintHtml(line)}</p>`
-      )).join('');
+      return lines.map(line => {
+        const isShortLine = String(line || '').trim().length < 62;
+        return `<p${isShortLine ? '' : ' align="justify"'} class="${isShortLine ? '' : 'naskah-justify'}" style="margin:0 0 3px 0; ${isShortLine ? 'text-align:left;' : 'text-indent:16px; text-align:justify; text-justify:inter-word;'} line-height:1.3; font-size:${fontPt}pt; word-break:normal; overflow-wrap:break-word;">${this._formatPrintInlineHtml(line)}</p>`;
+      }).join('');
     };
 
     const printLines = customParagraphs !== null ? customParagraphs : this._buildPassageParagraphList(q.passageText || '');
@@ -5037,7 +5038,7 @@ class CBTAdmin {
       : (q.passageText ? `<div style="white-space:pre-line; line-height:1.48; font-size:13px;">${this.escapePrintHtml(q.passageText)}</div>` : '');
     const imgHtml = (includeExtras && q.passageImage)
       ? (isPrint
-        ? `<div style="margin:3px 0 4px 0; text-align:center;"><img src="${q.passageImage}" alt="Gambar Wacana" style="max-width:100%; max-height:160px; width:auto; height:auto; object-fit:contain; display:inline-block;"></div>`
+        ? `<div style="margin:4px 0 5px 0; text-align:center;"><img src="${q.passageImage}" alt="Gambar Wacana" style="max-width:100%; width:92%; max-height:260px; height:auto; object-fit:contain; display:block; margin:0 auto; border-radius:4px; background:#ffffff;"></div>`
         : `<div class="mt-2"><img src="${q.passageImage}" alt="Gambar Wacana" class="rounded-xl max-h-48 object-contain border border-slate-200 bg-white p-1"></div>`)
       : '';
     const tblHtml = (includeExtras && q.passageTable) ? this.renderQuestionTableHtml(q.passageTable, isPrint, '', fontPt) : '';
@@ -5046,8 +5047,8 @@ class CBTAdmin {
     if (isPrint) {
       return `
         <div class="naskah-stimulus-box" style="margin:${skipHeader ? '0 0 4px 0' : '1px 0 5px 0'}; padding:1px 0; background:#ffffff;">
-          ${!skipHeader ? `<div class="naskah-justify" style="font-size:${fontPt}pt; line-height:1.3; font-weight:normal; margin-bottom:3px; text-align:justify; text-justify:inter-word;">${this.escapePrintHtml(printHeaderNote)}</div>` : ''}
-          ${(!skipHeader && titleStr) ? `<div style="font-weight:bold; font-size:${fontPt + 0.5}pt; line-height:1.28; text-align:center; margin:2px 0 4px 0;">${this.escapePrintHtml(titleStr)}</div>` : ''}
+          ${!skipHeader ? `<div style="font-size:${fontPt}pt; line-height:1.3; font-weight:normal; margin-bottom:3px; text-align:left; word-break:normal; overflow-wrap:break-word;">${this._formatPrintInlineHtml(printHeaderNote)}</div>` : ''}
+          ${(!skipHeader && titleStr) ? `<div style="font-weight:bold; font-size:${fontPt + 0.5}pt; line-height:1.28; text-align:center; margin:2px 0 4px 0;">${this._formatPrintInlineHtml(titleStr)}</div>` : ''}
           ${textHtml}
           ${imgHtml}
           ${tblHtml}
@@ -5086,7 +5087,7 @@ class CBTAdmin {
 
     let h = 14 + stemLines * lineH;
     if (q.image && String(q.image).trim() !== '') {
-      h += layoutCols === 2 ? 142 : 220;
+      h += layoutCols === 2 ? 215 : 275;
     }
     if (q.tableData && Array.isArray(q.tableData.rows)) {
       h += 30 + q.tableData.rows.length * Math.round(24 * scale);
@@ -5116,27 +5117,67 @@ class CBTAdmin {
     return Math.ceil(h + 10);
   }
 
-  _formatJustifiedLinesHtml(cleanText) {
-    const str = String(cleanText || '');
-    if (!str) return '';
-    const lines = str.split(/\r?\n/);
-    if (lines.length === 1) {
-      return `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word;">${this.escapePrintHtml(lines[0])}</div>`;
-    }
-    return lines.map((line) => (
-      `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word;">${line.trim() ? this.escapePrintHtml(line) : '&nbsp;'}</div>`
-    )).join('');
+  _formatPrintInlineHtml(rawText) {
+    let escaped = this.escapePrintHtml(rawText);
+    escaped = escaped.replace(/\*\*([^\n*](?:[^\n]*?[^\n*])?)\*\*/g, '<strong>$1</strong>');
+    return escaped;
   }
 
-  renderSingleQuestionPrintHtml(q, displayNumber, layoutCols = 2, fontSizePt = 12) {
+  _formatJustifiedLinesHtml(cleanText, opts = {}) {
+    const hasOverride = Array.isArray(opts && opts.linesOverride);
+    const str = String(cleanText || '');
+    if (!hasOverride && !str) return '';
+    const allowJustify = !opts || opts.allowJustify !== false;
+    const lines = hasOverride ? opts.linesOverride : str.split(/\r?\n/);
+    if (!lines || lines.length === 0) return '';
+    return lines.map((line) => {
+      const trimmed = String(line || '').trim();
+      if (!trimmed) {
+        return `<div style="margin:0;">&nbsp;</div>`;
+      }
+      const isListOrShort = !allowJustify || trimmed.length < 62 || /^\s*(\d+[.)]|[-•*☐]|[a-d][.)])\s+/i.test(trimmed) || /^\*\*.+\*\*$/.test(trimmed);
+      if (isListOrShort) {
+        return `<div style="margin:0; text-align:left; word-break:normal; overflow-wrap:break-word;">${this._formatPrintInlineHtml(line)}</div>`;
+      }
+      return `<div align="justify" class="naskah-justify" style="margin:0; text-align:justify; text-justify:inter-word; word-break:normal; overflow-wrap:break-word;">${this._formatPrintInlineHtml(line)}</div>`;
+    }).join('');
+  }
+
+  renderSingleQuestionPrintHtml(q, displayNumber, layoutCols = 2, fontSizePt = 12, partOpts = null) {
     const fontPt = Number(fontSizePt) === 11 ? 11 : 12;
     const tblPt = Math.max(10, fontPt - 1);
     const type = q.type || 'single';
+    const numColW = fontPt >= 12 ? '25px' : '23px';
     const cleanedQuestion = this._cleanPrintText(q.question || '', false);
-    const qTextHtml = this._formatJustifiedLinesHtml(cleanedQuestion);
-    const imgMaxH = layoutCols === 2 ? '128px' : '200px';
+
+    if (partOpts && partOpts.mode === 'head') {
+      const headLines = Array.isArray(partOpts.linesSlice) ? partOpts.linesSlice : [];
+      const headTextHtml = this._formatJustifiedLinesHtml('', { linesOverride: headLines, allowJustify: true });
+      const headNumCellText = partOpts.isContinuation ? '&nbsp;' : `${displayNumber}.`;
+      return `
+        <div class="naskah-soal-item-part" style="margin-bottom:2px; background:transparent;">
+          <table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; background:transparent;">
+            <tbody>
+              <tr style="background:transparent;">
+                <td style="width:${numColW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.3; font-weight:normal; white-space:nowrap; background:transparent;">${headNumCellText}</td>
+                <td style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; word-break:normal; overflow-wrap:break-word; background:transparent;">
+                  ${headTextHtml}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    const linesToRender = (partOpts && partOpts.mode === 'tail' && Array.isArray(partOpts.linesSlice))
+      ? partOpts.linesSlice
+      : cleanedQuestion.split(/\r?\n/);
+    const qTextHtml = this._formatJustifiedLinesHtml('', { linesOverride: linesToRender, allowJustify: true });
+    const imgMaxH = layoutCols === 2 ? '260px' : '320px';
+    const imgWidthPct = layoutCols === 2 ? '92%' : '72%';
     const imgHtml = (q.image && String(q.image).trim() !== '')
-      ? `<div style="margin:4px 0 5px 0; text-align:left;"><img src="${q.image}" alt="Gambar Soal ${displayNumber}" style="max-width:100%; max-height:${imgMaxH}; width:auto; height:auto; object-fit:contain; display:block; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#ffffff;"></div>`
+      ? `<div style="margin:5px 0 6px 0; text-align:center;"><img src="${q.image}" alt="Gambar Soal ${displayNumber}" style="max-width:100%; width:${imgWidthPct}; max-height:${imgMaxH}; height:auto; object-fit:contain; display:block; margin:0 auto; border-radius:4px; background:#ffffff;"></div>`
       : '';
     const stemTableHtml = q.tableData ? this.renderQuestionTableHtml(q.tableData, true, '', fontPt) : '';
     const stemChartHtml = q.chartData ? this.renderChartSvgHtml(q.chartData, { isPrint: true, compact: layoutCols === 2 }) : '';
@@ -5146,7 +5187,7 @@ class CBTAdmin {
       const stmts = Array.isArray(q.statements) ? q.statements : [];
       const rows = stmts.map((st, idx) => `
         <tr>
-          <td align="justify" class="naskah-justify" style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; line-height:1.34; text-align:justify; text-justify:inter-word; word-break:break-word; background:#ffffff;">${idx + 1}. ${this.escapePrintHtml(this._cleanPrintText(st.text || '', false))}</td>
+          <td style="border:1px solid #000000; padding:3px 5px; font-size:${tblPt}pt; line-height:1.3; text-align:left; word-break:normal; overflow-wrap:break-word; background:#ffffff;">${idx + 1}. ${this._formatPrintInlineHtml(this._cleanPrintText(st.text || '', false))}</td>
           <td style="border:1px solid #000000; padding:3px 4px; width:26px; text-align:center; font-size:${tblPt}pt; background:#ffffff;"></td>
           <td style="border:1px solid #000000; padding:3px 4px; width:26px; text-align:center; font-size:${tblPt}pt; background:#ffffff;"></td>
         </tr>
@@ -5176,11 +5217,11 @@ class CBTAdmin {
         const bullet = type === 'multiple' ? `☐ ${lowerKey}.` : `${lowerKey}.`;
         const optTbl = q.optionTables && q.optionTables[upKey] ? this.renderQuestionTableHtml(q.optionTables[upKey], true, '', fontPt) : '';
         const cleanOptText = this._cleanPrintText(opt.text || '', false);
-        const optHtml = cleanOptText ? this._formatJustifiedLinesHtml(cleanOptText) : '';
+        const optHtml = cleanOptText ? this._formatJustifiedLinesHtml(cleanOptText, { allowJustify: false }) : '';
         return `
           <tr style="background:transparent;">
             <td style="width:${optBulletW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.3; padding:1px 0; white-space:nowrap; background:transparent;">${bullet}</td>
-            <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; padding:1px 0; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
+            <td style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; padding:1px 0; text-align:left; word-break:normal; overflow-wrap:break-word; background:transparent;">
               ${optHtml}${optTbl}
             </td>
           </tr>
@@ -5189,7 +5230,7 @@ class CBTAdmin {
       bodyHtml = `<table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; margin-top:1px; background:transparent;"><tbody>${optRows}</tbody></table>`;
     }
 
-    const numColW = fontPt >= 12 ? '25px' : '23px';
+    const numCellText = (partOpts && partOpts.mode === 'tail') ? '&nbsp;' : `${displayNumber}.`;
     const hasHeavyMedia = Boolean((q.image && String(q.image).trim() !== '') || q.tableData || q.chartData);
     const keepClass = hasHeavyMedia ? 'naskah-soal-item-media' : 'naskah-soal-item';
     const keepStyle = hasHeavyMedia ? '' : 'break-inside:avoid; page-break-inside:avoid;';
@@ -5199,8 +5240,8 @@ class CBTAdmin {
         <table class="naskah-clean-table cbt-question-table" style="width:100%; border-collapse:collapse; table-layout:fixed; background:transparent;">
           <tbody>
             <tr style="${keepStyle} background:transparent;">
-              <td style="width:${numColW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.3; font-weight:normal; white-space:nowrap; background:transparent;">${displayNumber}.</td>
-              <td align="justify" class="naskah-justify" style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; text-align:justify; text-justify:inter-word; word-break:break-word; overflow-wrap:break-word; background:transparent;">
+              <td style="width:${numColW}; vertical-align:top; font-size:${fontPt}pt; line-height:1.3; font-weight:normal; white-space:nowrap; background:transparent;">${numCellText}</td>
+              <td style="vertical-align:top; font-size:${fontPt}pt; line-height:1.3; word-break:normal; overflow-wrap:break-word; background:transparent;">
                 ${qTextHtml}
                 ${imgHtml}${stemTableHtml}${stemChartHtml}
                 <div style="margin-top:1px;">${bodyHtml}</div>
@@ -5381,10 +5422,15 @@ class CBTAdmin {
           const stimBlocks = buildStimulusBlocksForQuestion(q);
           stimBlocks.forEach(sb => blocks.push(sb));
         }
+        const cleanedQ = this._cleanPrintText(q.question || '', false);
+        const stemLines = cleanedQ ? cleanedQ.split(/\r?\n/) : [];
         blocks.push({
           isHeading: false,
           height: this.estimateQuestionHeightPx(q, layoutCols, fontPt),
           html: this.renderSingleQuestionPrintHtml(q, numCounter, layoutCols, fontPt),
+          questionObj: q,
+          displayNumber: numCounter,
+          stemLines,
           answerKeyNum: numCounter,
           answerKeyText: getKeyText(q, localIdx)
         });
@@ -5494,39 +5540,126 @@ class CBTAdmin {
     const firstPageColLimit = Math.max(220, pageBudgetPx - measured.kopHeight);
     const nextPageColLimit = pageBudgetPx;
 
+    const blockQueue = blocks.map((b, i) => ({
+      ...b,
+      _measuredH: blockHeights[i] || b.height
+    }));
+
     const pages = [];
-    let idx = 0;
     let pageNum = 0;
 
-    while (idx < blocks.length) {
+    const canConsiderSplit = (blk) => {
+      if (!blk || !blk.questionObj || !Array.isArray(blk.stemLines)) return false;
+      if (blk.stemLines.length >= 4) return true;
+      const totalChars = blk.stemLines.join(' ').trim().length;
+      return blk.stemLines.length >= 2 && totalChars >= 220;
+    };
+
+    while (blockQueue.length > 0) {
       const colLimit = pageNum === 0 ? firstPageColLimit : nextPageColLimit;
       if (layoutCols === 1) {
         let used = 0;
         const colItems = [];
-        while (idx < blocks.length) {
-          const b = blocks[idx];
-          const bh = blockHeights[idx] || b.height;
-          if (colItems.length > 0 && used + bh > colLimit) break;
-          const nextBh = idx + 1 < blocks.length ? (blockHeights[idx + 1] || blocks[idx + 1].height) : 0;
-          if (b.isHeading && bh < 160 && idx + 1 < blocks.length && colItems.length > 0 && used + bh + nextBh > colLimit) break;
+        while (blockQueue.length > 0) {
+          const b = blockQueue[0];
+          const bh = b._measuredH;
+          if (colItems.length > 0 && used + bh > colLimit) {
+            const remPx = colLimit - used;
+            if (remPx >= 115 && canConsiderSplit(b)) {
+              const splitRes = this._trySplitQuestionBlockForColumn(b, remPx, layoutCols, fontSizePt);
+              if (splitRes && splitRes.headH <= remPx) {
+                colItems.push(splitRes.headHtml);
+                used += splitRes.headH;
+                blockQueue[0] = {
+                  ...b,
+                  html: splitRes.tailHtml,
+                  _measuredH: splitRes.tailH,
+                  stemLines: splitRes.tailLines,
+                  isContinuation: true
+                };
+                break;
+              }
+            }
+            break;
+          }
+          const nextBlk = blockQueue.length > 1 ? blockQueue[1] : null;
+          const nextBh = nextBlk ? nextBlk._measuredH : 0;
+          if (b.isHeading && bh < 160 && nextBlk && colItems.length > 0 && used + bh + nextBh > colLimit) {
+            const remAfterHeading = colLimit - used - bh;
+            if (remAfterHeading >= 115 && canConsiderSplit(nextBlk)) {
+              const splitRes = this._trySplitQuestionBlockForColumn(nextBlk, remAfterHeading, layoutCols, fontSizePt);
+              if (splitRes && splitRes.headH <= remAfterHeading) {
+                colItems.push(b.html, splitRes.headHtml);
+                used += bh + splitRes.headH;
+                blockQueue.shift();
+                blockQueue[0] = {
+                  ...nextBlk,
+                  html: splitRes.tailHtml,
+                  _measuredH: splitRes.tailH,
+                  stemLines: splitRes.tailLines,
+                  isContinuation: true
+                };
+                break;
+              }
+            }
+            break;
+          }
           colItems.push(b.html);
           used += bh;
-          idx += 1;
+          blockQueue.shift();
         }
         pages.push({ pageNum, leftHtml: colItems.join(''), rightHtml: '' });
       } else {
         const fillColumn = () => {
           let used = 0;
           const items = [];
-          while (idx < blocks.length) {
-            const b = blocks[idx];
-            const bh = blockHeights[idx] || b.height;
-            if (items.length > 0 && used + bh > colLimit) break;
-            const nextBh = idx + 1 < blocks.length ? (blockHeights[idx + 1] || blocks[idx + 1].height) : 0;
-            if (b.isHeading && bh < 160 && idx + 1 < blocks.length && items.length > 0 && used + bh + nextBh > colLimit) break;
+          while (blockQueue.length > 0) {
+            const b = blockQueue[0];
+            const bh = b._measuredH;
+            if (items.length > 0 && used + bh > colLimit) {
+              const remPx = colLimit - used;
+              if (remPx >= 115 && canConsiderSplit(b)) {
+                const splitRes = this._trySplitQuestionBlockForColumn(b, remPx, layoutCols, fontSizePt);
+                if (splitRes && splitRes.headH <= remPx) {
+                  items.push(splitRes.headHtml);
+                  used += splitRes.headH;
+                  blockQueue[0] = {
+                    ...b,
+                    html: splitRes.tailHtml,
+                    _measuredH: splitRes.tailH,
+                    stemLines: splitRes.tailLines,
+                    isContinuation: true
+                  };
+                  break;
+                }
+              }
+              break;
+            }
+            const nextBlk = blockQueue.length > 1 ? blockQueue[1] : null;
+            const nextBh = nextBlk ? nextBlk._measuredH : 0;
+            if (b.isHeading && bh < 160 && nextBlk && items.length > 0 && used + bh + nextBh > colLimit) {
+              const remAfterHeading = colLimit - used - bh;
+              if (remAfterHeading >= 115 && canConsiderSplit(nextBlk)) {
+                const splitRes = this._trySplitQuestionBlockForColumn(nextBlk, remAfterHeading, layoutCols, fontSizePt);
+                if (splitRes && splitRes.headH <= remAfterHeading) {
+                  items.push(b.html, splitRes.headHtml);
+                  used += bh + splitRes.headH;
+                  blockQueue.shift();
+                  blockQueue[0] = {
+                    ...nextBlk,
+                    html: splitRes.tailHtml,
+                    _measuredH: splitRes.tailH,
+                    stemLines: splitRes.tailLines,
+                    isContinuation: true
+                  };
+                  break;
+                }
+              }
+              break;
+            }
             items.push(b.html);
             used += bh;
-            idx += 1;
+            blockQueue.shift();
           }
           return items.join('');
         };
@@ -5646,7 +5779,7 @@ class CBTAdmin {
           const imgs = el.querySelectorAll('img');
           imgs.forEach(img => {
             if ((img.getBoundingClientRect().height || img.offsetHeight) < 16) {
-              h += (layoutCols === 2 ? 136 : 214);
+              h += (layoutCols === 2 ? 220 : 280);
             }
           });
           return Math.max(18, Math.ceil(h + 1));
@@ -5659,6 +5792,145 @@ class CBTAdmin {
     }
 
     return { kopHeight, footerHeight, blockHeights };
+  }
+
+  _expandStemLinesWithSentences(lines) {
+    const out = [];
+    (lines || []).forEach((line) => {
+      const raw = String(line || '');
+      const trimmed = raw.trim();
+      if (trimmed.length < 180) {
+        out.push(raw);
+        return;
+      }
+      const parts = trimmed.split(/(?<=[.!?]["”']?)\s+(?=[A-Z0-9"“'(])/);
+      if (parts.length <= 1) {
+        out.push(raw);
+        return;
+      }
+      parts.forEach((p) => {
+        if (p && p.trim()) out.push(p.trim());
+      });
+    });
+    return out;
+  }
+
+  _trySplitQuestionBlockForColumn(block, remainingPx, layoutCols = 2, fontSizePt = 12) {
+    if (!block || !block.questionObj || !Array.isArray(block.stemLines) || block.stemLines.length < 2) {
+      return null;
+    }
+    if (typeof document === 'undefined' || !document.body) {
+      return null;
+    }
+
+    const fontPt = Number(fontSizePt) === 11 ? 11 : 12;
+    const isCont = Boolean(block.isContinuation);
+
+    const runSplitPass = (candidateLines) => {
+      const total = candidateLines.length;
+      if (total < 3) return null;
+      const candidateKs = [];
+      for (let k = 2; k <= total - 1; k++) {
+        const headSlice = candidateLines.slice(0, k).filter(l => String(l || '').trim() !== '');
+        const tailSlice = candidateLines.slice(k).filter(l => String(l || '').trim() !== '');
+        if (headSlice.length >= 2 && tailSlice.length >= 1) {
+          candidateKs.push(k);
+        }
+      }
+      if (candidateKs.length === 0) return null;
+
+    const measurer = document.createElement('div');
+    measurer.style.cssText = `position:fixed; left:-99999px; top:0; width:190mm; padding:0; box-sizing:border-box; visibility:hidden; pointer-events:none; font-family:"Times New Roman", Times, Georgia, serif; font-size:${fontPt}pt; line-height:1.3; background:#ffffff; z-index:-1;`;
+
+    const colInnerHtml = layoutCols === 1
+      ? `<div class="_m_scol" style="width:100%;"></div>`
+      : `<table style="width:100%; border-collapse:collapse; table-layout:fixed;"><tbody><tr><td class="_m_scol" style="width:48.5%; vertical-align:top; padding-right:8px;"></td><td style="width:3%;"></td><td style="width:48.5%; vertical-align:top; padding-left:8px;"></td></tr></tbody></table>`;
+
+      const headsMarkup = candidateKs.map((k) => {
+        const slice = candidateLines.slice(0, k);
+        while (slice.length > 0 && !String(slice[slice.length - 1] || '').trim()) slice.pop();
+        const html = this.renderSingleQuestionPrintHtml(block.questionObj, block.displayNumber, layoutCols, fontPt, {
+          mode: 'head',
+          isContinuation: isCont,
+          linesSlice: slice
+        });
+        return `<div class="_m_head" data-k="${k}" style="display:flow-root;">${html}</div>`;
+      }).join('');
+
+      measurer.innerHTML = colInnerHtml;
+      const colEl = measurer.querySelector('._m_scol');
+      if (!colEl) return null;
+      colEl.innerHTML = headsMarkup;
+
+      let bestSplit = null;
+      try {
+        document.body.appendChild(measurer);
+        const headEls = Array.from(measurer.querySelectorAll('._m_head'));
+        let chosenK = null;
+        let chosenHeadH = 0;
+
+        headEls.forEach((el) => {
+          const k = parseInt(el.getAttribute('data-k'), 10);
+          const h = Math.ceil((el.getBoundingClientRect().height || el.offsetHeight || 0) + 1);
+          if (h >= 54 && h <= remainingPx - 2) {
+            chosenK = k;
+            chosenHeadH = h;
+          }
+        });
+
+        if (chosenK !== null) {
+          const headLines = candidateLines.slice(0, chosenK);
+          while (headLines.length > 0 && !String(headLines[headLines.length - 1] || '').trim()) headLines.pop();
+          const tailLines = candidateLines.slice(chosenK);
+          while (tailLines.length > 0 && !String(tailLines[0] || '').trim()) tailLines.shift();
+          if (headLines.length === 0 || tailLines.length === 0) return null;
+
+          const headHtml = this.renderSingleQuestionPrintHtml(block.questionObj, block.displayNumber, layoutCols, fontPt, {
+            mode: 'head',
+            isContinuation: isCont,
+            linesSlice: headLines
+          });
+          const tailHtml = this.renderSingleQuestionPrintHtml(block.questionObj, block.displayNumber, layoutCols, fontPt, {
+            mode: 'tail',
+            linesSlice: tailLines
+          });
+          colEl.innerHTML = `<div class="_m_tail" style="display:flow-root;">${tailHtml}</div>`;
+          const tailEl = colEl.querySelector('._m_tail');
+          let tailH = tailEl ? Math.ceil((tailEl.getBoundingClientRect().height || tailEl.offsetHeight || 160) + 1) : 200;
+          if (tailEl) {
+            tailEl.querySelectorAll('img').forEach(img => {
+              if ((img.getBoundingClientRect().height || img.offsetHeight) < 16) {
+                tailH += (layoutCols === 2 ? 220 : 280);
+              }
+            });
+          }
+          bestSplit = {
+            headHtml,
+            headH: chosenHeadH,
+            tailHtml,
+            tailH,
+            tailLines
+          };
+        }
+      } catch (e) {
+        bestSplit = null;
+      } finally {
+        if (measurer.parentNode) measurer.parentNode.removeChild(measurer);
+      }
+
+      return bestSplit;
+    };
+
+    if (block.stemLines.length >= 4) {
+      const paragraphSplit = runSplitPass(block.stemLines);
+      if (paragraphSplit) return paragraphSplit;
+    }
+
+    const expanded = this._expandStemLinesWithSentences(block.stemLines);
+    if (expanded.length > block.stemLines.length) {
+      return runSplitPass(expanded);
+    }
+    return null;
   }
 
   measureImageDimensions(src) {
@@ -5970,9 +6242,9 @@ class CBTAdmin {
       const sheetOpt = {
         margin: [0, 0, 0, 0],
         filename,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'png', quality: 1 },
         html2canvas: {
-          scale: 2,
+          scale: 2.5,
           useCORS: true,
           logging: false,
           scrollX: 0,
@@ -6030,7 +6302,7 @@ class CBTAdmin {
         sheet.style.color = '#000000';
 
         const canvas = await html2pdf().set(sheetOpt).from(sheet.outerHTML).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/png');
 
         if (i > 0) {
           pdfDoc.addPage([210, 330], 'portrait');
@@ -6043,9 +6315,9 @@ class CBTAdmin {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'PNG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'PNG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -6195,8 +6467,8 @@ class CBTAdmin {
             const imgNode = document.createElement('img');
             imgNode.setAttribute('src', pngDataUrl);
             imgNode.setAttribute('alt', 'Bagan Soal');
-            imgNode.setAttribute('width', String(Math.min(wAttr, layoutCols === 2 ? 255 : 530)));
-            const ratio = Math.min((layoutCols === 2 ? 255 : 530) / wAttr, 1);
+            imgNode.setAttribute('width', String(Math.min(wAttr, layoutCols === 2 ? 305 : 600)));
+            const ratio = Math.min((layoutCols === 2 ? 305 : 600) / wAttr, 1);
             imgNode.setAttribute('height', String(Math.round(hAttr * ratio)));
             svgEl.replaceWith(imgNode);
           }
@@ -6344,9 +6616,10 @@ class CBTAdmin {
           img.style.width = '64px';
           img.style.height = '64px';
         } else {
-          const maxW = layoutCols === 2 ? 255 : 530;
-          const maxH = layoutCols === 2 ? 150 : 230;
-          const ratio = Math.min(maxW / natW, maxH / natH, 1);
+          const maxW = layoutCols === 2 ? 305 : 600;
+          const maxH = layoutCols === 2 ? 245 : 300;
+          const maxScale = natW < 280 ? 1.55 : 1;
+          const ratio = Math.min(maxW / natW, maxH / natH, maxScale);
           const targetW = Math.max(1, Math.round(natW * ratio));
           const targetH = Math.max(1, Math.round(natH * ratio));
           img.setAttribute('width', String(targetW));

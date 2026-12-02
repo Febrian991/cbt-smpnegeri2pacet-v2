@@ -1177,12 +1177,20 @@ html.dark .cbt-wacana-card {
   color: #000000 !important;
   font-family: "Times New Roman", Times, Georgia, serif !important;
   box-sizing: border-box;
+  word-break: normal;
   overflow-wrap: break-word;
-  word-wrap: break-word;
+  hyphens: none;
 }
 .naskah-paper-sheet * {
   color: #000000 !important;
   border-color: #000000;
+}
+.naskah-paper-sheet td,
+.naskah-paper-sheet th,
+.naskah-paper-sheet p,
+.naskah-paper-sheet div {
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 .naskah-paper-sheet img {
   max-width: 100%;
