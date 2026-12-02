@@ -2582,6 +2582,826 @@ class StudentManager {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
+  // ===================== KARTU PESERTA RESMI 16 x 21 CM (FULL EDIT & OTOMATIS PER RUANG) =====================
+  getDefaultParticipantCardDaysTemplate() {
+    return [
+      {
+        dayDate: 'Senin, 07 Desember 2026',
+        sessions: [
+          { time: '07.30 – 08.50', subject: 'PAIBP', sigNo: '1.' },
+          { time: '09.15 – 10.35', subject: 'Bahasa Indonesia', sigNo: '2.' }
+        ]
+      },
+      {
+        dayDate: 'Selasa, 08 Desember 2026',
+        sessions: [
+          { time: '07.30 – 08.50', subject: 'PPKn / Pendidikan Pancasila', sigNo: '3.' },
+          { time: '09.15 – 10.35', subject: 'Matematika', sigNo: '4.' }
+        ]
+      },
+      {
+        dayDate: 'Rabu, 09 Desember 2026',
+        sessions: [
+          { time: '07.30 – 08.50', subject: 'Informatika', sigNo: '5.' },
+          { time: '09.15 – 10.35', subject: 'Ilmu Pengetahuan Sosial (IPS)', sigNo: '6.' }
+        ]
+      },
+      {
+        dayDate: 'Kamis, 10 Desember 2026',
+        sessions: [
+          { time: '07.30 – 08.30', subject: 'Prakarya / Seni Budaya', sigNo: '7.' },
+          { time: '08.45 – 09.45', subject: 'Bahasa Inggris', sigNo: '8.' },
+          { time: '10.00 – 11.00', subject: 'PJOK', sigNo: '9.' }
+        ]
+      },
+      {
+        dayDate: "Jum'at, 11 Desember 2026",
+        sessions: [
+          { time: '07.30 – 08.50', subject: 'Ilmu Pengetahuan Alam (IPA)', sigNo: '10.' },
+          { time: '09.15 – 10.35', subject: 'Bahasa Sunda', sigNo: '11.' }
+        ]
+      }
+    ];
+  }
+
+  _cloneParticipantCardDays(days) {
+    if (!Array.isArray(days)) return [];
+    let autoSigCounter = 1;
+    return days
+      .filter(d => d && typeof d === 'object')
+      .map(d => {
+        const rawSessions = Array.isArray(d.sessions) ? d.sessions : [];
+        const sessions = rawSessions.map(s => {
+          const sigVal = (s && s.sigNo !== undefined && s.sigNo !== null && String(s.sigNo).trim() !== '')
+            ? String(s.sigNo).trim()
+            : `${autoSigCounter}.`;
+          autoSigCounter++;
+          return {
+            time: String((s && s.time) || '').trim(),
+            subject: String((s && s.subject) || '').trim(),
+            sigNo: sigVal
+          };
+        });
+        if (sessions.length === 0) {
+          sessions.push({ time: '07.30 – 09.00', subject: 'Mata Pelajaran', sigNo: `${autoSigCounter++}.` });
+        }
+        return {
+          dayDate: String(d.dayDate || '').trim(),
+          sessions
+        };
+      });
+  }
+
+  getDefaultParticipantCard16x21Format(schoolCfg = null) {
+    let rawSaved = {};
+    try {
+      const saved = localStorage.getItem('cbt_school_config');
+      if (saved) rawSaved = JSON.parse(saved) || {};
+    } catch (e) {}
+
+    const cfg = { ...this.getSchoolConfig(), ...rawSaved, ...(schoolCfg || {}) };
+    const savedFmt = (cfg.participantCard16x21Format && typeof cfg.participantCard16x21Format === 'object')
+      ? cfg.participantCard16x21Format
+      : {};
+
+    let examTitleFromCbt = '';
+    try {
+      const rawCbtCfg = localStorage.getItem('cbt_config');
+      if (rawCbtCfg) {
+        const parsedCbt = JSON.parse(rawCbtCfg);
+        if (parsedCbt && parsedCbt.examTitle) examTitleFromCbt = String(parsedCbt.examTitle).trim();
+      }
+    } catch (e) {}
+
+    const att = (cfg.attendanceIdentity && typeof cfg.attendanceIdentity === 'object') ? cfg.attendanceIdentity : {};
+    const rawSub = String(cfg.schoolSubtitle || 'PEMERINTAH KABUPATEN CIANJUR — DINAS PENDIDIKAN PEMUDA DAN OLAHRAGA').trim();
+    const subParts = rawSub.split(/\s*[—–\-|\/]\s*/).map(p => p.trim()).filter(Boolean);
+    const defaultKop1 = (subParts[0] || 'PEMERINTAH KABUPATEN CIANJUR').toUpperCase();
+    const defaultKop2 = (subParts.slice(1).join(' - ') || (att.cityRegency ? 'DINAS PENDIDIKAN PEMUDA DAN OLAHRAGA' : 'DINAS PENDIDIKAN')).toUpperCase();
+
+    const cityText = String(cfg.city || 'Pacet').trim() || 'Pacet';
+    const monthYearText = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    const defaultEmail = String(cfg.schoolAddress || '').toLowerCase().includes('cianjur') || String(cfg.schoolName || '').toLowerCase().includes('pacet')
+      ? 'e-mail : smpn2pacet.cianjur@gmail.com'
+      : '';
+
+    const defaultDays = this.getDefaultParticipantCardDaysTemplate();
+    const mergedDays = (Array.isArray(savedFmt.days) && savedFmt.days.length > 0)
+      ? this._cloneParticipantCardDays(savedFmt.days)
+      : defaultDays;
+
+    return {
+      layoutMode: ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(savedFmt.layoutMode) ? savedFmt.layoutMode : '2up_f4_land',
+      kopLine1: savedFmt.kopLine1 !== undefined ? String(savedFmt.kopLine1) : defaultKop1,
+      kopLine2: savedFmt.kopLine2 !== undefined ? String(savedFmt.kopLine2) : defaultKop2,
+      kopSchoolName: savedFmt.kopSchoolName !== undefined ? String(savedFmt.kopSchoolName) : String(cfg.schoolName || 'SMP NEGERI 2 PACET').toUpperCase(),
+      kopAddress: savedFmt.kopAddress !== undefined ? String(savedFmt.kopAddress) : String(cfg.schoolAddress || 'Jl. Pasir Sarongge Desa Ciputri Kecamatan Pacet Kabupaten Cianjur 43253'),
+      kopEmail: savedFmt.kopEmail !== undefined ? String(savedFmt.kopEmail) : defaultEmail,
+      showLogos: savedFmt.showLogos !== undefined ? Boolean(savedFmt.showLogos) : true,
+      useCustomKopBanner: savedFmt.useCustomKopBanner !== undefined ? Boolean(savedFmt.useCustomKopBanner) : false,
+      customKopImage: savedFmt.customKopImage !== undefined ? String(savedFmt.customKopImage || '') : '',
+      cardHeading: savedFmt.cardHeading !== undefined ? String(savedFmt.cardHeading) : 'KARTU PESERTA',
+      examTitle: savedFmt.examTitle !== undefined ? String(savedFmt.examTitle) : (att.examTitle || examTitleFromCbt || 'ASESMEN SUMATIF AKHIR SEMESTER (ASAS)'),
+      academicYear: savedFmt.academicYear !== undefined ? String(savedFmt.academicYear) : (att.academicYear || 'TAHUN PELAJARAN 2026/2027'),
+      biodataFillMode: savedFmt.biodataFillMode === 'blank_dots' ? 'blank_dots' : 'auto',
+      roomClassFormat: ['room_class', 'room_seat_class', 'class_room'].includes(savedFmt.roomClassFormat) ? savedFmt.roomClassFormat : 'room_class',
+      showPasswordRow: Boolean(savedFmt.showPasswordRow),
+      showPhotoBox: Boolean(savedFmt.showPhotoBox),
+      scheduleSourceMode: savedFmt.scheduleSourceMode === 'auto_class' ? 'auto_class' : 'manual',
+      days: mergedDays,
+      signCityDate: savedFmt.signCityDate !== undefined ? String(savedFmt.signCityDate) : `${cityText}, ${monthYearText}`,
+      signerTitle: savedFmt.signerTitle !== undefined ? String(savedFmt.signerTitle) : 'Kepala Sekolah',
+      headmasterName: savedFmt.headmasterName !== undefined ? String(savedFmt.headmasterName) : String(cfg.headmasterName || 'Drs. H. Mulyono, M.Pd.'),
+      headmasterNip: savedFmt.headmasterNip !== undefined ? String(savedFmt.headmasterNip) : String(cfg.headmasterNip || '19680512 199403 1 004'),
+      showCutLine: savedFmt.showCutLine !== undefined ? Boolean(savedFmt.showCutLine) : true,
+      separatePagePerRoom: savedFmt.separatePagePerRoom !== undefined ? Boolean(savedFmt.separatePagePerRoom) : true
+    };
+  }
+
+  _matchesParticipantScheduleClass(schedClassLevel, studentClass) {
+    const rawSched = String(schedClassLevel || '').trim();
+    const rawStudent = String(studentClass || '').trim();
+    if (!rawSched || /^(semua|all|semua\s*kelas|umum)$/i.test(rawSched)) return true;
+    if (!rawStudent) return true;
+    if (typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.matchesClassLevel === 'function') {
+      return window.examEngine.matchesClassLevel(rawSched, rawStudent);
+    }
+    const g1 = rawSched.match(/\b([789]|VII|VIII|IX)\b/i);
+    const g2 = rawStudent.match(/^([789])\b/i) || rawStudent.match(/\b([789])\b/);
+    if (g1 && g2) {
+      const roman = { VII: '7', VIII: '8', IX: '9' };
+      const k1 = roman[g1[1].toUpperCase()] || g1[1];
+      return k1 === g2[1];
+    }
+    return rawSched.toUpperCase() === rawStudent.toUpperCase();
+  }
+
+  pullParticipantCardDaysFromSchedules(targetClassLevel = null) {
+    let allSchedules = [];
+    if (typeof window !== 'undefined' && window.cbtAdmin && Array.isArray(window.cbtAdmin.schedules)) {
+      allSchedules = window.cbtAdmin.schedules;
+    } else {
+      try {
+        const raw = localStorage.getItem('cbt_exam_schedules');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) allSchedules = parsed;
+        }
+      } catch (e) {}
+    }
+
+    if (!Array.isArray(allSchedules) || allSchedules.length === 0) {
+      return this.getDefaultParticipantCardDaysTemplate();
+    }
+
+    let filtered = allSchedules.filter(s => s && (s.subject || s.day || s.dateFormatted));
+    if (targetClassLevel && String(targetClassLevel).trim() !== '' && String(targetClassLevel).trim().toUpperCase() !== 'ALL') {
+      const clsMatched = filtered.filter(s => this._matchesParticipantScheduleClass(s.classLevel, targetClassLevel));
+      if (clsMatched.length > 0) filtered = clsMatched;
+    }
+
+    if (filtered.length === 0) {
+      return this.getDefaultParticipantCardDaysTemplate();
+    }
+
+    const sorted = [...filtered].sort((a, b) => {
+      const dA = String(a.dateIso || '').trim();
+      const dB = String(b.dateIso || '').trim();
+      if (dA && dB && dA !== dB) return dA.localeCompare(dB);
+      const tA = String(a.timeRange || '').trim();
+      const tB = String(b.timeRange || '').trim();
+      return tA.localeCompare(tB);
+    });
+
+    const groups = new Map();
+    sorted.forEach(item => {
+      const dayPart = (typeof window !== 'undefined' && window.cbtAdmin && typeof window.cbtAdmin.resolveScheduleDayName === 'function')
+        ? window.cbtAdmin.resolveScheduleDayName(item)
+        : String(item.day || '').trim();
+      const datePart = String(item.dateFormatted || item.dateIso || '').trim();
+      const dayLabel = dayPart && datePart ? `${dayPart}, ${datePart}` : (dayPart || datePart || 'Hari Ujian');
+      const groupKey = `${String(item.dateIso || '').trim()}::${dayLabel.toLowerCase()}`;
+      if (!groups.has(groupKey)) {
+        groups.set(groupKey, { dayDate: dayLabel, sessions: [] });
+      }
+      const rawTime = String(item.timeRange || '07:30 - 09:00').trim()
+        .replace(/:/g, '.')
+        .replace(/\s*[-–—]\s*/g, ' – ');
+      const subj = String(item.subject || 'Mata Pelajaran').trim();
+      const clsTag = (!targetClassLevel && item.classLevel && !/^(semua|all|semua\s*kelas)$/i.test(String(item.classLevel).trim()))
+        ? ` (${String(item.classLevel).replace(/^Kelas\s+/i, 'Kls ')})`
+        : '';
+
+      const bucket = groups.get(groupKey).sessions;
+      const alreadySame = bucket.some(b => b.time === rawTime && b.subject === `${subj}${clsTag}`);
+      if (!alreadySame) {
+        bucket.push({
+          time: rawTime,
+          subject: `${subj}${clsTag}`,
+          sigNo: ''
+        });
+      }
+    });
+
+    let sigCounter = 1;
+    const result = Array.from(groups.values()).map(grp => ({
+      dayDate: grp.dayDate,
+      sessions: grp.sessions.map(sess => ({
+        ...sess,
+        sigNo: `${sigCounter++}.`
+      }))
+    }));
+
+    return result.length > 0 ? result : this.getDefaultParticipantCardDaysTemplate();
+  }
+
+  _formatParticipantCardRoomClassText(student, formatMode = 'room_class', seatNumberInRoom = 1) {
+    const rawRoom = normalizeExamRoomDisplay(student && student.examRoom);
+    const roomLabel = rawRoom || 'Ruang —';
+    const classLabel = String((student && student.class) || '').trim() || '-';
+    if (formatMode === 'class_room') {
+      return rawRoom ? `${classLabel} / ${roomLabel}` : classLabel;
+    }
+    if (formatMode === 'room_seat_class') {
+      return rawRoom ? `${roomLabel} (No. ${seatNumberInRoom}) / ${classLabel}` : `${classLabel} (No. ${seatNumberInRoom})`;
+    }
+    return rawRoom ? `${roomLabel} / ${classLabel}` : classLabel;
+  }
+
+  buildSingleParticipantCard16x21Html(student, formatCfg = null, layoutMode = '2up_f4_land', seatNumberInRoom = 1) {
+    const fmt = formatCfg || this.getDefaultParticipantCard16x21Format();
+    const schoolCfg = this.getSchoolConfig();
+    const mode = ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(layoutMode) ? layoutMode : (fmt.layoutMode || '2up_f4_land');
+
+    let cardW = '15.8cm';
+    let cardH = '20.7cm';
+    let cardPad = '6.5mm 8mm';
+    let isCompactA4 = false;
+    if (mode === '1up_16x21') {
+      cardW = '16.0cm';
+      cardH = '21.0cm';
+      cardPad = '7mm 8.5mm';
+    } else if (mode === '2up_a4_land') {
+      cardW = '14.2cm';
+      cardH = '20.1cm';
+      cardPad = '5.5mm 6.5mm';
+      isCompactA4 = true;
+    }
+
+    let daysToRender = this._cloneParticipantCardDays(fmt.days);
+    if (fmt.scheduleSourceMode === 'auto_class') {
+      daysToRender = this.pullParticipantCardDaysFromSchedules(student && student.class ? student.class : null);
+    }
+    if (!daysToRender || daysToRender.length === 0) {
+      daysToRender = this.getDefaultParticipantCardDaysTemplate();
+    }
+
+    const totalSubRows = daysToRender.reduce((sum, d) => sum + Math.max(1, (d.sessions || []).length), 0);
+    const isDenseSchedule = totalSubRows > 12;
+    const isExtraDense = totalSubRows > 15;
+
+    const kopBaseFont = isCompactA4 ? 9.2 : 10;
+    const bodyBaseFont = isExtraDense ? (isCompactA4 ? 7.8 : 8.5) : (isDenseSchedule ? (isCompactA4 ? 8.4 : 9.1) : (isCompactA4 ? 9.0 : 9.8));
+    const tableCellPad = isExtraDense ? '2px 4px' : (isDenseSchedule ? '2.8px 4px' : (isCompactA4 ? '3.4px 4.5px' : '4.2px 5px'));
+    const sigSpacerH = isExtraDense ? '24px' : (isDenseSchedule ? '30px' : (isCompactA4 ? '32px' : '38px'));
+
+    const logoLeftSrc = schoolCfg.logoLeft || '';
+    const logoRightSrc = schoolCfg.logoRight || '';
+    const logoSizePx = isCompactA4 ? 42 : 48;
+
+    const leftLogoCell = fmt.showLogos
+      ? (logoLeftSrc
+          ? `<img src="${logoLeftSrc}" alt="Logo Kiri" style="width:${logoSizePx}px; height:${logoSizePx}px; object-fit:contain; display:block; margin:0 auto;">`
+          : `<div style="width:${logoSizePx - 4}px; height:${logoSizePx - 4}px; border:1px solid #1e3a8a; border-radius:4px; background:#1e3a8a; color:#ffffff; font-weight:800; font-size:7px; line-height:${logoSizePx - 6}px; text-align:center; margin:0 auto;">DINAS</div>`)
+      : '';
+
+    const rightLogoCell = fmt.showLogos
+      ? (logoRightSrc
+          ? `<img src="${logoRightSrc}" alt="Logo Kanan" style="width:${logoSizePx}px; height:${logoSizePx}px; object-fit:contain; display:block; margin:0 auto;">`
+          : `<div style="width:${logoSizePx - 4}px; height:${logoSizePx - 4}px; border:1px solid #047857; border-radius:50%; background:#059669; color:#ffffff; font-weight:800; font-size:7.5px; line-height:${logoSizePx - 6}px; text-align:center; margin:0 auto;">SMP</div>`)
+      : '';
+
+    let kopHtml = '';
+    if (fmt.useCustomKopBanner && fmt.customKopImage) {
+      kopHtml = `
+        <div style="border-bottom:3px double #000000; padding-bottom:3px; margin-bottom:6px; text-align:center;">
+          <img src="${fmt.customKopImage}" alt="Kop Kartu" style="width:100%; max-height:2.35cm; object-fit:contain; display:block; margin:0 auto;">
+        </div>
+      `;
+    } else {
+      const line1Html = fmt.kopLine1 ? `<div style="font-size:${kopBaseFont}px; line-height:1.22; letter-spacing:0.2px;">${this.escapeHtml(fmt.kopLine1)}</div>` : '';
+      const line2Html = fmt.kopLine2 ? `<div style="font-size:${kopBaseFont + 0.4}px; line-height:1.22; letter-spacing:0.15px;">${this.escapeHtml(fmt.kopLine2)}</div>` : '';
+      const line3Html = fmt.kopSchoolName ? `<div style="font-size:${kopBaseFont + 2.4}px; font-weight:800; line-height:1.22; letter-spacing:0.3px;">${this.escapeHtml(fmt.kopSchoolName)}</div>` : '';
+      const line4Html = fmt.kopAddress ? `<div style="font-size:${kopBaseFont - 1.7}px; line-height:1.25;">${this.escapeHtml(fmt.kopAddress)}</div>` : '';
+      const line5Html = fmt.kopEmail ? `<div style="font-size:${kopBaseFont - 1.7}px; line-height:1.25;">${this.escapeHtml(fmt.kopEmail)}</div>` : '';
+
+      kopHtml = `
+        <table style="width:100%; border-collapse:collapse; border-bottom:3px double #000000; margin-bottom:6px; background:#ffffff !important;">
+          <tr>
+            ${fmt.showLogos ? `<td style="width:${logoSizePx + 8}px; vertical-align:middle; text-align:center; padding:0 4px 4px 0; border:none !important;">${leftLogoCell}</td>` : ''}
+            <td style="vertical-align:middle; text-align:center; padding:0 2px 4px 2px; border:none !important; color:#000000 !important;">
+              ${line1Html}${line2Html}${line3Html}${line4Html}${line5Html}
+            </td>
+            ${fmt.showLogos ? `<td style="width:${logoSizePx + 8}px; vertical-align:middle; text-align:center; padding:0 0 4px 4px; border:none !important;">${rightLogoCell}</td>` : ''}
+          </tr>
+        </table>
+      `;
+    }
+
+    const titleFont = isCompactA4 ? 9.8 : 10.6;
+    const titleBlockHtml = `
+      <div style="text-align:center; font-weight:800; font-size:${titleFont}px; line-height:1.32; margin:5px 0 8px 0; color:#000000 !important;">
+        ${fmt.cardHeading ? `<div>${this.escapeHtml(fmt.cardHeading)}</div>` : ''}
+        ${fmt.examTitle ? `<div>${this.escapeHtml(fmt.examTitle)}</div>` : ''}
+        ${fmt.kopSchoolName ? `<div>${this.escapeHtml(fmt.kopSchoolName)}</div>` : ''}
+        ${fmt.academicYear ? `<div>${this.escapeHtml(fmt.academicYear)}</div>` : ''}
+      </div>
+    `;
+
+    const useDots = fmt.biodataFillMode === 'blank_dots';
+    const dotsLine = '..................................................';
+    const nameVal = useDots ? dotsLine : this.escapeHtml((student && student.name) || '-');
+    const nisnVal = useDots ? dotsLine : this.escapeHtml((student && (student.nisn || student.username)) || '-');
+    const roomClassVal = useDots
+      ? dotsLine
+      : this.escapeHtml(this._formatParticipantCardRoomClassText(student, fmt.roomClassFormat, seatNumberInRoom));
+    const passwordVal = useDots ? '................' : this.escapeHtml((student && student.password) || '123');
+
+    const bioFont = isCompactA4 ? 9.2 : 10;
+    const photoBoxHtml = fmt.showPhotoBox
+      ? `<td style="width:2.35cm; vertical-align:top; text-align:right; padding:0 0 0 6px; border:none !important;">
+          <div style="width:2.1cm; height:2.65cm; border:1px solid #000000; display:flex; align-items:center; justify-content:center; text-align:center; font-size:8px; color:#334155; margin-left:auto; box-sizing:border-box;">
+            Pas Foto<br>2 &times; 3
+          </div>
+        </td>`
+      : '';
+
+    const biodataHtml = `
+      <table style="width:100%; border-collapse:collapse; margin-bottom:8px; background:#ffffff !important;">
+        <tr>
+          <td style="vertical-align:top; padding:0; border:none !important;">
+            <table style="width:100%; border-collapse:collapse; font-size:${bioFont}px; font-weight:700; line-height:1.42; color:#000000 !important;">
+              <tr>
+                <td style="width:26%; padding:1px 2px; vertical-align:top; white-space:nowrap; border:none !important;">NAMA</td>
+                <td style="width:3%; padding:1px 2px; vertical-align:top; text-align:center; border:none !important;">:</td>
+                <td style="padding:1px 2px; vertical-align:top; border:none !important; word-break:break-word;">${nameVal}</td>
+              </tr>
+              <tr>
+                <td style="padding:1px 2px; vertical-align:top; white-space:nowrap; border:none !important;">NISN</td>
+                <td style="padding:1px 2px; vertical-align:top; text-align:center; border:none !important;">:</td>
+                <td style="padding:1px 2px; vertical-align:top; border:none !important;">${nisnVal}</td>
+              </tr>
+              <tr>
+                <td style="padding:1px 2px; vertical-align:top; white-space:nowrap; border:none !important;">RUANG/KELAS</td>
+                <td style="padding:1px 2px; vertical-align:top; text-align:center; border:none !important;">:</td>
+                <td style="padding:1px 2px; vertical-align:top; border:none !important;">${roomClassVal}</td>
+              </tr>
+              ${fmt.showPasswordRow ? `
+              <tr>
+                <td style="padding:1px 2px; vertical-align:top; white-space:nowrap; border:none !important;">PASSWORD</td>
+                <td style="padding:1px 2px; vertical-align:top; text-align:center; border:none !important;">:</td>
+                <td style="padding:1px 2px; vertical-align:top; border:none !important; font-family:monospace;">${passwordVal}</td>
+              </tr>` : ''}
+            </table>
+          </td>
+          ${photoBoxHtml}
+        </tr>
+      </table>
+    `;
+
+    let fallbackCounter = 1;
+    let bodyRowsHtml = '';
+    daysToRender.forEach((dayItem, dayIdx) => {
+      const sessions = (Array.isArray(dayItem.sessions) && dayItem.sessions.length > 0)
+        ? dayItem.sessions
+        : [{ time: '-', subject: '-', sigNo: `${fallbackCounter}.` }];
+      const rowSpan = sessions.length;
+      const timesCombinedHtml = sessions
+        .map(s => `<div style="line-height:1.35; white-space:nowrap;">${this.escapeHtml(s.time || '-')}</div>`)
+        .join('');
+
+      sessions.forEach((sess, sIdx) => {
+        const sigIndex = fallbackCounter++;
+        const sigLabel = String(sess.sigNo || '').trim() || `${sigIndex}.`;
+        const isEven = (sigIndex % 2) === 0;
+        const sigCellStyle = isEven
+          ? `padding:${tableCellPad}; border:1px solid #000000; vertical-align:middle; text-align:left; padding-left:48%; font-size:${bodyBaseFont}px;`
+          : `padding:${tableCellPad}; border:1px solid #000000; vertical-align:middle; text-align:left; padding-left:5px; font-size:${bodyBaseFont}px;`;
+
+        if (sIdx === 0) {
+          bodyRowsHtml += `
+            <tr style="background:#ffffff !important;">
+              <td rowspan="${rowSpan}" style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px;">${dayIdx + 1}</td>
+              <td rowspan="${rowSpan}" style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.25;">${this.escapeHtml(dayItem.dayDate || '')}</td>
+              <td rowspan="${rowSpan}" style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px;">${timesCombinedHtml}</td>
+              <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.22;">${this.escapeHtml(sess.subject || '')}</td>
+              <td style="${sigCellStyle}">${this.escapeHtml(sigLabel)}</td>
+            </tr>
+          `;
+        } else {
+          bodyRowsHtml += `
+            <tr style="background:#ffffff !important;">
+              <td style="padding:${tableCellPad}; border:1px solid #000000; text-align:center; vertical-align:middle; font-size:${bodyBaseFont}px; line-height:1.22;">${this.escapeHtml(sess.subject || '')}</td>
+              <td style="${sigCellStyle}">${this.escapeHtml(sigLabel)}</td>
+            </tr>
+          `;
+        }
+      });
+    });
+
+    const scheduleTableHtml = `
+      <table class="full-card-schedule-table" style="width:100%; border-collapse:collapse; border:1px solid #000000; background:#ffffff !important; color:#000000 !important; table-layout:fixed;">
+        <thead>
+          <tr style="background:#ffffff !important;">
+            <th style="width:6.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">No.</th>
+            <th style="width:22.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">Hari/ Tanggal</th>
+            <th style="width:19.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">WAKTU</th>
+            <th style="width:30.5%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">Mata Pelajaran</th>
+            <th style="width:21%; padding:${tableCellPad}; border:1px solid #000000; text-align:center; font-weight:800; font-size:${bodyBaseFont}px;">Tanda Tangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRowsHtml}
+        </tbody>
+      </table>
+    `;
+
+    const rawNip = String(fmt.headmasterNip || '').trim();
+    const nipDisplay = rawNip ? (/^NIP\b/i.test(rawNip) ? rawNip : `NIP. ${rawNip}`) : '';
+    const signFont = isCompactA4 ? 9.0 : 9.6;
+
+    const signBlockHtml = `
+      <table style="width:100%; border-collapse:collapse; margin-top:${isExtraDense ? 7 : 11}px; background:#ffffff !important;">
+        <tr>
+          <td style="width:54%; border:none !important;"></td>
+          <td style="width:46%; border:none !important; text-align:left; vertical-align:top; font-size:${signFont}px; line-height:1.35; color:#000000 !important;">
+            <div>${this.escapeHtml(fmt.signCityDate || '')}</div>
+            <div>${this.escapeHtml(fmt.signerTitle || 'Kepala Sekolah')}</div>
+            <div style="height:${sigSpacerH};"></div>
+            <div style="font-weight:800;">${this.escapeHtml(fmt.headmasterName || '')}</div>
+            ${nipDisplay ? `<div>${this.escapeHtml(nipDisplay)}</div>` : ''}
+          </td>
+        </tr>
+      </table>
+    `;
+
+    return `
+      <div class="full-card-16x21 cbt-light-paper" style="width:${cardW}; height:${cardH}; box-sizing:border-box; padding:${cardPad}; background:#ffffff !important; color:#000000 !important; font-family:Tahoma, Arial, Helvetica, sans-serif; overflow:hidden; position:relative;">
+        ${kopHtml}
+        ${titleBlockHtml}
+        ${biodataHtml}
+        ${scheduleTableHtml}
+        ${signBlockHtml}
+      </div>
+    `;
+  }
+
+  buildPaginatedParticipantCards16x21PagesHtml(studentsList, formatCfg = null, options = {}) {
+    const items = Array.isArray(studentsList) ? studentsList : [];
+    const fmt = formatCfg || this.getDefaultParticipantCard16x21Format();
+    const layoutMode = ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(options.layoutMode || fmt.layoutMode)
+      ? (options.layoutMode || fmt.layoutMode)
+      : '2up_f4_land';
+    const separateByRoom = options.separatePagePerRoom !== undefined ? Boolean(options.separatePagePerRoom) : Boolean(fmt.separatePagePerRoom);
+    const showCutLine = options.showCutLine !== undefined ? Boolean(options.showCutLine) : Boolean(fmt.showCutLine);
+    const explicitRoom = options.roomLabel ? String(options.roomLabel).trim() : '';
+
+    let sections = [];
+    if (separateByRoom && !explicitRoom && items.length > 0) {
+      const grouped = new Map();
+      const displayMap = new Map();
+      items.forEach(s => {
+        const rmDisp = normalizeExamRoomDisplay(s.examRoom) || 'Belum Diatur Ruang';
+        const rmKey = normalizeExamRoomKey(rmDisp) || rmDisp;
+        if (!grouped.has(rmKey)) {
+          grouped.set(rmKey, []);
+          displayMap.set(rmKey, rmDisp);
+        }
+        grouped.get(rmKey).push(s);
+      });
+      const sortedKeys = Array.from(grouped.keys()).sort((a, b) => this.compareRoomNames(displayMap.get(a), displayMap.get(b)));
+      sections = sortedKeys.map(k => ({
+        roomLabel: displayMap.get(k),
+        students: this.sortRoomStudents(grouped.get(k))
+      }));
+    } else {
+      sections = [{
+        roomLabel: explicitRoom || '',
+        students: this.sortRoomStudents(items)
+      }];
+    }
+
+    const perPage = layoutMode === '1up_16x21' ? 1 : 2;
+    const totalPagesAll = sections.reduce((sum, sec) => sum + Math.max(1, Math.ceil(sec.students.length / perPage)), 0);
+    const pages = [];
+    let globalPageIdx = 0;
+
+    sections.forEach(sec => {
+      const secItems = sec.students;
+      if (secItems.length === 0) return;
+      const secPages = Math.ceil(secItems.length / perPage);
+
+      for (let p = 0; p < secPages; p++) {
+        const startIdx = p * perPage;
+        const isLastPageOverall = globalPageIdx === totalPagesAll - 1;
+        const breakStyle = !isLastPageOverall ? 'page-break-after:always; break-after:page;' : '';
+
+        if (layoutMode === '1up_16x21') {
+          const cardHtml = this.buildSingleParticipantCard16x21Html(secItems[startIdx], fmt, layoutMode, startIdx + 1);
+          pages.push(`
+            <div class="cbt-full-cards-page-sheet full-card-sheet-1up cbt-light-paper" style="width:16.0cm; height:21.0cm; margin:0 auto 16px auto; background:#ffffff; color:#000000; box-shadow:0 4px 16px rgba(15,23,42,0.14); box-sizing:border-box; ${breakStyle}">
+              ${cardHtml}
+            </div>
+          `);
+        } else {
+          const isA4 = layoutMode === '2up_a4_land';
+          const sheetW = isA4 ? '297mm' : '330mm';
+          const sheetH = isA4 ? '210mm' : '215mm';
+          const cellW = isA4 ? '14.2cm' : '15.8cm';
+          const cellH = isA4 ? '20.1cm' : '20.7cm';
+          const gutterW = isA4 ? '4mm' : '6mm';
+
+          const leftCard = this.buildSingleParticipantCard16x21Html(secItems[startIdx], fmt, layoutMode, startIdx + 1);
+          const rightCard = secItems[startIdx + 1]
+            ? this.buildSingleParticipantCard16x21Html(secItems[startIdx + 1], fmt, layoutMode, startIdx + 2)
+            : `<div style="width:${cellW}; height:${cellH}; box-sizing:border-box;"></div>`;
+
+          const cutLineBorder = showCutLine ? 'border-left:1.5px dashed #334155;' : '';
+
+          pages.push(`
+            <div class="cbt-full-cards-page-sheet full-card-sheet-${isA4 ? 'a4land' : 'f4land'} cbt-light-paper" style="width:${sheetW}; min-height:${sheetH}; padding:2.5mm 3mm; margin:0 auto 16px auto; background:#ffffff; color:#000000; box-shadow:0 4px 16px rgba(15,23,42,0.14); box-sizing:border-box; ${breakStyle}">
+              <table style="margin:0 auto; border-collapse:collapse; table-layout:fixed; width:auto; background:#ffffff !important;">
+                <tr>
+                  <td style="width:${cellW}; padding:0; vertical-align:top; border:none !important;">${leftCard}</td>
+                  <td style="width:${gutterW}; padding:0; vertical-align:stretch; border:none !important;">
+                    <div style="width:50%; margin-left:50%; height:${cellH}; ${cutLineBorder}"></div>
+                  </td>
+                  <td style="width:${cellW}; padding:0; vertical-align:top; border:none !important;">${rightCard}</td>
+                </tr>
+              </table>
+            </div>
+          `);
+        }
+
+        globalPageIdx++;
+      }
+    });
+
+    return pages;
+  }
+
+  printParticipantCards16x21(studentsToPrint, formatCfg = null, options = {}) {
+    const printArea = document.getElementById('printableCardsArea');
+    if (!printArea) return;
+
+    const list = Array.isArray(studentsToPrint) && studentsToPrint.length > 0 ? studentsToPrint : this.students;
+    if (!list || list.length === 0) {
+      alert("Belum ada data siswa untuk dicetak kartu pesertanya.");
+      return;
+    }
+
+    const fmt = formatCfg || this.getDefaultParticipantCard16x21Format();
+    const layoutMode = ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(options.layoutMode || fmt.layoutMode)
+      ? (options.layoutMode || fmt.layoutMode)
+      : '2up_f4_land';
+
+    const pagesHtml = this.buildPaginatedParticipantCards16x21PagesHtml(list, fmt, { ...options, layoutMode });
+    printArea.innerHTML = pagesHtml.join('');
+
+    printArea.classList.remove('desk-paper-a4', 'desk-paper-f4', 'full-card-2up_f4_land', 'full-card-1up_16x21', 'full-card-2up_a4_land');
+    printArea.classList.add(`full-card-${layoutMode}`);
+    document.body.classList.add('printing-cards');
+    printArea.classList.remove('hidden');
+
+    const cleanup = () => {
+      document.body.classList.remove('printing-cards');
+      printArea.classList.remove('full-card-2up_f4_land', 'full-card-1up_16x21', 'full-card-2up_a4_land');
+      printArea.classList.add('hidden');
+    };
+
+    const onAfterPrint = () => {
+      window.removeEventListener('afterprint', onAfterPrint);
+      cleanup();
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => {
+        window.removeEventListener('afterprint', onAfterPrint);
+        cleanup();
+      }, 1500);
+    }, 250);
+  }
+
+  async downloadParticipantCards16x21Pdf(studentsToPrint, formatCfg = null, options = {}) {
+    const list = Array.isArray(studentsToPrint) && studentsToPrint.length > 0 ? studentsToPrint : this.students;
+    if (!list || list.length === 0) {
+      alert("Belum ada data siswa untuk di-download PDF kartu pesertanya.");
+      return;
+    }
+
+    const fmt = formatCfg || this.getDefaultParticipantCard16x21Format();
+    const layoutMode = ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(options.layoutMode || fmt.layoutMode)
+      ? (options.layoutMode || fmt.layoutMode)
+      : '2up_f4_land';
+
+    if (typeof html2pdf === 'undefined') {
+      this.printParticipantCards16x21(list, fmt, { ...options, layoutMode });
+      return;
+    }
+
+    const schoolCfg = this.getSchoolConfig();
+    const isOneUp = layoutMode === '1up_16x21';
+    const isA4 = layoutMode === '2up_a4_land';
+    const pdfW = isOneUp ? 160 : (isA4 ? 297 : 330);
+    const pdfH = isOneUp ? 210 : (isA4 ? 210 : 215);
+    const pdfOrientation = isOneUp ? 'portrait' : 'landscape';
+
+    const pagesHtml = this.buildPaginatedParticipantCards16x21PagesHtml(list, fmt, { ...options, layoutMode });
+    const schoolSlug = (schoolCfg.schoolName || 'SMPN2Pacet').replace(/\s+/g, '_');
+    const roomLabel = options && options.roomLabel ? String(options.roomLabel).trim() : '';
+    const scopeSlug = roomLabel ? `Ruang_${roomLabel.replace(/[^a-zA-Z0-9_-]+/g, '_')}` : 'Semua_Ruang';
+    const filename = `Kartu_Peserta_16x21cm_${scopeSlug}_${schoolSlug}_${Date.now()}.pdf`;
+    const prevScrollX = window.scrollX || window.pageXOffset || 0;
+    const prevScrollY = window.scrollY || window.pageYOffset || 0;
+
+    try {
+      const sheetOpt = {
+        margin: [0, 0, 0, 0],
+        filename,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          backgroundColor: '#ffffff',
+          onclone: (clonedDoc) => {
+            clonedDoc.documentElement.classList.remove('dark');
+            if (clonedDoc.body) {
+              clonedDoc.body.classList.remove('dark');
+              clonedDoc.body.style.background = '#ffffff';
+              clonedDoc.body.style.backgroundImage = 'none';
+            }
+            const container = clonedDoc.querySelector('.html2pdf__container');
+            if (container) {
+              container.style.left = '0px';
+              container.style.right = 'auto';
+              container.style.top = '0px';
+              container.style.margin = '0px';
+            }
+          }
+        },
+        jsPDF: { unit: 'mm', format: [pdfW, pdfH], orientation: pdfOrientation }
+      };
+
+      const seedHtml = '<div style="width:10px;height:10px;background:#ffffff;"></div>';
+      const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
+
+      for (let i = 0; i < pagesHtml.length; i++) {
+        const cleanPageHtml = pagesHtml[i]
+          .replace(/page-break-after:\s*always;\s*/gi, '')
+          .replace(/break-after:\s*page;\s*/gi, '')
+          .replace(/box-shadow:[^;"]+;?/gi, '')
+          .replace(/min-height:[^;"]+;?/gi, '');
+        const canvas = await html2pdf().set(sheetOpt).from(cleanPageHtml).toCanvas().get('canvas');
+        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+
+        if (i > 0) {
+          pdfDoc.addPage([pdfW, pdfH], pdfOrientation);
+        }
+
+        const maxPageH = pdfH;
+        const naturalH = (canvas.height * pdfW) / canvas.width;
+        if (naturalH > maxPageH) {
+          const ratio = maxPageH / naturalH;
+          const fitW = pdfW * ratio;
+          const offsetX = (pdfW - fitW) / 2;
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+        } else {
+          const offsetY = isOneUp ? 0 : Math.max(0, (pdfH - naturalH) / 2);
+          pdfDoc.addImage(imgData, 'JPEG', 0, offsetY, pdfW, naturalH);
+        }
+      }
+
+      pdfDoc.save(filename);
+    } catch (err) {
+      console.error("Gagal download PDF kartu peserta 16x21 cm:", err);
+      this.printParticipantCards16x21(list, fmt, { ...options, layoutMode });
+    } finally {
+      window.scrollTo(prevScrollX, prevScrollY);
+    }
+  }
+
+  async downloadParticipantCards16x21PerRoomSeparatePdfs(studentsList, formatCfg = null, options = {}, onProgress) {
+    const list = Array.isArray(studentsList) && studentsList.length > 0 ? studentsList : this.students;
+    if (!list || list.length === 0) {
+      alert("Belum ada data siswa untuk di-download PDF kartu pesertanya.");
+      return;
+    }
+
+    const grouped = new Map();
+    const displayMap = new Map();
+    list.forEach(s => {
+      const rm = normalizeExamRoomDisplay(s.examRoom) || 'Belum_Diatur_Ruang';
+      const k = normalizeExamRoomKey(rm) || rm;
+      if (!grouped.has(k)) {
+        grouped.set(k, []);
+        displayMap.set(k, rm);
+      }
+      grouped.get(k).push(s);
+    });
+    const sortedKeys = Array.from(grouped.keys()).sort((a, b) => this.compareRoomNames(displayMap.get(a), displayMap.get(b)));
+
+    for (let i = 0; i < sortedKeys.length; i++) {
+      const key = sortedKeys[i];
+      const disp = displayMap.get(key);
+      if (typeof onProgress === 'function') {
+        onProgress(i + 1, sortedKeys.length, disp);
+      }
+      await this.downloadParticipantCards16x21Pdf(
+        this.sortRoomStudents(grouped.get(key)),
+        formatCfg,
+        { ...options, roomLabel: disp, separatePagePerRoom: false }
+      );
+      if (i < sortedKeys.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 450));
+      }
+    }
+  }
+
+  downloadParticipantCards16x21Doc(studentsToPrint, formatCfg = null, options = {}) {
+    const list = Array.isArray(studentsToPrint) && studentsToPrint.length > 0 ? studentsToPrint : this.students;
+    if (!list || list.length === 0) {
+      alert("Belum ada data siswa untuk di-download file Word kartu pesertanya.");
+      return;
+    }
+
+    const fmt = formatCfg || this.getDefaultParticipantCard16x21Format();
+    const layoutMode = ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(options.layoutMode || fmt.layoutMode)
+      ? (options.layoutMode || fmt.layoutMode)
+      : '2up_f4_land';
+    const isOneUp = layoutMode === '1up_16x21';
+    const isA4 = layoutMode === '2up_a4_land';
+
+    const pageSizeCss = isOneUp ? '16.0cm 21.0cm' : (isA4 ? '29.7cm 21.0cm' : '33.0cm 21.5cm');
+    const pageOrientCss = isOneUp ? 'portrait' : 'landscape';
+    const marginCss = isOneUp ? '0cm 0cm 0cm 0cm' : '0.25cm 0.3cm 0.25cm 0.3cm';
+
+    const pagesHtml = this.buildPaginatedParticipantCards16x21PagesHtml(list, fmt, { ...options, layoutMode })
+      .map((pageHtml, idx) => {
+        let cleaned = pageHtml
+          .replace(/box-shadow:[^;"]+;?/gi, '')
+          .replace(/min-height:[^;"]+;?/gi, '')
+          .replace(/margin:0 auto 16px auto;/gi, 'margin:0;')
+          .replace(/page-break-after:\s*always;\s*/gi, '')
+          .replace(/break-after:\s*page;\s*/gi, '');
+        if (idx > 0) {
+          cleaned = `<br clear="all" style="page-break-before:always; break-before:page;">${cleaned}`;
+        }
+        return cleaned;
+      })
+      .join('');
+
+    const wordHtml = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office"
+            xmlns:w="urn:schemas-microsoft-com:office:word"
+            xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta charset="utf-8">
+        <title>Kartu Peserta Ujian 16 x 21 cm</title>
+        <style>
+          @page Section1 {
+            size: ${pageSizeCss};
+            mso-page-orientation: ${pageOrientCss};
+            margin: ${marginCss};
+          }
+          div.Section1 { page: Section1; }
+          body { font-family: Tahoma, Arial, Helvetica, sans-serif; color: #000000; background: #ffffff !important; margin: 0; padding: 0; }
+        </style>
+      </head>
+      <body><div class="Section1">${pagesHtml}</div></body>
+      </html>
+    `;
+
+    const schoolCfg = this.getSchoolConfig();
+    const schoolSlug = (schoolCfg.schoolName || 'SMPN2Pacet').replace(/\s+/g, '_');
+    const roomLabel = options && options.roomLabel ? String(options.roomLabel).trim() : '';
+    const scopeSlug = roomLabel ? `Ruang_${roomLabel.replace(/[^a-zA-Z0-9_-]+/g, '_')}` : 'Semua_Ruang';
+
+    const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Kartu_Peserta_16x21cm_${scopeSlug}_${schoolSlug}_${Date.now()}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 if (typeof window !== 'undefined') {

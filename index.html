@@ -63,7 +63,7 @@
   <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
 
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=4.15">
+  <link rel="stylesheet" href="css/styles.css?v=4.16">
 </head>
 <body class="bg-gradient-to-br from-[#b8c7dc] via-[#c6d3e6] to-[#aec0d8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col antialiased select-none pb-safe transition-colors duration-200">
 
@@ -2025,7 +2025,7 @@
           </div>
 
           <!-- 7. Kartu Peserta Ujian (Tempel Meja 7 x 4 cm) -->
-          <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-xs md:col-span-2">
+          <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-xs">
             <div class="flex items-start gap-3.5">
               <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center text-xl shrink-0">🏷️</div>
               <div>
@@ -2039,6 +2039,25 @@
             <div class="flex items-center justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
               <button id="btnPrintDeskCards" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5">
                 <span>🏷️ Buka &amp; Cetak Kartu Tempel Meja</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 8. Kartu Peserta Resmi 16 x 21 cm (Full Edit & Otomatis Per Ruang) -->
+          <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-xs">
+            <div class="flex items-start gap-3.5">
+              <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center text-xl shrink-0">🪪</div>
+              <div>
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Administrasi 8</span>
+                <h4 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 mt-0.5">8. Kartu Peserta (16 &times; 21 cm &bull; Full Edit)</h4>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Kartu peserta ukuran presisi 16 cm &times; 21 cm (otomatis terisi Nama, NISN, &amp; Ruang/Kelas per ruangan, tabel jadwal &amp; kolom tanda tangan bernomor, serta studio Full Edit lengkap + Word / PDF / Cetak).
+                </p>
+              </div>
+            </div>
+            <div class="flex items-center justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button id="btnPrintFullCards16x21" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5">
+                <span>🪪 Buka &amp; Edit Kartu Peserta 16&times;21</span>
               </button>
             </div>
           </div>
@@ -3931,6 +3950,248 @@
     </div>
   </div>
 
+  <!-- MODAL: KARTU PESERTA RESMI 16 x 21 CM (FULL EDIT & OTOMATIS PER RUANG) -->
+  <div id="modalFullCards16x21Preview" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 no-print">
+    <div class="bg-white rounded-3xl max-w-[96vw] w-full max-h-[95vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+
+      <!-- Modal Header -->
+      <div class="shrink-0 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-white">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg">🪪</div>
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-slate-900 leading-tight">Kartu Peserta Ujian Resmi (16 &times; 21 cm &bull; Full Edit)</h3>
+            <p class="text-[11px] text-slate-500 leading-tight">Otomatis mengikuti daftar peserta per ruang &bull; Jadwal &amp; Tanda Tangan Pengawas dapat diedit penuh</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnToggleFullCardEditor" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+            <span>✏️ Sembunyikan Panel Edit</span>
+          </button>
+          <button id="btnCloseFullCardPreview" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-lg cursor-pointer leading-none">✕</button>
+        </div>
+      </div>
+
+      <!-- Bar Filter Ruang, Ukuran Kertas/Layout, & Upload Kop -->
+      <div class="shrink-0 px-4 py-2 border-b border-slate-200 bg-slate-50/95 flex flex-wrap items-end justify-between gap-2.5 text-xs">
+        <div class="flex flex-wrap items-end gap-2.5">
+          <div>
+            <label class="block font-bold text-slate-600 mb-1" for="fullCardRoomFilter">🏫 Pilih Ruang / Peserta</label>
+            <select id="fullCardRoomFilter" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500 max-w-[260px]">
+              <option value="ALL">Semua Ruang (Otomatis Dipisah Per Ruang)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-600 mb-1" for="fullCardLayoutMode">📐 Ukuran &amp; Susunan Cetak</label>
+            <select id="fullCardLayoutMode" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="2up_f4_land" selected>2 Kartu / Hal — F4 Landscape (33 &times; 21,5 cm • Presisi 16&times;21)</option>
+              <option value="1up_16x21">1 Kartu / Hal — Kertas Khusus 16 &times; 21 cm</option>
+              <option value="2up_a4_land">2 Kartu / Hal — A4 Landscape (29,7 &times; 21 cm • Skala Pas)</option>
+            </select>
+          </div>
+
+          <div>
+            <span class="block font-bold text-slate-600 mb-1">🖼️ Gambar Kop Khusus Kartu (Opsional)</span>
+            <input type="file" id="fullCardCustomKopFile" accept="image/*" class="hidden">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btnUploadFullCardCustomKop" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white hover:bg-blue-50 text-blue-700 font-bold text-xs cursor-pointer transition shadow-xs">
+                📤 Upload Kop / Logo
+              </button>
+              <button type="button" id="btnClearFullCardCustomKop" class="hidden px-2 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[11px] cursor-pointer transition">
+                ✕ Hapus
+              </button>
+              <span id="fullCardKopStatus" class="text-[11px] font-semibold text-slate-500">Logo Sekolah Otomatis</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnFullCardPullSchedules" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 transition cursor-pointer flex items-center gap-1 shadow-xs" title="Ambil daftar hari, jam &amp; mata pelajaran dari menu Jadwal Ujian">
+            <span>🔄 Tarik Jadwal CBT</span>
+          </button>
+          <button id="btnFullCardResetFormat" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 transition cursor-pointer shadow-xs">
+            ↺ Reset
+          </button>
+          <button id="btnFullCardSaveFormat" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+            <span>💾 Simpan Permanen</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Split Screen: Panel Studio Full Edit (Kiri) + Pratinjau Kartu 16x21 cm (Kanan) -->
+      <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- Panel Editor Full Edit -->
+        <div id="fullCardEditorPanel" class="shrink-0 lg:w-[42%] xl:w-[39%] max-h-[42vh] lg:max-h-none lg:h-full border-b lg:border-b-0 lg:border-r border-emerald-200 bg-emerald-50/35 px-3.5 py-3 overflow-y-auto text-xs space-y-3">
+
+          <!-- Bagian 1: Kop Surat Kartu -->
+          <div class="p-3 rounded-2xl border border-emerald-200 bg-white space-y-2 shadow-xs">
+            <div class="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider">1. Kop Surat Kartu (Atas)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcKopLine1">Baris 1 (Pemda / Yayasan)</label>
+                <input type="text" id="fcKopLine1" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcKopLine2">Baris 2 (Dinas / Instansi)</label>
+                <input type="text" id="fcKopLine2" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcKopSchoolName">Baris 3 (Nama Sekolah Bold)</label>
+                <input type="text" id="fcKopSchoolName" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-extrabold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcKopAddress">Baris 4 (Alamat Sekolah)</label>
+                <input type="text" id="fcKopAddress" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcKopEmail">Baris 5 (Email / Website / Telp)</label>
+                <input type="text" id="fcKopEmail" placeholder="e-mail : smpn2pacet.cianjur@gmail.com" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div class="sm:col-span-2 flex flex-wrap gap-3 pt-1">
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="fcShowLogos" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 cursor-pointer">
+                  <span>Tampilkan Logo Kiri &amp; Kanan Sekolah</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="fcUseCustomKopBanner" class="w-4 h-4 rounded border-slate-300 text-emerald-600 cursor-pointer">
+                  <span>Pakai Gambar Kop Utuh</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bagian 2: Judul & Biodata Peserta Otomatis -->
+          <div class="p-3 rounded-2xl border border-emerald-200 bg-white space-y-2 shadow-xs">
+            <div class="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider">2. Judul Kartu &amp; Biodata Otomatis Per Ruang</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcCardHeading">Judul Utama</label>
+                <input type="text" id="fcCardHeading" value="KARTU PESERTA" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcAcademicYear">Tahun Pelajaran</label>
+                <input type="text" id="fcAcademicYear" value="TAHUN PELAJARAN 2026/2027" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcExamTitle">Nama Ujian (Subjudul)</label>
+                <input type="text" id="fcExamTitle" value="ASESMEN SUMATIF AKHIR SEMESTER (ASAS)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcBiodataFillMode">Pengisian Identitas Siswa</label>
+                <select id="fcBiodataFillMode" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold bg-white outline-none focus:ring-2 focus:ring-emerald-500">
+                  <option value="auto" selected>Otomatis Nama, NISN, Ruang/Kelas</option>
+                  <option value="blank_dots">Kosongkan Titik-Titik (Isi Manual)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcRoomClassFormat">Format Baris RUANG/KELAS</label>
+                <select id="fcRoomClassFormat" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold bg-white outline-none focus:ring-2 focus:ring-emerald-500">
+                  <option value="room_class" selected>Ruang / Kelas (Cth: Ruang 1 / 7A)</option>
+                  <option value="room_seat_class">Ruang • Kursi / Kelas</option>
+                  <option value="class_room">Kelas / Ruang (Cth: 7A / Ruang 1)</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2 flex flex-wrap gap-3 pt-1">
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="fcShowPasswordRow" class="w-4 h-4 rounded border-slate-300 text-emerald-600 cursor-pointer">
+                  <span>Tampilkan Baris Password Login CBT</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="fcShowPhotoBox" class="w-4 h-4 rounded border-slate-300 text-emerald-600 cursor-pointer">
+                  <span>Kotak Pas Foto 2&times;3 / 3&times;4</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bagian 3: Editor Tabel Jadwal & Tanda Tangan -->
+          <div class="p-3 rounded-2xl border border-emerald-200 bg-white space-y-2 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider">3. Tabel Jadwal &amp; Tanda Tangan</div>
+              <button type="button" id="btnFullCardAddDay" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer transition">
+                + Tambah Hari Ujian
+              </button>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-0.5" for="fcScheduleSourceMode">Sumber Jadwal Mata Pelajaran</label>
+              <select id="fcScheduleSourceMode" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold bg-white outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="auto_class">✨ Otomatis Mengikuti Jadwal CBT Sesuai Kelas Siswa (7 / 8 / 9)</option>
+                <option value="manual" selected>✏️ Gunakan Tabel Jadwal Editan Sendiri di Bawah</option>
+              </select>
+              <p class="text-[10px] text-slate-500 mt-0.5">Tip: Klik <strong>🔄 Tarik Jadwal CBT</strong> di atas untuk mengisi tabel di bawah secara otomatis lalu sesuaikan sesuka Anda.</p>
+            </div>
+
+            <div id="fcDaysEditorList" class="space-y-2 pt-1"></div>
+          </div>
+
+          <!-- Bagian 4: Penandatangan Kepala Sekolah & Garis Cetak -->
+          <div class="p-3 rounded-2xl border border-emerald-200 bg-white space-y-2 shadow-xs">
+            <div class="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider">4. Pengesahan Kepala Sekolah &amp; Tata Letak</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcSignCityDate">Tempat &amp; Tanggal</label>
+                <input type="text" id="fcSignCityDate" placeholder="Pacet, Desember 2026" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcSignerTitle">Jabatan Penandatangan</label>
+                <input type="text" id="fcSignerTitle" value="Kepala Sekolah" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcHeadmasterName">Nama Kepala Sekolah</label>
+                <input type="text" id="fcHeadmasterName" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-0.5" for="fcHeadmasterNip">NIP Kepala Sekolah</label>
+                <input type="text" id="fcHeadmasterNip" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div class="sm:col-span-2 flex flex-wrap gap-3 pt-1">
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="fcShowCutLine" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 cursor-pointer">
+                  <span>Garis Potong Putus-Putus Tengah (2 Kartu)</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="fcSeparatePagePerRoom" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 cursor-pointer">
+                  <span>Pisah Halaman Otomatis Tiap Ruang</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Area Pratinjau Dokumen (Kanan / Utama) -->
+        <div class="flex-1 overflow-auto p-3 sm:p-5 bg-slate-200/85" id="fullCardPreviewContainer"></div>
+      </div>
+
+      <!-- Footer Action Buttons -->
+      <div class="shrink-0 px-4 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2.5 rounded-b-3xl">
+        <div class="text-xs text-slate-500 font-medium flex items-center gap-2 flex-wrap">
+          <span>Total: <span id="fullCardPreviewCountBadge" class="font-bold text-emerald-700">0 Kartu</span></span>
+          <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px]">Ukuran Kartu 16 &times; 21 cm</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btnCancelFullCardPreview" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+            Tutup
+          </button>
+          <button id="btnDownloadFullCardsDoc" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md transition cursor-pointer flex items-center gap-1.5">
+            <span>📝 Download Word (.doc)</span>
+          </button>
+          <button id="btnDownloadFullCardsPerRoomPdf" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-md transition cursor-pointer flex items-center gap-1.5">
+            <span>📥 Download PDF Per Ruang</span>
+          </button>
+          <button id="btnDownloadFullCardsPdf" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-md transition cursor-pointer flex items-center gap-1.5">
+            <span>📥 Download PDF Semua</span>
+          </button>
+          <button id="btnExecuteDirectPrintFullCards" type="button" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/20 transition cursor-pointer flex items-center gap-1.5">
+            <span>🖨️ Cetak Sekarang</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
   <!-- MODAL: PRATINJAU, DOWNLOAD PDF / WORD, & CETAK NASKAH SOAL (SESUAI TEMPLATE SEKOLAH) -->
   <div id="modalPrintQuestionsPreview" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
     <div class="bg-white rounded-3xl max-w-5xl w-full max-h-[94vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
@@ -4700,11 +4961,11 @@
   <!-- ======================== SCRIPTS ======================== -->
   <script src="js/default-questions.js?v=3.51"></script>
   <script src="js/default-teachers.js?v=4.07"></script>
-  <script src="js/default-students.js?v=4.21"></script>
+  <script src="js/default-students.js?v=4.31"></script>
   <script src="js/supabase-config.js?v=4.29"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
-  <script src="js/admin.js?v=4.27"></script>
-  <script src="js/app.js?v=4.27"></script>
+  <script src="js/admin.js?v=4.31"></script>
+  <script src="js/app.js?v=4.31"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

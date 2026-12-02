@@ -1053,6 +1053,53 @@ html.dark .cbt-wacana-card {
     break-after: auto !important;
   }
 
+  /* 1C. CETAK KARTU PESERTA RESMI 16 x 21 CM (FULL EDIT & PER RUANG) */
+  @page fullCardF4Land {
+    size: 330mm 215mm;
+    margin: 2.5mm 3mm;
+  }
+  @page fullCard16x21 {
+    size: 160mm 210mm;
+    margin: 0mm;
+  }
+  @page fullCardA4Land {
+    size: 297mm 210mm;
+    margin: 2.5mm 3mm;
+  }
+  body.printing-cards #printableCardsArea.full-card-2up_f4_land {
+    position: static !important;
+    page: fullCardF4Land;
+  }
+  body.printing-cards #printableCardsArea.full-card-1up_16x21 {
+    position: static !important;
+    page: fullCard16x21;
+  }
+  body.printing-cards #printableCardsArea.full-card-2up_a4_land {
+    position: static !important;
+    page: fullCardA4Land;
+  }
+  body.printing-cards #printableCardsArea .cbt-full-cards-page-sheet {
+    margin: 0 auto !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body.printing-cards #printableCardsArea .cbt-full-cards-page-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+  body.printing-cards #printableCardsArea .full-card-16x21 {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   /* 2. CETAK REKAP LAPORAN RESMI GURU */
   body.printing-report > *:not(#printableTeacherReport) {
     display: none !important;

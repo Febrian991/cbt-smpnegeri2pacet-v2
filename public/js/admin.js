@@ -3013,6 +3013,7 @@ class CBTAdmin {
         { key: 'admin_btn_import_export_teachers', group: 'Data Guru Admin', label: 'Tombol: 📄 Template Guru/Pengawas & 📥 Impor Excel', selector: '#btnDownloadTeacherTemplate, #btnDownloadPengawasTemplate, #btnTriggerImportTeachers' },
         { key: 'admin_btn_print_teacher_cards', group: 'Administrasi Ujian Admin', label: 'Tombol: 🪪 6. Kartu Login Guru & Pengawas', selector: '#btnPrintTeacherCards' },
         { key: 'admin_btn_print_desk_cards', group: 'Administrasi Ujian Admin', label: 'Tombol: 🏷️ 7. Kartu Peserta (Tempel Meja)', selector: '#btnPrintDeskCards' },
+        { key: 'admin_btn_print_full_cards_16x21', group: 'Administrasi Ujian Admin', label: 'Tombol: 🪪 8. Kartu Peserta (16 x 21 cm)', selector: '#btnPrintFullCards16x21' },
         { key: 'admin_btn_reset_teacher_passwords', group: 'Data Guru Admin', label: 'Tombol: 🔄 Reset Password Guru (guru123)', selector: '#btnResetAllTeacherPasswords' },
         { key: 'admin_btn_pull_cloud', group: 'Database & Backup Admin', label: 'Tombol: ⬇️ Ambil Data dari Cloud', selector: '#btnPullFromCloud' },
         { key: 'admin_btn_push_cloud', group: 'Database & Backup Admin', label: 'Tombol: ☁️ Kirim Semua Data ke Cloud', selector: '#btnPushAllToCloud' },
@@ -3196,6 +3197,9 @@ class CBTAdmin {
         } else {
           baseCfg.roomDocsFormat = defRoomDocs;
         }
+        if (parsed.participantCard16x21Format && typeof parsed.participantCard16x21Format === 'object') {
+          baseCfg.participantCard16x21Format = parsed.participantCard16x21Format;
+        }
         return baseCfg;
       }
     } catch (e) {}
@@ -3236,7 +3240,10 @@ class CBTAdmin {
           : existing.attendanceIdentity,
         roomDocsFormat: (incoming.roomDocsFormat && typeof incoming.roomDocsFormat === 'object')
           ? { ...this.getDefaultRoomDocsFormat(incoming), ...incoming.roomDocsFormat }
-          : existing.roomDocsFormat
+          : existing.roomDocsFormat,
+        participantCard16x21Format: (incoming.participantCard16x21Format && typeof incoming.participantCard16x21Format === 'object')
+          ? incoming.participantCard16x21Format
+          : (existing.participantCard16x21Format || null)
       };
       localStorage.setItem('cbt_school_config', JSON.stringify(normalizedCfg));
       if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
@@ -3625,6 +3632,68 @@ class CBTAdmin {
     if (isNaN(dt.getTime())) return "";
     const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
     return days[dt.getDay()];
+  }
+
+  parseIndonesianDateToDayName(dateStr) {
+    const raw = String(dateStr || '').trim();
+    if (!raw) return "";
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(raw)) {
+      const [y, m, d] = raw.split('-').map(n => parseInt(n, 10));
+      const dt = new Date(y, m - 1, d);
+      if (!isNaN(dt.getTime()) && dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) {
+        return ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"][dt.getDay()];
+      }
+    }
+    const slashMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (slashMatch) {
+      const d = parseInt(slashMatch[1], 10);
+      const m = parseInt(slashMatch[2], 10) - 1;
+      const y = parseInt(slashMatch[3], 10);
+      const dt = new Date(y, m, d);
+      if (!isNaN(dt.getTime()) && dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d) {
+        return ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"][dt.getDay()];
+      }
+    }
+    const monthMap = {
+      januari: 0, jan: 0,
+      februari: 1, feb: 1, pebruari: 1,
+      maret: 2, mar: 2,
+      april: 3, apr: 3,
+      mei: 4,
+      juni: 5, jun: 5,
+      juli: 6, jul: 6,
+      agustus: 7, agu: 7, agt: 7, aug: 7,
+      september: 8, sep: 8, sept: 8,
+      oktober: 9, okt: 9, oct: 9,
+      november: 10, nov: 10, nopember: 10, nop: 10,
+      desember: 11, des: 11, dec: 11
+    };
+    const indoMatch = raw.toLowerCase().match(/(\d{1,2})\s+([a-z]+)\s+(\d{4})/);
+    if (indoMatch) {
+      const d = parseInt(indoMatch[1], 10);
+      const m = monthMap[indoMatch[2]];
+      const y = parseInt(indoMatch[3], 10);
+      if (m !== undefined) {
+        const dt = new Date(y, m, d);
+        if (!isNaN(dt.getTime()) && dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d) {
+          return ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"][dt.getDay()];
+        }
+      }
+    }
+    return "";
+  }
+
+  resolveScheduleDayName(sch) {
+    if (!sch || typeof sch !== 'object') return "";
+    const fromIso = sch.dateIso ? this.getIndonesianDayName(sch.dateIso) : "";
+    const fromFormatted = (!fromIso && sch.dateFormatted) ? this.parseIndonesianDateToDayName(sch.dateFormatted) : "";
+    const canonical = fromIso || fromFormatted;
+    const rawDay = String(sch.day || '').trim();
+    if (canonical) {
+      if (canonical === 'Jumat' && /^jum'?at$/i.test(rawDay)) return rawDay;
+      return canonical;
+    }
+    return rawDay;
   }
 
   loadSchedules() {
@@ -7245,12 +7314,12 @@ class CBTAdmin {
         <div style="border-top:2.2px solid #000000; border-bottom:1px solid #000000; height:2px; margin-bottom:7px;"></div>
       `;
 
-    const buildHeaderAndMeta = (pageIdx, totalPages) => `
+    const buildHeaderAndMeta = () => `
       ${kopHtml}
       <div style="text-align:center; font-weight:700; font-size:12px; line-height:1.3; text-transform:uppercase; margin-bottom:8px;">
         <div>${this.escapePrintHtml(docTitle)}</div>
         <div>${this.escapePrintHtml(examTitle)}</div>
-        <div>${this.escapePrintHtml(academicYear)}${totalPages > 1 ? ` <span style="font-weight:normal; font-size:10px;">(Hal. ${pageIdx + 1}/${totalPages})</span>` : ''}</div>
+        <div>${this.escapePrintHtml(academicYear)}</div>
       </div>
 
       <table style="width:100%; border-collapse:collapse; font-size:10.5px; line-height:1.35; margin-bottom:7px;">
@@ -7410,7 +7479,7 @@ class CBTAdmin {
 
       return `
         <div class="attendance-paper-sheet${pageBreakClass}" style="width:210mm; min-height:${sheetMinH}; margin:0 auto 16px auto; padding:10mm 12mm; background:#ffffff; color:#000000; font-family:Arial, Helvetica, sans-serif; box-shadow:0 4px 16px rgba(15,23,42,0.12); box-sizing:border-box;">
-          ${buildHeaderAndMeta(pageIdx, totalPages)}
+          ${buildHeaderAndMeta()}
           <table style="width:100%; border-collapse:collapse; border:1.2px solid #000000;">
             <thead>
               <tr style="background:#ffffff;">
@@ -7426,7 +7495,8 @@ class CBTAdmin {
             </tbody>
           </table>
           ${showFooter ? footerHtml : ''}
-          ${this.getPrintFooterNoteHtml('margin-top:8px; font-size:8px;')}
+          ${totalPages > 1 ? `<div style="margin-top:8px; text-align:right; font-size:9.5px; font-weight:600; color:#334155;">(Hal. ${pageIdx + 1}/${totalPages})</div>` : ''}
+          ${this.getPrintFooterNoteHtml('margin-top:6px; font-size:8px;')}
         </div>
       `;
     }).join('');

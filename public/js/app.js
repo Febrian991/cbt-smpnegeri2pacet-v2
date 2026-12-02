@@ -3524,6 +3524,7 @@ document.addEventListener('DOMContentLoaded', () => {
       syncDayFromScheduleDate();
     }
     schInputDate.addEventListener('change', syncDayFromScheduleDate);
+    schInputDate.addEventListener('input', syncDayFromScheduleDate);
   }
 
   if (btnSchRandomToken) {
@@ -3623,7 +3624,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!sched) return;
     document.getElementById('editScheduleId').value = sched.id || '';
     document.getElementById('schInputDate').value = sched.dateIso || '2026-12-07';
-    document.getElementById('schInputDay').value = sched.day || 'Senin';
+    const resolvedSchedDay = (window.cbtAdmin && typeof window.cbtAdmin.resolveScheduleDayName === 'function')
+      ? window.cbtAdmin.resolveScheduleDayName(sched)
+      : (sched.day || 'Senin');
+    document.getElementById('schInputDay').value = resolvedSchedDay === "Jum'at" ? 'Jumat' : (resolvedSchedDay || 'Senin');
     document.getElementById('schInputSubject').value = sched.subject || '';
     document.getElementById('schInputClass').value = sched.classLevel || '';
     document.getElementById('schInputTime').value = sched.timeRange || '07:30 - 08:50';
@@ -11443,6 +11447,568 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (btnPrintDeskCards) btnPrintDeskCards.addEventListener('click', openDeskCardPreviewModal);
 
+  // ===================== MODAL KARTU PESERTA RESMI 16 x 21 CM (FULL EDIT & OTOMATIS PER RUANG) =====================
+  const btnPrintFullCards16x21 = document.getElementById('btnPrintFullCards16x21');
+  const modalFullCards16x21Preview = document.getElementById('modalFullCards16x21Preview');
+  const btnCloseFullCardPreview = document.getElementById('btnCloseFullCardPreview');
+  const btnCancelFullCardPreview = document.getElementById('btnCancelFullCardPreview');
+  const btnToggleFullCardEditor = document.getElementById('btnToggleFullCardEditor');
+  const fullCardEditorPanel = document.getElementById('fullCardEditorPanel');
+  const fullCardRoomFilter = document.getElementById('fullCardRoomFilter');
+  const fullCardLayoutMode = document.getElementById('fullCardLayoutMode');
+  const fullCardCustomKopFile = document.getElementById('fullCardCustomKopFile');
+  const btnUploadFullCardCustomKop = document.getElementById('btnUploadFullCardCustomKop');
+  const btnClearFullCardCustomKop = document.getElementById('btnClearFullCardCustomKop');
+  const fullCardKopStatus = document.getElementById('fullCardKopStatus');
+  const btnFullCardPullSchedules = document.getElementById('btnFullCardPullSchedules');
+  const btnFullCardResetFormat = document.getElementById('btnFullCardResetFormat');
+  const btnFullCardSaveFormat = document.getElementById('btnFullCardSaveFormat');
+  const btnFullCardAddDay = document.getElementById('btnFullCardAddDay');
+  const fcDaysEditorList = document.getElementById('fcDaysEditorList');
+  const fullCardPreviewContainer = document.getElementById('fullCardPreviewContainer');
+  const fullCardPreviewCountBadge = document.getElementById('fullCardPreviewCountBadge');
+  const btnDownloadFullCardsDoc = document.getElementById('btnDownloadFullCardsDoc');
+  const btnDownloadFullCardsPerRoomPdf = document.getElementById('btnDownloadFullCardsPerRoomPdf');
+  const btnDownloadFullCardsPdf = document.getElementById('btnDownloadFullCardsPdf');
+  const btnExecuteDirectPrintFullCards = document.getElementById('btnExecuteDirectPrintFullCards');
+
+  const fcKopLine1 = document.getElementById('fcKopLine1');
+  const fcKopLine2 = document.getElementById('fcKopLine2');
+  const fcKopSchoolName = document.getElementById('fcKopSchoolName');
+  const fcKopAddress = document.getElementById('fcKopAddress');
+  const fcKopEmail = document.getElementById('fcKopEmail');
+  const fcShowLogos = document.getElementById('fcShowLogos');
+  const fcUseCustomKopBanner = document.getElementById('fcUseCustomKopBanner');
+  const fcCardHeading = document.getElementById('fcCardHeading');
+  const fcAcademicYear = document.getElementById('fcAcademicYear');
+  const fcExamTitle = document.getElementById('fcExamTitle');
+  const fcBiodataFillMode = document.getElementById('fcBiodataFillMode');
+  const fcRoomClassFormat = document.getElementById('fcRoomClassFormat');
+  const fcShowPasswordRow = document.getElementById('fcShowPasswordRow');
+  const fcShowPhotoBox = document.getElementById('fcShowPhotoBox');
+  const fcScheduleSourceMode = document.getElementById('fcScheduleSourceMode');
+  const fcSignCityDate = document.getElementById('fcSignCityDate');
+  const fcSignerTitle = document.getElementById('fcSignerTitle');
+  const fcHeadmasterName = document.getElementById('fcHeadmasterName');
+  const fcHeadmasterNip = document.getElementById('fcHeadmasterNip');
+  const fcShowCutLine = document.getElementById('fcShowCutLine');
+  const fcSeparatePagePerRoom = document.getElementById('fcSeparatePagePerRoom');
+
+  let fullCardDraftFormat = null;
+
+  function ensureFullCardDraft() {
+    if (!fullCardDraftFormat && window.studentManager && typeof window.studentManager.getDefaultParticipantCard16x21Format === 'function') {
+      const cfg = window.cbtAdmin && typeof window.cbtAdmin.getSchoolConfig === 'function' ? window.cbtAdmin.getSchoolConfig() : null;
+      fullCardDraftFormat = window.studentManager.getDefaultParticipantCard16x21Format(cfg);
+    }
+    return fullCardDraftFormat;
+  }
+
+  function syncFullCardCustomKopUi() {
+    const fmt = ensureFullCardDraft();
+    const hasCustomKop = Boolean(fmt && fmt.customKopImage && String(fmt.customKopImage).trim() !== '');
+    if (fullCardKopStatus) {
+      if (hasCustomKop && fmt.useCustomKopBanner) {
+        fullCardKopStatus.innerText = 'Kop Gambar Utuh Aktif';
+        fullCardKopStatus.className = 'text-[11px] font-bold text-emerald-700';
+      } else if (hasCustomKop) {
+        fullCardKopStatus.innerText = 'Gambar Kop Tersimpan';
+        fullCardKopStatus.className = 'text-[11px] font-bold text-blue-700';
+      } else {
+        fullCardKopStatus.innerText = 'Logo Sekolah Otomatis';
+        fullCardKopStatus.className = 'text-[11px] font-semibold text-slate-500';
+      }
+    }
+    if (btnClearFullCardCustomKop) {
+      if (hasCustomKop) btnClearFullCardCustomKop.classList.remove('hidden');
+      else btnClearFullCardCustomKop.classList.add('hidden');
+    }
+  }
+
+  function applyFullCardFormatToInputs() {
+    const fmt = ensureFullCardDraft();
+    if (!fmt) return;
+    if (fullCardLayoutMode) fullCardLayoutMode.value = fmt.layoutMode || '2up_f4_land';
+    if (fcKopLine1) fcKopLine1.value = fmt.kopLine1 || '';
+    if (fcKopLine2) fcKopLine2.value = fmt.kopLine2 || '';
+    if (fcKopSchoolName) fcKopSchoolName.value = fmt.kopSchoolName || '';
+    if (fcKopAddress) fcKopAddress.value = fmt.kopAddress || '';
+    if (fcKopEmail) fcKopEmail.value = fmt.kopEmail || '';
+    if (fcShowLogos) fcShowLogos.checked = Boolean(fmt.showLogos);
+    if (fcUseCustomKopBanner) fcUseCustomKopBanner.checked = Boolean(fmt.useCustomKopBanner);
+    if (fcCardHeading) fcCardHeading.value = fmt.cardHeading || '';
+    if (fcAcademicYear) fcAcademicYear.value = fmt.academicYear || '';
+    if (fcExamTitle) fcExamTitle.value = fmt.examTitle || '';
+    if (fcBiodataFillMode) fcBiodataFillMode.value = fmt.biodataFillMode || 'auto';
+    if (fcRoomClassFormat) fcRoomClassFormat.value = fmt.roomClassFormat || 'room_class';
+    if (fcShowPasswordRow) fcShowPasswordRow.checked = Boolean(fmt.showPasswordRow);
+    if (fcShowPhotoBox) fcShowPhotoBox.checked = Boolean(fmt.showPhotoBox);
+    if (fcScheduleSourceMode) fcScheduleSourceMode.value = fmt.scheduleSourceMode || 'manual';
+    if (fcSignCityDate) fcSignCityDate.value = fmt.signCityDate || '';
+    if (fcSignerTitle) fcSignerTitle.value = fmt.signerTitle || '';
+    if (fcHeadmasterName) fcHeadmasterName.value = fmt.headmasterName || '';
+    if (fcHeadmasterNip) fcHeadmasterNip.value = fmt.headmasterNip || '';
+    if (fcShowCutLine) fcShowCutLine.checked = Boolean(fmt.showCutLine);
+    if (fcSeparatePagePerRoom) fcSeparatePagePerRoom.checked = Boolean(fmt.separatePagePerRoom);
+    syncFullCardCustomKopUi();
+  }
+
+  function readFullCardInputsIntoDraft() {
+    const fmt = ensureFullCardDraft();
+    if (!fmt) return null;
+    if (fullCardLayoutMode) fmt.layoutMode = fullCardLayoutMode.value;
+    if (fcKopLine1) fmt.kopLine1 = fcKopLine1.value;
+    if (fcKopLine2) fmt.kopLine2 = fcKopLine2.value;
+    if (fcKopSchoolName) fmt.kopSchoolName = fcKopSchoolName.value;
+    if (fcKopAddress) fmt.kopAddress = fcKopAddress.value;
+    if (fcKopEmail) fmt.kopEmail = fcKopEmail.value;
+    if (fcShowLogos) fmt.showLogos = Boolean(fcShowLogos.checked);
+    if (fcUseCustomKopBanner) fmt.useCustomKopBanner = Boolean(fcUseCustomKopBanner.checked);
+    if (fcCardHeading) fmt.cardHeading = fcCardHeading.value;
+    if (fcAcademicYear) fmt.academicYear = fcAcademicYear.value;
+    if (fcExamTitle) fmt.examTitle = fcExamTitle.value;
+    if (fcBiodataFillMode) fmt.biodataFillMode = fcBiodataFillMode.value;
+    if (fcRoomClassFormat) fmt.roomClassFormat = fcRoomClassFormat.value;
+    if (fcShowPasswordRow) fmt.showPasswordRow = Boolean(fcShowPasswordRow.checked);
+    if (fcShowPhotoBox) fmt.showPhotoBox = Boolean(fcShowPhotoBox.checked);
+    if (fcScheduleSourceMode) fmt.scheduleSourceMode = fcScheduleSourceMode.value;
+    if (fcSignCityDate) fmt.signCityDate = fcSignCityDate.value;
+    if (fcSignerTitle) fmt.signerTitle = fcSignerTitle.value;
+    if (fcHeadmasterName) fmt.headmasterName = fcHeadmasterName.value;
+    if (fcHeadmasterNip) fmt.headmasterNip = fcHeadmasterNip.value;
+    if (fcShowCutLine) fmt.showCutLine = Boolean(fcShowCutLine.checked);
+    if (fcSeparatePagePerRoom) fmt.separatePagePerRoom = Boolean(fcSeparatePagePerRoom.checked);
+    return fmt;
+  }
+
+  function getFilteredFullCardStudents() {
+    if (!window.studentManager) return [];
+    const selectedFilter = fullCardRoomFilter ? fullCardRoomFilter.value : 'ALL';
+    if (selectedFilter === 'ALL') {
+      return window.studentManager.getAllStudents();
+    }
+    if (selectedFilter.startsWith('ROOM:')) {
+      const rm = selectedFilter.slice(5);
+      return window.studentManager.getStudentsByRoom(rm);
+    }
+    return window.studentManager.getStudentsByClass(selectedFilter);
+  }
+
+  function getFullCardExportOptions() {
+    const selectedFilter = fullCardRoomFilter ? fullCardRoomFilter.value : 'ALL';
+    const fmt = readFullCardInputsIntoDraft();
+    const roomLabel = selectedFilter.startsWith('ROOM:')
+      ? selectedFilter.slice(5)
+      : (selectedFilter !== 'ALL' ? `Kelas ${selectedFilter}` : '');
+    return {
+      layoutMode: fmt ? fmt.layoutMode : '2up_f4_land',
+      separatePagePerRoom: fmt ? fmt.separatePagePerRoom : true,
+      showCutLine: fmt ? fmt.showCutLine : true,
+      roomLabel
+    };
+  }
+
+  function updateFullCardModalButtonLabels(selectedFilter) {
+    const rooms = (window.studentManager && typeof window.studentManager.getAllRooms === 'function')
+      ? window.studentManager.getAllRooms()
+      : [];
+    if (btnDownloadFullCardsPerRoomPdf) {
+      if (selectedFilter === 'ALL') {
+        btnDownloadFullCardsPerRoomPdf.innerHTML = rooms.length > 0
+          ? '<span>📥 Download PDF Per Ruang</span>'
+          : '<span>📥 Download PDF Per Kelas</span>';
+      } else if (selectedFilter.startsWith('ROOM:')) {
+        btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>📥 Download PDF ${escapeHtmlSafe(selectedFilter.slice(5))}</span>`;
+      } else {
+        btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>📥 Download PDF Kelas ${escapeHtmlSafe(selectedFilter)}</span>`;
+      }
+    }
+  }
+
+  function renderFullCardPreviewContent() {
+    if (!fullCardPreviewContainer || !window.studentManager) return;
+    const fmt = readFullCardInputsIntoDraft();
+    const students = getFilteredFullCardStudents();
+    const opts = getFullCardExportOptions();
+    const selectedFilter = fullCardRoomFilter ? fullCardRoomFilter.value : 'ALL';
+    const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
+
+    syncFullCardCustomKopUi();
+    updateFullCardModalButtonLabels(selectedFilter);
+
+    const pagesHtml = window.studentManager.buildPaginatedParticipantCards16x21PagesHtml(students, fmt, opts);
+    fullCardPreviewContainer.innerHTML = pagesHtml.length > 0
+      ? pagesHtml.join('')
+      : '<div class="p-8 text-center text-slate-500 font-semibold">Belum ada data peserta pada filter ini.</div>';
+
+    if (fullCardPreviewCountBadge) {
+      const scopeText = selectedFilter === 'ALL'
+        ? (rooms.length > 0 ? `Semua Ruang (${rooms.length})` : 'Semua Peserta')
+        : (selectedFilter.startsWith('ROOM:') ? selectedFilter.slice(5) : `Kelas ${selectedFilter}`);
+      fullCardPreviewCountBadge.innerText = `${students.length} Kartu • ${pagesHtml.length} Lembar (${scopeText})`;
+    }
+  }
+
+  function renumberFullCardSignatureNumbers() {
+    const fmt = ensureFullCardDraft();
+    if (!fmt || !Array.isArray(fmt.days)) return;
+    let counter = 1;
+    fmt.days.forEach(d => {
+      (d.sessions || []).forEach(s => {
+        s.sigNo = `${counter++}.`;
+      });
+    });
+  }
+
+  function renderFullCardDaysEditorList() {
+    if (!fcDaysEditorList) return;
+    const fmt = ensureFullCardDraft();
+    if (!fmt || !Array.isArray(fmt.days)) return;
+
+    if (fmt.days.length === 0) {
+      fcDaysEditorList.innerHTML = '<div class="p-3 rounded-xl border border-dashed border-slate-300 text-center text-slate-500">Belum ada baris hari ujian. Klik <strong>+ Tambah Hari Ujian</strong> atau <strong>🔄 Tarik Jadwal CBT</strong>.</div>';
+      return;
+    }
+
+    fcDaysEditorList.innerHTML = fmt.days.map((dayItem, dIdx) => {
+      const sessions = Array.isArray(dayItem.sessions) ? dayItem.sessions : [];
+      const sessHtml = sessions.map((sess, sIdx) => `
+        <div class="grid grid-cols-12 gap-1.5 items-center bg-slate-50/90 p-1.5 rounded-lg border border-slate-200">
+          <input type="text" value="${escapeHtmlSafe(sess.time || '')}" data-fc-day="${dIdx}" data-fc-sess="${sIdx}" data-fc-field="time" placeholder="07.30 – 08.50" class="fc-sess-input col-span-4 px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-mono outline-none focus:ring-1 focus:ring-emerald-500" title="Waktu Sesi">
+          <input type="text" value="${escapeHtmlSafe(sess.subject || '')}" data-fc-day="${dIdx}" data-fc-sess="${sIdx}" data-fc-field="subject" placeholder="Mata Pelajaran" class="fc-sess-input col-span-5 px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold outline-none focus:ring-1 focus:ring-emerald-500" title="Nama Mata Pelajaran">
+          <input type="text" value="${escapeHtmlSafe(sess.sigNo || '')}" data-fc-day="${dIdx}" data-fc-sess="${sIdx}" data-fc-field="sigNo" placeholder="${sIdx + 1}." class="fc-sess-input col-span-2 px-1.5 py-1 rounded border border-slate-300 bg-white text-[11px] text-center font-bold outline-none focus:ring-1 focus:ring-emerald-500" title="Nomor Tanda Tangan">
+          <button type="button" data-fc-del-sess="${dIdx}:${sIdx}" class="fc-del-sess-btn col-span-1 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs cursor-pointer" title="Hapus Sesi Mapel">&times;</button>
+        </div>
+      `).join('');
+
+      return `
+        <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50/40 space-y-1.5">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-1 rounded-md bg-emerald-100 text-emerald-800 font-extrabold text-[11px] shrink-0">#${dIdx + 1}</span>
+            <input type="text" value="${escapeHtmlSafe(dayItem.dayDate || '')}" data-fc-day-date="${dIdx}" placeholder="Senin, 07 Desember 2026" class="fc-day-date-input flex-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold outline-none focus:ring-1 focus:ring-emerald-500">
+            <button type="button" data-fc-add-sess="${dIdx}" class="fc-add-sess-btn px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-[11px] cursor-pointer whitespace-nowrap">+ Mapel</button>
+            <button type="button" data-fc-del-day="${dIdx}" class="fc-del-day-btn px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer" title="Hapus Hari Ini">🗑️</button>
+          </div>
+          <div class="space-y-1 pl-1">
+            ${sessHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openFullCardPreviewModal() {
+    if (!modalFullCards16x21Preview || !window.studentManager) return;
+    const students = window.studentManager.getAllStudents();
+    if (!students || students.length === 0) {
+      alert("Belum ada data siswa. Silakan impor data siswa terlebih dahulu.");
+      return;
+    }
+
+    const cfg = window.cbtAdmin && typeof window.cbtAdmin.getSchoolConfig === 'function' ? window.cbtAdmin.getSchoolConfig() : null;
+    fullCardDraftFormat = window.studentManager.getDefaultParticipantCard16x21Format(cfg);
+
+    if (fullCardRoomFilter) {
+      const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
+      const classes = window.studentManager.getAllClasses();
+      let filterHtml = `<option value="ALL">${rooms.length > 0 ? `Semua Ruang (${rooms.length} Ruang • ${students.length} Siswa)` : `Semua Peserta (${students.length} Siswa)`}</option>`;
+      if (rooms.length > 0) {
+        filterHtml += '<optgroup label="🏫 Otomatis Per Ruang Ujian">';
+        rooms.forEach(rm => {
+          const members = window.studentManager.getStudentsByRoom(rm);
+          filterHtml += `<option value="ROOM:${escapeHtmlSafe(rm)}">🏫 ${escapeHtmlSafe(rm)} (${members.length} Peserta)</option>`;
+        });
+        filterHtml += '</optgroup>';
+      }
+      if (classes.length > 0) {
+        filterHtml += '<optgroup label="🎓 Berdasarkan Kelas">';
+        classes.forEach(c => {
+          const count = students.filter(s => String(s.class).trim().toUpperCase() === String(c).trim().toUpperCase()).length;
+          filterHtml += `<option value="${escapeHtmlSafe(c)}">Kelas ${escapeHtmlSafe(c)} (${count} Siswa)</option>`;
+        });
+        filterHtml += '</optgroup>';
+      }
+      fullCardRoomFilter.innerHTML = filterHtml;
+      fullCardRoomFilter.value = 'ALL';
+    }
+
+    applyFullCardFormatToInputs();
+    renderFullCardDaysEditorList();
+    renderFullCardPreviewContent();
+    modalFullCards16x21Preview.classList.remove('hidden');
+  }
+
+  function closeFullCardPreviewModal() {
+    if (modalFullCards16x21Preview) modalFullCards16x21Preview.classList.add('hidden');
+  }
+
+  if (btnPrintFullCards16x21) btnPrintFullCards16x21.addEventListener('click', openFullCardPreviewModal);
+  if (btnCloseFullCardPreview) btnCloseFullCardPreview.addEventListener('click', closeFullCardPreviewModal);
+  if (btnCancelFullCardPreview) btnCancelFullCardPreview.addEventListener('click', closeFullCardPreviewModal);
+
+  if (btnToggleFullCardEditor && fullCardEditorPanel) {
+    btnToggleFullCardEditor.addEventListener('click', () => {
+      const isHidden = fullCardEditorPanel.classList.toggle('hidden');
+      btnToggleFullCardEditor.innerHTML = isHidden
+        ? '<span>✏️ Tampilkan Panel Edit</span>'
+        : '<span>✏️ Sembunyikan Panel Edit</span>';
+    });
+  }
+
+  [
+    fcKopLine1, fcKopLine2, fcKopSchoolName, fcKopAddress, fcKopEmail,
+    fcCardHeading, fcAcademicYear, fcExamTitle,
+    fcSignCityDate, fcSignerTitle, fcHeadmasterName, fcHeadmasterNip
+  ].forEach(el => {
+    if (el) el.addEventListener('input', renderFullCardPreviewContent);
+  });
+
+  [
+    fullCardRoomFilter, fullCardLayoutMode,
+    fcShowLogos, fcUseCustomKopBanner,
+    fcBiodataFillMode, fcRoomClassFormat,
+    fcShowPasswordRow, fcShowPhotoBox,
+    fcScheduleSourceMode, fcShowCutLine, fcSeparatePagePerRoom
+  ].forEach(el => {
+    if (el) el.addEventListener('change', renderFullCardPreviewContent);
+  });
+
+  if (fcDaysEditorList) {
+    fcDaysEditorList.addEventListener('input', (e) => {
+      const fmt = ensureFullCardDraft();
+      if (!fmt) return;
+      const target = e.target;
+      if (target.classList.contains('fc-day-date-input')) {
+        const dIdx = parseInt(target.getAttribute('data-fc-day-date'), 10);
+        if (fmt.days[dIdx]) {
+          fmt.days[dIdx].dayDate = target.value;
+          renderFullCardPreviewContent();
+        }
+      } else if (target.classList.contains('fc-sess-input')) {
+        const dIdx = parseInt(target.getAttribute('data-fc-day'), 10);
+        const sIdx = parseInt(target.getAttribute('data-fc-sess'), 10);
+        const field = target.getAttribute('data-fc-field');
+        if (fmt.days[dIdx] && fmt.days[dIdx].sessions && fmt.days[dIdx].sessions[sIdx] && field) {
+          fmt.days[dIdx].sessions[sIdx][field] = target.value;
+          renderFullCardPreviewContent();
+        }
+      }
+    });
+
+    fcDaysEditorList.addEventListener('click', (e) => {
+      const fmt = ensureFullCardDraft();
+      if (!fmt) return;
+      const addBtn = e.target.closest('.fc-add-sess-btn');
+      if (addBtn) {
+        const dIdx = parseInt(addBtn.getAttribute('data-fc-add-sess'), 10);
+        if (fmt.days[dIdx]) {
+          fmt.days[dIdx].sessions.push({ time: '09.15 – 10.35', subject: 'Mata Pelajaran Baru', sigNo: '' });
+          renumberFullCardSignatureNumbers();
+          renderFullCardDaysEditorList();
+          renderFullCardPreviewContent();
+        }
+        return;
+      }
+
+      const delSessBtn = e.target.closest('.fc-del-sess-btn');
+      if (delSessBtn) {
+        const parts = String(delSessBtn.getAttribute('data-fc-del-sess') || '').split(':');
+        const dIdx = parseInt(parts[0], 10);
+        const sIdx = parseInt(parts[1], 10);
+        if (fmt.days[dIdx] && Array.isArray(fmt.days[dIdx].sessions)) {
+          if (fmt.days[dIdx].sessions.length <= 1) {
+            fmt.days.splice(dIdx, 1);
+          } else {
+            fmt.days[dIdx].sessions.splice(sIdx, 1);
+          }
+          renumberFullCardSignatureNumbers();
+          renderFullCardDaysEditorList();
+          renderFullCardPreviewContent();
+        }
+        return;
+      }
+
+      const delDayBtn = e.target.closest('.fc-del-day-btn');
+      if (delDayBtn) {
+        const dIdx = parseInt(delDayBtn.getAttribute('data-fc-del-day'), 10);
+        if (!Number.isNaN(dIdx) && fmt.days[dIdx]) {
+          fmt.days.splice(dIdx, 1);
+          renumberFullCardSignatureNumbers();
+          renderFullCardDaysEditorList();
+          renderFullCardPreviewContent();
+        }
+      }
+    });
+  }
+
+  if (btnFullCardAddDay) {
+    btnFullCardAddDay.addEventListener('click', () => {
+      const fmt = ensureFullCardDraft();
+      if (!fmt) return;
+      fmt.days.push({
+        dayDate: `Hari Ke-${fmt.days.length + 1}`,
+        sessions: [{ time: '07.30 – 09.00', subject: 'Mata Pelajaran', sigNo: '' }]
+      });
+      renumberFullCardSignatureNumbers();
+      renderFullCardDaysEditorList();
+      renderFullCardPreviewContent();
+    });
+  }
+
+  if (btnFullCardPullSchedules) {
+    btnFullCardPullSchedules.addEventListener('click', () => {
+      const fmt = ensureFullCardDraft();
+      if (!fmt || !window.studentManager) return;
+      fmt.days = window.studentManager.pullParticipantCardDaysFromSchedules(null);
+      if (fcScheduleSourceMode) {
+        fcScheduleSourceMode.value = 'manual';
+        fmt.scheduleSourceMode = 'manual';
+      }
+      renderFullCardDaysEditorList();
+      renderFullCardPreviewContent();
+    });
+  }
+
+  if (btnUploadFullCardCustomKop && fullCardCustomKopFile) {
+    btnUploadFullCardCustomKop.addEventListener('click', () => {
+      fullCardCustomKopFile.value = '';
+      fullCardCustomKopFile.click();
+    });
+    fullCardCustomKopFile.addEventListener('change', () => {
+      const file = fullCardCustomKopFile.files && fullCardCustomKopFile.files[0];
+      if (!file) return;
+      compressImageFile(file, 960, 0.88, true, (dataUrl) => {
+        const fmt = ensureFullCardDraft();
+        if (!fmt) return;
+        fmt.customKopImage = dataUrl;
+        fmt.useCustomKopBanner = true;
+        if (fcUseCustomKopBanner) fcUseCustomKopBanner.checked = true;
+        syncFullCardCustomKopUi();
+        renderFullCardPreviewContent();
+      });
+    });
+  }
+
+  if (btnClearFullCardCustomKop) {
+    btnClearFullCardCustomKop.addEventListener('click', () => {
+      const fmt = ensureFullCardDraft();
+      if (!fmt) return;
+      fmt.customKopImage = '';
+      fmt.useCustomKopBanner = false;
+      if (fcUseCustomKopBanner) fcUseCustomKopBanner.checked = false;
+      syncFullCardCustomKopUi();
+      renderFullCardPreviewContent();
+    });
+  }
+
+  if (btnFullCardResetFormat) {
+    btnFullCardResetFormat.addEventListener('click', () => {
+      if (!window.studentManager) return;
+      const cfg = window.cbtAdmin && typeof window.cbtAdmin.getSchoolConfig === 'function' ? window.cbtAdmin.getSchoolConfig() : {};
+      const cleanCfg = { ...cfg, participantCard16x21Format: null };
+      fullCardDraftFormat = window.studentManager.getDefaultParticipantCard16x21Format(cleanCfg);
+      applyFullCardFormatToInputs();
+      renderFullCardDaysEditorList();
+      renderFullCardPreviewContent();
+    });
+  }
+
+  if (btnFullCardSaveFormat) {
+    btnFullCardSaveFormat.addEventListener('click', () => {
+      const fmt = readFullCardInputsIntoDraft();
+      if (!fmt || !window.cbtAdmin || typeof window.cbtAdmin.saveSchoolConfig !== 'function') return;
+      const existingCfg = window.cbtAdmin.getSchoolConfig();
+      existingCfg.participantCard16x21Format = JSON.parse(JSON.stringify(fmt));
+      const res = window.cbtAdmin.saveSchoolConfig(existingCfg, false);
+      if (res && res.success) {
+        const prevHtml = btnFullCardSaveFormat.innerHTML;
+        btnFullCardSaveFormat.innerHTML = '<span>✅ Tersimpan &amp; Sinkron Cloud!</span>';
+        setTimeout(() => {
+          btnFullCardSaveFormat.innerHTML = prevHtml;
+        }, 2200);
+      } else {
+        alert('Gagal menyimpan format kartu peserta: ' + ((res && res.message) || 'Unknown error'));
+      }
+    });
+  }
+
+  if (btnExecuteDirectPrintFullCards) {
+    btnExecuteDirectPrintFullCards.addEventListener('click', () => {
+      const fmt = readFullCardInputsIntoDraft();
+      const students = getFilteredFullCardStudents();
+      const opts = getFullCardExportOptions();
+      closeFullCardPreviewModal();
+      window.studentManager.printParticipantCards16x21(students, fmt, opts);
+    });
+  }
+
+  if (btnDownloadFullCardsDoc) {
+    btnDownloadFullCardsDoc.addEventListener('click', () => {
+      const fmt = readFullCardInputsIntoDraft();
+      const students = getFilteredFullCardStudents();
+      const opts = getFullCardExportOptions();
+      window.studentManager.downloadParticipantCards16x21Doc(students, fmt, opts);
+    });
+  }
+
+  if (btnDownloadFullCardsPdf) {
+    btnDownloadFullCardsPdf.addEventListener('click', async () => {
+      const fmt = readFullCardInputsIntoDraft();
+      const students = getFilteredFullCardStudents();
+      const opts = getFullCardExportOptions();
+      const prevHtml = btnDownloadFullCardsPdf.innerHTML;
+      btnDownloadFullCardsPdf.disabled = true;
+      if (btnDownloadFullCardsPerRoomPdf) btnDownloadFullCardsPerRoomPdf.disabled = true;
+      btnDownloadFullCardsPdf.innerHTML = '<span>⏳ Membuat PDF...</span>';
+      try {
+        await window.studentManager.downloadParticipantCards16x21Pdf(students, fmt, opts);
+      } finally {
+        btnDownloadFullCardsPdf.disabled = false;
+        if (btnDownloadFullCardsPerRoomPdf) btnDownloadFullCardsPerRoomPdf.disabled = false;
+        btnDownloadFullCardsPdf.innerHTML = prevHtml;
+      }
+    });
+  }
+
+  if (btnDownloadFullCardsPerRoomPdf) {
+    btnDownloadFullCardsPerRoomPdf.addEventListener('click', async () => {
+      const fmt = readFullCardInputsIntoDraft();
+      const selectedFilter = fullCardRoomFilter ? fullCardRoomFilter.value : 'ALL';
+      const opts = getFullCardExportOptions();
+      const allStudents = window.studentManager.getAllStudents();
+      const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
+
+      if (selectedFilter === 'ALL' && rooms.length > 1) {
+        if (!confirm(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`)) {
+          return;
+        }
+      }
+
+      btnDownloadFullCardsPerRoomPdf.disabled = true;
+      if (btnDownloadFullCardsPdf) btnDownloadFullCardsPdf.disabled = true;
+      try {
+        if (selectedFilter !== 'ALL') {
+          const students = getFilteredFullCardStudents();
+          btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ Membuat PDF...</span>`;
+          await window.studentManager.downloadParticipantCards16x21Pdf(students, fmt, { ...opts, separatePagePerRoom: false });
+        } else {
+          await window.studentManager.downloadParticipantCards16x21PerRoomSeparatePdfs(
+            allStudents,
+            fmt,
+            opts,
+            (done, total, rm) => {
+              btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ PDF ${done}/${total} (${escapeHtmlSafe(rm)})...</span>`;
+            }
+          );
+        }
+      } finally {
+        btnDownloadFullCardsPerRoomPdf.disabled = false;
+        if (btnDownloadFullCardsPdf) btnDownloadFullCardsPdf.disabled = false;
+        updateFullCardModalButtonLabels(fullCardRoomFilter ? fullCardRoomFilter.value : 'ALL');
+      }
+    });
+  }
+
   // ===================== MODAL DAFTAR HADIR PESERTA RESMI (ADMIN + EDIT IDENTITAS) =====================
   const modalAttendanceSheet = document.getElementById('modalAttendanceSheet');
   const btnOpenAttendanceSheet = document.getElementById('btnOpenAttendanceSheet');
@@ -11528,6 +12094,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const dateEl = document.getElementById('attDateText');
     const timeEl = document.getElementById('attTimeRange');
 
+    const resolveDayForSch = (sch) => {
+      if (!sch) return '';
+      if (typeof window.cbtAdmin.resolveScheduleDayName === 'function') {
+        return window.cbtAdmin.resolveScheduleDayName(sch);
+      }
+      return String(sch.day || '').trim();
+    };
+    const resolveDateStrForSch = (sch) => {
+      if (!sch) return '';
+      return sch.dateFormatted || (sch.dateIso && window.cbtAdmin.formatIndonesianDate ? window.cbtAdmin.formatIndonesianDate(sch.dateIso) : '');
+    };
+    const pickClassMatchedSchedule = (candidates) => {
+      if (!Array.isArray(candidates) || candidates.length === 0) return null;
+      const selFilter = attClassFilter ? String(attClassFilter.value || '').trim() : '';
+      if (selFilter && selFilter !== 'ALL' && selFilter !== 'ALL_ROOMS' && !selFilter.startsWith('ROOM:') && window.examEngine && typeof window.examEngine.matchesClassLevel === 'function') {
+        const clsActive = candidates.find(s => s.isActive && window.examEngine.matchesClassLevel(s.classLevel || s.targetClass || '', selFilter));
+        if (clsActive) return clsActive;
+        const clsAny = candidates.find(s => window.examEngine.matchesClassLevel(s.classLevel || s.targetClass || '', selFilter));
+        if (clsAny) return clsAny;
+      }
+      return candidates.find(s => s.isActive) || candidates[0];
+    };
+
     if (String(scheduleId).startsWith('__SUBJ__:')) {
       const subjName = String(scheduleId).slice('__SUBJ__:'.length).trim();
       if (subjEl && subjName) subjEl.value = subjName;
@@ -11537,13 +12126,15 @@ document.addEventListener('DOMContentLoaded', () => {
           : String(s.subject || '').trim().toLowerCase() === subjName.toLowerCase()
       );
       if (matchingSchedules.length > 0) {
-        const matchedSch = matchingSchedules.find(s => s.isActive) || matchingSchedules[0];
-        if (dayEl && matchedSch.day) dayEl.value = matchedSch.day;
-        if (dateEl) {
-          const dStr = matchedSch.dateFormatted || (matchedSch.dateIso && window.cbtAdmin.formatIndonesianDate ? window.cbtAdmin.formatIndonesianDate(matchedSch.dateIso) : '');
-          if (dStr) dateEl.value = dStr;
-        }
+        const matchedSch = pickClassMatchedSchedule(matchingSchedules);
+        const dayStr = resolveDayForSch(matchedSch);
+        const dStr = resolveDateStrForSch(matchedSch);
+        if (dayEl && dayStr) dayEl.value = dayStr;
+        if (dateEl && dStr) dateEl.value = dStr;
         if (timeEl && matchedSch.timeRange) timeEl.value = matchedSch.timeRange;
+      } else if (dayEl && dateEl && dateEl.value && typeof window.cbtAdmin.parseIndonesianDateToDayName === 'function') {
+        const parsedDay = window.cbtAdmin.parseIndonesianDateToDayName(dateEl.value);
+        if (parsedDay) dayEl.value = parsedDay;
       }
       return;
     }
@@ -11552,13 +12143,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const activeList = schedules.filter(s => s.isActive);
       const uniqueSubs = [...new Set(activeList.map(s => String(s.subject || '').trim()).filter(Boolean))];
       if (subjEl && uniqueSubs.length > 0) subjEl.value = uniqueSubs.join(' / ');
-      const firstSch = activeList[0] || schedules[0];
+      const firstSch = pickClassMatchedSchedule(activeList) || schedules[0];
       if (firstSch) {
-        if (dayEl && firstSch.day) dayEl.value = firstSch.day;
-        if (dateEl) {
-          const dStr = firstSch.dateFormatted || (firstSch.dateIso && window.cbtAdmin.formatIndonesianDate ? window.cbtAdmin.formatIndonesianDate(firstSch.dateIso) : '');
-          if (dStr) dateEl.value = dStr;
-        }
+        const dayStr = resolveDayForSch(firstSch);
+        const dStr = resolveDateStrForSch(firstSch);
+        if (dayEl && dayStr) dayEl.value = dayStr;
+        if (dateEl && dStr) dateEl.value = dStr;
         if (timeEl && firstSch.timeRange) timeEl.value = firstSch.timeRange;
       }
       return;
@@ -11566,11 +12156,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const sch = schedules.find(s => String(s.id) === String(scheduleId));
     if (!sch) return;
     if (subjEl && sch.subject) subjEl.value = sch.subject;
-    if (dayEl && sch.day) dayEl.value = sch.day;
-    if (dateEl) {
-      const dStr = sch.dateFormatted || (sch.dateIso && window.cbtAdmin.formatIndonesianDate ? window.cbtAdmin.formatIndonesianDate(sch.dateIso) : '');
-      if (dStr) dateEl.value = dStr;
-    }
+    const dayStr = resolveDayForSch(sch);
+    const dStr = resolveDateStrForSch(sch);
+    if (dayEl && dayStr) dayEl.value = dayStr;
+    if (dateEl && dStr) dateEl.value = dStr;
     if (timeEl && sch.timeRange) timeEl.value = sch.timeRange;
   }
 
@@ -11788,7 +12377,10 @@ document.addEventListener('DOMContentLoaded', () => {
         schedules.forEach(s => {
           const opt = document.createElement('option');
           opt.value = s.id;
-          opt.innerText = `${s.isActive ? '🟢 ' : ''}${s.subject}${s.classLevel ? ' • ' + s.classLevel : ''}`;
+          const schDay = (typeof window.cbtAdmin.resolveScheduleDayName === 'function' ? window.cbtAdmin.resolveScheduleDayName(s) : s.day) || '';
+          const schDate = s.dateFormatted || (s.dateIso && window.cbtAdmin.formatIndonesianDate ? window.cbtAdmin.formatIndonesianDate(s.dateIso) : '');
+          const whenStr = [schDay, schDate].filter(Boolean).join(', ');
+          opt.innerText = `${s.isActive ? '🟢 ' : ''}${s.subject}${s.classLevel ? ' • ' + s.classLevel : ''}${whenStr ? ' (' + whenStr + ')' : ''}`;
           schGroup.appendChild(opt);
         });
         attScheduleSelect.appendChild(schGroup);
@@ -11938,6 +12530,9 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       }
+      if (attScheduleSelect && (attScheduleSelect.value === '__AUTO_PER_GRADE__' || String(attScheduleSelect.value).startsWith('__SUBJ__:'))) {
+        applyScheduleToAttendanceFields(attScheduleSelect.value);
+      }
       applyPengawasForSelectedClass(cls);
       refreshAttendancePreview();
     });
@@ -12019,10 +12614,27 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const attDateInputEl = document.getElementById('attDateText');
+  if (attDateInputEl) {
+    const syncDayFromAttDate = () => {
+      const dayEl = document.getElementById('attDayText');
+      if (dayEl && window.cbtAdmin && typeof window.cbtAdmin.parseIndonesianDateToDayName === 'function') {
+        const parsedDay = window.cbtAdmin.parseIndonesianDateToDayName(attDateInputEl.value);
+        if (parsedDay) {
+          dayEl.value = parsedDay;
+          applyPengawasForSelectedClass(attClassFilter ? attClassFilter.value : 'ALL');
+        }
+      }
+      refreshAttendancePreview();
+    };
+    attDateInputEl.addEventListener('input', syncDayFromAttDate);
+    attDateInputEl.addEventListener('change', syncDayFromAttDate);
+  }
+
   [
     'attPaperSize', 'attRowsPerPage', 'attDocTitle', 'attExamTitle', 'attAcademicYear',
     'attCityRegency', 'attCityCode', 'attSchoolName', 'attSchoolCode',
-    'attServerRoom', 'attSession', 'attDateText', 'attTimeRange',
+    'attServerRoom', 'attSession', 'attTimeRange',
     'attSubjectName', 'attHeadmasterName', 'attHeadmasterNip',
     'attPengawasName', 'attPengawasNip', 'attNotes', 'attAutoTotalStudents'
   ].forEach(id => {
