@@ -696,10 +696,15 @@ class SupabaseSyncManager {
 
   isTableMissingErr(error, tableName = '') {
     if (!error) return false;
+    if (error.code === '42703') return false;
     const msg = String(error.message || '').toLowerCase();
     const t = String(tableName || '').toLowerCase();
     if (error.code === '42P01' || error.code === 'PGRST205') return true;
-    if (msg.includes('does not exist') || msg.includes('not find the table') || msg.includes('schema cache')) {
+    if (msg.includes('column ') && msg.includes('does not exist')) return false;
+    if (msg.includes('relation ') && msg.includes('does not exist')) {
+      return !t || msg.includes(t);
+    }
+    if (msg.includes('not find the table') || msg.includes('schema cache')) {
       return !t || msg.includes(t);
     }
     return false;

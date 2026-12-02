@@ -112,7 +112,7 @@ const RPC_DEFS = {
   ],
 };
 
-const RESERVED_QUERY_KEYS = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
+const RESERVED_QUERY_KEYS = new Set(["select", "order", "limit", "offset", "on_conflict", "columns", "__proxy_path", "path"]);
 
 const globalCache = globalThis.__cbtPgState || {
   url: "",
