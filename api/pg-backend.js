@@ -124,7 +124,23 @@ const globalCache = globalThis.__cbtPgState || {
 globalThis.__cbtPgState = globalCache;
 
 export function getDatabaseUrl() {
-  return String(process.env.CBT_DATABASE_URL || process.env.DATABASE_URL || "").trim();
+  let raw = String(
+    process.env.CBT_DATABASE_URL ||
+      process.env.DATABASE_URL ||
+      process.env.POSTGRES_URL ||
+      process.env.POSTGRES_URL_NON_POOLING ||
+      ""
+  ).trim();
+  if (/^psql\s+/i.test(raw)) {
+    raw = raw.replace(/^psql\s+/i, "").trim();
+  }
+  if (
+    (raw.startsWith('"') && raw.endsWith('"')) ||
+    (raw.startsWith("'") && raw.endsWith("'"))
+  ) {
+    raw = raw.slice(1, -1).trim();
+  }
+  return raw;
 }
 
 export function hasPgDatabase() {
@@ -141,7 +157,13 @@ function resolveInitialSslConfig(dbUrl) {
     const u = new URL(dbUrl);
     const mode = String(u.searchParams.get("sslmode") || "").toLowerCase();
     if (mode === "disable") return false;
-    if (mode === "require" || mode === "verify-ca" || mode === "verify-full" || mode === "prefer") {
+    if (
+      mode === "require" ||
+      mode === "verify-ca" ||
+      mode === "verify-full" ||
+      mode === "prefer" ||
+      mode === "no-verify"
+    ) {
       return { rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED === "true" };
     }
   } catch (e) {}
@@ -155,14 +177,14 @@ function createPgPool(dbUrl, sslOpt) {
     ssl: sslOpt,
     max: 4,
     idleTimeoutMillis: 15000,
-    connectionTimeoutMillis: 8000,
+    connectionTimeoutMillis: 10000,
   });
 }
 
 async function getPgPool() {
   const dbUrl = getDatabaseUrl();
   if (!dbUrl) {
-    throw new Error("DATABASE_URL belum dikonfigurasi.");
+    throw new Error("CBT_DATABASE_URL / DATABASE_URL belum dikonfigurasi.");
   }
   if (!globalCache.pool || globalCache.url !== dbUrl) {
     if (globalCache.pool) {
@@ -185,13 +207,23 @@ async function runWithPool(fn) {
   try {
     return await fn(pool);
   } catch (err) {
+    const envSsl = String(process.env.PG_SSL || "").trim().toLowerCase();
+    const sslLockedRequired = envSsl === "true" || envSsl === "1" || envSsl === "require";
+    const code = String(err?.code || "").toUpperCase();
     const msg = String(err?.message || "").toLowerCase();
     const shouldRetryNoSsl =
+      !sslLockedRequired &&
       globalCache.sslMode !== false &&
-      (msg.includes("does not support ssl") ||
+      (code === "ECONNRESET" ||
+        msg.includes("does not support ssl") ||
         msg.includes("ssl is not enabled") ||
         msg.includes("wrong version number") ||
         msg.includes("econnreset") ||
+        msg.includes("epipe") ||
+        msg.includes("socket hang up") ||
+        msg.includes("ssl") ||
+        msg.includes("tls") ||
+        msg.includes("certificate") ||
         msg.includes("connection terminated unexpectedly") ||
         (msg.includes("no pg_hba.conf entry") && msg.includes("no encryption")));
     if (shouldRetryNoSsl) {
@@ -547,14 +579,28 @@ export async function handlePgRestRequest({
         schemaReady: true,
       });
     } catch (err) {
+      const code = String(err?.code || "").toUpperCase();
+      const rawMsg = String(err?.message || "Connection error");
+      let hintMsg = rawMsg;
+      if (code === "ETIMEDOUT" || code === "ECONNREFUSED" || code === "EHOSTUNREACH" || rawMsg.toLowerCase().includes("timeout")) {
+        hintMsg = `Server PostgreSQL tidak terjangkau (${code || "TIMEOUT"}). Pastikan akses publik / firewall port DB di VPSMurah mengizinkan koneksi dari Vercel dan host/port URI sudah benar.`;
+      } else if (code === "ENOTFOUND") {
+        hintMsg = `Host PostgreSQL tidak ditemukan (${code}). Periksa kembali Connection String pada CBT_DATABASE_URL di Vercel.`;
+      } else if (code === "28P01" || rawMsg.toLowerCase().includes("password authentication failed")) {
+        hintMsg = "Username atau password PostgreSQL pada CBT_DATABASE_URL di Vercel salah (kode 28P01).";
+      } else if (code === "3D000" || rawMsg.toLowerCase().includes("does not exist")) {
+        hintMsg = "Nama database di URI CBT_DATABASE_URL tidak ditemukan di server PostgreSQL (kode 3D000).";
+      } else if (rawMsg.toLowerCase().includes("invalid url") || rawMsg.toLowerCase().includes("missing")) {
+        hintMsg = "Format CBT_DATABASE_URL di Vercel tidak valid. Pastikan diawali postgresql://user:pass@host:port/dbname tanpa tanda kutip.";
+      }
       res.setHeader("Cache-Control", "no-store");
       res.status(502).json({
         ok: false,
         engine: "postgresql",
         hasDatabaseUrl: true,
         stage,
-        errorCode: err?.code || null,
-        message: `Gagal terhubung ke PostgreSQL (${stage}): ` + (err?.message || "Connection error"),
+        errorCode: code || null,
+        message: `Gagal terhubung ke PostgreSQL (${stage}): ${hintMsg}`,
       });
     }
     return;

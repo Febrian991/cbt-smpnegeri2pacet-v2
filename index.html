@@ -2325,6 +2325,9 @@
                 </button>
               </div>
               <input type="url" id="cfgSupabaseUrl" placeholder="https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
+              <p class="text-[11px] text-slate-500 mt-1">
+                Wajib memakai akhiran <code>/api/supabase-proxy</code> (klik tombol <strong>🐘 Pakai Jalur Vercel + PostgreSQL</strong> di atas). Jangan tempel URI <code>postgresql://...</code> ke kolom ini.
+              </p>
             </div>
 
             <div>
@@ -2481,10 +2484,10 @@
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
             <p class="font-extrabold text-slate-900">Langkah Pindah ke Database PostgreSQL VPSMurah:</p>
             <ol class="list-decimal pl-5 space-y-1 text-[11px] sm:text-xs">
-              <li>Di <strong>vpsmurah.co.id/database/</strong>, selesaikan order PostgreSQL v18 (Region Indonesia, bayar via QRIS) lalu salin <strong>Connection String / URI PostgreSQL</strong> (format: <code>postgresql://user:pass@host:port/dbname</code>).</li>
-              <li>Di <strong>Vercel Dashboard → Project Settings → Environment Variables</strong>, tambahkan <strong>Secret</strong> baru dengan Key <code>DATABASE_URL</code> dan Value berisi URI PostgreSQL dari VPSMurah → klik <strong>Save</strong> lalu <strong>Redeploy</strong>.</li>
-              <li>Kembali ke halaman CBT ini, klik <strong>⚡ Uji Koneksi Cloud</strong> (tabel &amp; fungsi otomatis terbentuk pada koneksi pertama), lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong> untuk mengunggah bank soal, siswa, guru &amp; jadwal Anda.</li>
-              <li>Jika punya file backup <code>.json</code> terbaru, pulihkan lewat tab <strong>Backup Data</strong> lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong>.</li>
+              <li>Di <strong>vpsmurah.co.id</strong>, salin <strong>Connection String / URI PostgreSQL</strong> (format: <code>postgresql://user:pass@host:port/dbname</code>).</li>
+              <li>Di <strong>Vercel Dashboard → Project Settings → Environment Variables</strong>, isi Key <code>CBT_DATABASE_URL</code> (atau <code>DATABASE_URL</code>) dengan URI PostgreSQL tadi, pastikan tercentang <strong>Production</strong> → klik <strong>Save</strong> lalu <strong>Redeploy</strong> di tab Deployments.</li>
+              <li>Kembali ke halaman CBT ini, klik <strong>🐘 Pakai Jalur Vercel + PostgreSQL</strong> → klik <strong>⚡ Uji Koneksi Cloud</strong> hingga 6 tabel otomatis terbentuk.</li>
+              <li>Karena database PostgreSQL baru masih kosong, buka tab <strong>Backup Data</strong> → pulihkan file backup <code>.json</code> Anda (<strong>📤 Pulihkan Penuh</strong>) → lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong> agar seluruh soal, siswa, guru &amp; jadwal masuk ke PostgreSQL.</li>
             </ol>
           </div>
 
@@ -4705,10 +4708,10 @@
   <script src="js/default-questions.js?v=3.51"></script>
   <script src="js/default-teachers.js?v=4.07"></script>
   <script src="js/default-students.js?v=4.21"></script>
-  <script src="js/supabase-config.js?v=4.25"></script>
+  <script src="js/supabase-config.js?v=4.26"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
-  <script src="js/admin.js?v=4.23"></script>
-  <script src="js/app.js?v=4.25"></script>
+  <script src="js/admin.js?v=4.26"></script>
+  <script src="js/app.js?v=4.26"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

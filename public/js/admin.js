@@ -988,8 +988,19 @@ class CBTAdmin {
   }
 
   logout() {
-    const isCloud = Boolean(typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured());
-    if (!isCloud) {
+    const syncMgr = (typeof window !== 'undefined' && window.supabaseSync) ? window.supabaseSync : null;
+    const isCloud = Boolean(syncMgr && syncMgr.isCloudConfigured());
+    const hasCloudRestriction = Boolean(syncMgr && syncMgr.lastCloudRestrictionMessage);
+    const hasMissingTables = Boolean(syncMgr && (syncMgr.stateTableMissing || syncMgr.questionTableMissing));
+    const curStudents = (this.isSuperAdminUser() && typeof window !== 'undefined' && window.studentManager)
+      ? window.studentManager.getAllStudents()
+      : [];
+    const curQuestions = (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
+      ? window.examEngine.questions
+      : [];
+    const hasRichLocalData = curStudents.length > 20 || curQuestions.length > 20;
+
+    if (!isCloud || hasCloudRestriction || hasMissingTables || hasRichLocalData) {
       try {
         const prevVault = decodeCbtOfflineVault() || {};
         const curResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
@@ -997,11 +1008,11 @@ class CBTAdmin {
           teachers: this.isSuperAdminUser() && Array.isArray(this.teachers) && this.teachers.length > 0
             ? this.teachers
             : (Array.isArray(prevVault.teachers) ? prevVault.teachers : []),
-          students: (this.isSuperAdminUser() && typeof window !== 'undefined' && window.studentManager)
-            ? window.studentManager.getAllStudents()
+          students: curStudents.length > 0
+            ? curStudents
             : (Array.isArray(prevVault.students) ? prevVault.students : []),
-          questions: (typeof window !== 'undefined' && window.examEngine && Array.isArray(window.examEngine.questions))
-            ? window.examEngine.questions
+          questions: curQuestions.length > 0
+            ? curQuestions
             : (Array.isArray(prevVault.questions) ? prevVault.questions : []),
           results: Array.isArray(curResults) && curResults.length > 0
             ? curResults
@@ -1010,8 +1021,6 @@ class CBTAdmin {
         const sealed = encodeCbtOfflineVault(vaultPayload);
         if (sealed) localStorage.setItem(CBT_OFFLINE_VAULT_STORAGE_KEY, sealed);
       } catch (e) {}
-    } else {
-      try { localStorage.removeItem(CBT_OFFLINE_VAULT_STORAGE_KEY); } catch (e) {}
     }
 
     this.isAuthenticated = false;
@@ -4264,10 +4273,19 @@ class CBTAdmin {
       if (d.cbt_supabase_config && typeof d.cbt_supabase_config === 'object' && window.supabaseSync) {
         const curSyncCfg = typeof window.supabaseSync.getConfig === 'function' ? window.supabaseSync.getConfig() : null;
         const incomingUrl = String(d.cbt_supabase_config.supabaseUrl || '').trim();
-        const isLegacyIncoming = incomingUrl.includes('ibmsfedjcathditbedpt.supabase.co');
-        const preservedFallback = String(d.cbt_supabase_config.fallbackUrl || curSyncCfg?.fallbackUrl || '').trim();
-        if (curSyncCfg && typeof window.supabaseSync.isProxyUrl === 'function' && window.supabaseSync.isProxyUrl(curSyncCfg.supabaseUrl) && isLegacyIncoming) {
-          // Pertahankan koneksi Proxy aktif agar tidak kembali ke Supabase lama yang melebihi kuota
+        const isLegacyIncoming =
+          incomingUrl.includes('ibmsfedjcathditbedpt.supabase.co') ||
+          incomingUrl.includes('cbt-supabase-proxy.febrebellion-92.workers.dev');
+        const curIsVercelProxy = Boolean(curSyncCfg && String(curSyncCfg.supabaseUrl || '').toLowerCase().includes('/api/supabase-proxy'));
+        let preservedFallback = String(d.cbt_supabase_config.fallbackUrl || curSyncCfg?.fallbackUrl || '').trim();
+        if (
+          preservedFallback.includes('ibmsfedjcathditbedpt.supabase.co') ||
+          preservedFallback.includes('cbt-supabase-proxy.febrebellion-92.workers.dev')
+        ) {
+          preservedFallback = '';
+        }
+        if (curSyncCfg && typeof window.supabaseSync.isProxyUrl === 'function' && window.supabaseSync.isProxyUrl(curSyncCfg.supabaseUrl) && (isLegacyIncoming || curIsVercelProxy)) {
+          // Pertahankan koneksi Proxy/PostgreSQL aktif agar restore backup lama tidak mengembalikan ke Supabase/CF Worker lama
           window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, supabaseUrl: curSyncCfg.supabaseUrl, supabaseKey: curSyncCfg.supabaseKey, fallbackUrl: preservedFallback });
         } else {
           window.supabaseSync.saveConfig({ ...d.cbt_supabase_config, fallbackUrl: preservedFallback });

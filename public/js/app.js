@@ -154,15 +154,19 @@ document.addEventListener('DOMContentLoaded', () => {
       changed = true;
     }
     if (Array.isArray(stateMap.cbt_exam_schedules) && window.cbtAdmin) {
-      const schedPayload = isStaff
-        ? stateMap.cbt_exam_schedules
-        : stateMap.cbt_exam_schedules.map(s => {
-            if (!s || typeof s !== 'object') return s;
-            const { token, ...rest } = s;
-            return rest;
-          });
-      window.cbtAdmin.saveSchedules(schedPayload, true);
-      changed = true;
+      const existingSchedules = Array.isArray(window.cbtAdmin.schedules) ? window.cbtAdmin.schedules : [];
+      const shouldSkipEmptyOverwrite = stateMap.cbt_exam_schedules.length === 0 && existingSchedules.length > 0 && Object.keys(stateMap).length <= 1;
+      if (!shouldSkipEmptyOverwrite) {
+        const schedPayload = isStaff
+          ? stateMap.cbt_exam_schedules
+          : stateMap.cbt_exam_schedules.map(s => {
+              if (!s || typeof s !== 'object') return s;
+              const { token, ...rest } = s;
+              return rest;
+            });
+        window.cbtAdmin.saveSchedules(schedPayload, true);
+        changed = true;
+      }
     }
     if (!isPengawas && Array.isArray(stateMap.cbt_questions) && stateMap.cbt_questions.length > 0 && window.examEngine) {
       if (typeof window.examEngine.applyRemoteQuestions === 'function') {
@@ -14145,22 +14149,43 @@ document.addEventListener('DOMContentLoaded', () => {
   if (formSupabaseConfig) {
     formSupabaseConfig.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const url = document.getElementById('cfgSupabaseUrl').value.trim();
+      const urlInputEl = document.getElementById('cfgSupabaseUrl');
+      const url = urlInputEl ? urlInputEl.value.trim() : '';
       const key = document.getElementById('cfgSupabaseKey').value.trim();
       const fallbackUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
-      window.supabaseSync.saveConfig(url, key, fallbackUrl);
+
+      if (/^postgres(ql)?:\/\//i.test(url)) {
+        alert(
+          "Alamat postgresql://... (Connection String VPSMurah) BUKAN dimasukkan ke kolom ini.\n\n" +
+          "Masukkan URI postgresql://... tersebut di Vercel Dashboard → Environment Variables (nama: CBT_DATABASE_URL) lalu Redeploy.\n" +
+          "Untuk kolom ini, klik tombol '🐘 Pakai Jalur Vercel + PostgreSQL' terlebih dahulu."
+        );
+        return;
+      }
+
+      const savedOk = window.supabaseSync.saveConfig(url, key, fallbackUrl);
+      if (!savedOk) {
+        alert("Format URL Koneksi Utama tidak valid.");
+        return;
+      }
+      const normalizedActiveUrl = window.supabaseSync.getConfig().supabaseUrl;
+      if (urlInputEl && normalizedActiveUrl && urlInputEl.value.trim() !== normalizedActiveUrl) {
+        urlInputEl.value = normalizedActiveUrl;
+      }
+
       updateCloudBadge();
       if (viewAdmin && !viewAdmin.classList.contains('hidden')) {
         stopAdminRealtimeNotifications();
         startAdminRealtimeNotifications();
       }
       const res = await window.supabaseSync.pushAllSchoolState();
-      await refreshSupabaseTablesHealthUI(url, key);
+      await refreshSupabaseTablesHealthUI(normalizedActiveUrl, key);
       if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
       if (res.success) {
-        alert("Konfigurasi Cloud disimpan & seluruh data sekolah (termasuk jalur Proxy Utama/Cadangan, Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke Cloud!");
+        alert("Konfigurasi Cloud disimpan & seluruh data sekolah (Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke Database Cloud!");
       } else {
-        alert("Konfigurasi Cloud Supabase berhasil disimpan! (Pastikan koneksi internet aktif untuk mengirim data ke Cloud).");
+        const failReason = res && res.message ? res.message : "Gagal mengirim data ke Cloud. Klik '⚡ Uji Koneksi Cloud' untuk mengecek status koneksi & CBT_DATABASE_URL di Vercel.";
+        alert("Konfigurasi URL disimpan secara lokal, tetapi sinkronisasi ke Cloud belum berhasil:\n\n" + failReason);
       }
     });
   }
@@ -14212,15 +14237,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnTestSupabase = document.getElementById('btnTestSupabase');
   if (btnTestSupabase) {
     btnTestSupabase.addEventListener('click', async () => {
-      const url = document.getElementById('cfgSupabaseUrl').value.trim();
+      const urlEl = document.getElementById('cfgSupabaseUrl');
+      const url = urlEl ? urlEl.value.trim() : '';
       const key = document.getElementById('cfgSupabaseKey').value.trim();
       const fallbackUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
       btnTestSupabase.disabled = true;
       btnTestSupabase.innerText = "Menguji koneksi...";
       const res = await window.supabaseSync.testConnection(url, key, fallbackUrl);
+      if (res && res.normalizedUrl && urlEl) {
+        urlEl.value = res.normalizedUrl;
+      }
+      const effectiveUrl = (res && res.normalizedUrl) ? res.normalizedUrl : url;
       btnTestSupabase.disabled = false;
       btnTestSupabase.innerText = "⚡ Uji Koneksi Cloud";
-      await refreshSupabaseTablesHealthUI(url, key);
+      await refreshSupabaseTablesHealthUI(effectiveUrl, key);
       updateCloudBadge();
       setTimeout(() => alert(res.message), 30);
     });

@@ -75,6 +75,11 @@ function extractTargetPathAndQuery(req) {
   let proxyPath = parsed.searchParams.get("__proxy_path") || "";
   if (proxyPath) {
     parsed.searchParams.delete("__proxy_path");
+  } else if (req && req.query && req.query.__proxy_path !== undefined) {
+    proxyPath = Array.isArray(req.query.__proxy_path)
+      ? req.query.__proxy_path.join("/")
+      : String(req.query.__proxy_path || "");
+    parsed.searchParams.delete("__proxy_path");
   } else {
     proxyPath = parsed.pathname.replace(/^\/api\/supabase-proxy\/?/, "");
   }

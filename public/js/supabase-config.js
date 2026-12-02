@@ -52,13 +52,40 @@ class SupabaseSyncManager {
     return String(rawUrl || '').trim().replace(/\/+$/, '');
   }
 
+  _coerceCloudEndpointUrl(rawUrl) {
+    const clean = this._normalizeUrl(rawUrl);
+    if (!clean) return { url: '', isRawPgUri: false, normalizedFromBareOrigin: false };
+    if (/^postgres(ql)?:\/\//i.test(clean)) {
+      return { url: clean, isRawPgUri: true, normalizedFromBareOrigin: false };
+    }
+    try {
+      const u = new URL(clean);
+      const pathClean = String(u.pathname || '/').replace(/\/+$/, '');
+      const curOrigin = (typeof window !== 'undefined' && window.location && window.location.origin)
+        ? String(window.location.origin).replace(/\/+$/, '').toLowerCase()
+        : '';
+      const isBareRoot = pathClean === '';
+      const isSameOrigin = Boolean(curOrigin && u.origin.toLowerCase() === curOrigin);
+      const isVercelHost = /\.vercel\.app$/i.test(u.hostname);
+      if (isBareRoot && (isSameOrigin || isVercelHost)) {
+        return {
+          url: `${u.origin}/api/supabase-proxy`,
+          isRawPgUri: false,
+          normalizedFromBareOrigin: true
+        };
+      }
+    } catch (e) {}
+    return { url: clean, isRawPgUri: false, normalizedFromBareOrigin: false };
+  }
+
   loadConfig() {
     const saved = localStorage.getItem('cbt_supabase_config');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         if (parsed && parsed.supabaseUrl && parsed.supabaseKey) {
-          const cleanUrl = this._normalizeUrl(parsed.supabaseUrl);
+          const coerced = this._coerceCloudEndpointUrl(parsed.supabaseUrl);
+          const cleanUrl = coerced.isRawPgUri ? resolveDefaultCloudProxyUrl() : coerced.url;
           const cleanFallback = this._normalizeUrl(parsed.fallbackUrl);
           if (
             (cleanUrl === LEGACY_DIRECT_SUPABASE_URL || cleanUrl === LEGACY_CLOUDFLARE_PROXY_URL) &&
@@ -69,6 +96,13 @@ class SupabaseSyncManager {
               localStorage.setItem('cbt_supabase_config', JSON.stringify(migrated));
             } catch (e) {}
             return migrated;
+          }
+          if (coerced.isRawPgUri || coerced.normalizedFromBareOrigin) {
+            const fixed = { ...parsed, supabaseUrl: cleanUrl, fallbackUrl: cleanFallback };
+            try {
+              localStorage.setItem('cbt_supabase_config', JSON.stringify(fixed));
+            } catch (e) {}
+            return fixed;
           }
           return { ...parsed, supabaseUrl: cleanUrl, fallbackUrl: cleanFallback };
         }
@@ -99,13 +133,23 @@ class SupabaseSyncManager {
 
   saveConfig(urlOrConfig, key, fallbackUrl) {
     if (typeof urlOrConfig === 'string') {
-      let cleanUrl = this._normalizeUrl(urlOrConfig);
+      const coerced = this._coerceCloudEndpointUrl(urlOrConfig);
+      if (coerced.isRawPgUri) {
+        return false;
+      }
+      let cleanUrl = coerced.url;
       const cleanKey = (key || '').trim();
-      const cleanFallback = fallbackUrl !== undefined
+      let cleanFallback = fallbackUrl !== undefined
         ? this._normalizeUrl(fallbackUrl)
         : this._normalizeUrl(this.config?.fallbackUrl);
-      if (cleanUrl === LEGACY_DIRECT_SUPABASE_URL && cleanKey === DEFAULT_SUPABASE_CONFIG.supabaseKey) {
+      if (
+        (cleanUrl === LEGACY_DIRECT_SUPABASE_URL || cleanUrl === LEGACY_CLOUDFLARE_PROXY_URL) &&
+        cleanKey === DEFAULT_SUPABASE_CONFIG.supabaseKey
+      ) {
         cleanUrl = DEFAULT_SUPABASE_CONFIG.supabaseUrl;
+      }
+      if (cleanFallback === LEGACY_DIRECT_SUPABASE_URL || cleanFallback === LEGACY_CLOUDFLARE_PROXY_URL) {
+        cleanFallback = '';
       }
       this.config = {
         ...this.config,
@@ -115,17 +159,27 @@ class SupabaseSyncManager {
         enabled: Boolean(cleanUrl && cleanKey)
       };
     } else if (typeof urlOrConfig === 'object' && urlOrConfig !== null) {
-      let nextUrl = urlOrConfig.supabaseUrl !== undefined
-        ? this._normalizeUrl(urlOrConfig.supabaseUrl)
-        : this._normalizeUrl(this.config?.supabaseUrl);
+      const coerced = urlOrConfig.supabaseUrl !== undefined
+        ? this._coerceCloudEndpointUrl(urlOrConfig.supabaseUrl)
+        : this._coerceCloudEndpointUrl(this.config?.supabaseUrl);
+      if (coerced.isRawPgUri) {
+        return false;
+      }
+      let nextUrl = coerced.url;
       const nextKey = urlOrConfig.supabaseKey !== undefined
         ? String(urlOrConfig.supabaseKey || '').trim()
         : this.config?.supabaseKey;
-      const nextFallback = urlOrConfig.fallbackUrl !== undefined
+      let nextFallback = urlOrConfig.fallbackUrl !== undefined
         ? this._normalizeUrl(urlOrConfig.fallbackUrl)
         : this._normalizeUrl(this.config?.fallbackUrl);
-      if (nextUrl === LEGACY_DIRECT_SUPABASE_URL && nextKey === DEFAULT_SUPABASE_CONFIG.supabaseKey) {
+      if (
+        (nextUrl === LEGACY_DIRECT_SUPABASE_URL || nextUrl === LEGACY_CLOUDFLARE_PROXY_URL) &&
+        nextKey === DEFAULT_SUPABASE_CONFIG.supabaseKey
+      ) {
         nextUrl = DEFAULT_SUPABASE_CONFIG.supabaseUrl;
+      }
+      if (nextFallback === LEGACY_DIRECT_SUPABASE_URL || nextFallback === LEGACY_CLOUDFLARE_PROXY_URL) {
+        nextFallback = '';
       }
       this.config = {
         ...this.config,
@@ -146,6 +200,7 @@ class SupabaseSyncManager {
     this._flushPromise = null;
     localStorage.setItem('cbt_supabase_config', JSON.stringify(this.config));
     this.initClient();
+    return true;
   }
 
   isMissingRpcError(error) {
@@ -681,14 +736,22 @@ class SupabaseSyncManager {
     if (typeof window.supabase === 'undefined') {
       return { success: false, message: "Pustaka Supabase JS belum siap dimuat.", tables: [] };
     }
-    const targetUrl = String(customUrl || this.config?.supabaseUrl || '').trim();
+    const coerced = this._coerceCloudEndpointUrl(customUrl || this.config?.supabaseUrl || '');
+    if (coerced.isRawPgUri) {
+      return {
+        success: false,
+        message: "Connection String postgresql://... dipasang di Vercel Environment Variables (CBT_DATABASE_URL), bukan di kolom URL ini. Gunakan URL /api/supabase-proxy.",
+        tables: []
+      };
+    }
+    const targetUrl = coerced.url;
     const targetKey = String(customKey || this.config?.supabaseKey || '').trim();
     if (!targetUrl || !targetKey) {
       return { success: false, message: "URL atau Key Supabase belum diisi.", tables: [] };
     }
 
     try {
-      const client = (customUrl || customKey || !this.client)
+      const client = (customUrl || customKey || coerced.normalizedFromBareOrigin || !this.client)
         ? window.supabase.createClient(targetUrl, targetKey)
         : this.client;
 
@@ -833,54 +896,129 @@ class SupabaseSyncManager {
       return { success: false, message: "Pustaka Supabase JS belum siap dimuat. Cek koneksi internet Anda." };
     }
 
-    const cleanUrl = this._normalizeUrl(url);
+    const coerced = this._coerceCloudEndpointUrl(url);
+    if (coerced.isRawPgUri) {
+      return {
+        success: false,
+        message:
+          "Gagal: Alamat postgresql://... (Connection String VPSMurah) BUKAN dimasukkan ke kolom URL browser ini.\n\n" +
+          "Cara yang benar:\n" +
+          "1. Masukkan URI postgresql://... tersebut ke Vercel Dashboard → Settings → Environment Variables dengan nama CBT_DATABASE_URL (centang Production), lalu klik Redeploy.\n" +
+          "2. Di kolom URL halaman ini, klik tombol biru '🐘 Pakai Jalur Vercel + PostgreSQL' (akan terisi https://.../api/supabase-proxy), lalu klik '⚡ Uji Koneksi Cloud'."
+      };
+    }
+
+    const cleanUrl = coerced.url;
     const cleanKey = String(key || '').trim();
     const cleanFallback = this._normalizeUrl(fallbackUrl !== null ? fallbackUrl : this.config?.fallbackUrl);
+
+    if (!cleanUrl || !cleanKey) {
+      return { success: false, message: "Gagal: URL Koneksi Utama dan API Key tidak boleh kosong." };
+    }
 
     let fallbackNote = '';
     if (cleanFallback && cleanFallback !== cleanUrl) {
       try {
-        const fbClient = window.supabase.createClient(cleanFallback, cleanKey);
-        const { error: fbErr } = await fbClient.from('cbt_exam_results').select('count', { count: 'exact', head: true });
+        const fbCoerced = this._coerceCloudEndpointUrl(cleanFallback);
+        const fbTarget = fbCoerced.url;
+        const fbClient = window.supabase.createClient(fbTarget, cleanKey);
+        const { error: fbErr, status: fbStatus, statusText: fbStatusText } = await fbClient
+          .from('cbt_exam_results')
+          .select('id')
+          .limit(1);
         if (!fbErr || fbErr.code === 'PGRST116') {
-          fallbackNote = `\n• ✅ Proxy Cadangan / Hugging Face (${cleanFallback}) siap dipakai failover otomatis.`;
+          fallbackNote = `\n• ✅ Proxy Cadangan (${fbTarget}) siap dipakai failover otomatis.`;
         } else {
-          fallbackNote = `\n• ⚠️ Proxy Cadangan (${cleanFallback}) merespons dengan peringatan: ${fbErr.message}`;
+          const fbMsg = String(fbErr.message || '').trim() || `HTTP ${fbStatus || '?'} ${fbStatusText || ''}`.trim();
+          fallbackNote = `\n• ⚠️ Proxy Cadangan (${fbTarget}) merespons dengan peringatan: ${fbMsg}`;
         }
       } catch (fbCatchErr) {
-        fallbackNote = `\n• ⚠️ Proxy Cadangan (${cleanFallback}) belum dapat dihubungi (${fbCatchErr && fbCatchErr.message ? fbCatchErr.message : 'cek URL / status Space'}).`;
+        fallbackNote = `\n• ⚠️ Proxy Cadangan (${cleanFallback}) belum dapat dihubungi (${fbCatchErr && fbCatchErr.message ? fbCatchErr.message : 'cek URL / status server'}).`;
       }
     }
 
     const isVercelProxyUrl = cleanUrl.toLowerCase().includes('/api/supabase-proxy');
     let proxyHealthInfo = null;
+    let missingPgEnvVar = false;
+    let healthHttpErrorNote = '';
     if (isVercelProxyUrl) {
       try {
         const hResp = await fetch(`${cleanUrl}/__cbt-health`, { method: 'GET', cache: 'no-store' });
-        proxyHealthInfo = await hResp.json().catch(() => null);
-        if (!hResp.ok && proxyHealthInfo && proxyHealthInfo.message) {
+        const rawHealthText = await hResp.text();
+        try {
+          proxyHealthInfo = rawHealthText ? JSON.parse(rawHealthText) : null;
+        } catch (parseErr) {
+          proxyHealthInfo = null;
+        }
+        if (!hResp.ok) {
+          const hMsg =
+            (proxyHealthInfo && proxyHealthInfo.message) ||
+            (rawHealthText && !rawHealthText.trim().startsWith('<') ? rawHealthText.trim().slice(0, 220) : '') ||
+            `Endpoint Vercel /api/supabase-proxy mengembalikan HTTP ${hResp.status} ${hResp.statusText || ''}`.trim();
           return {
             success: false,
-            message: `Gagal: ${proxyHealthInfo.message}${fallbackNote}`
+            normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
+            message: `Gagal: ${hMsg}${fallbackNote}`
           };
         }
-      } catch (hErr) {}
+        if (proxyHealthInfo && proxyHealthInfo.engine === 'supabase-proxy' && proxyHealthInfo.hasDatabaseUrl === false) {
+          missingPgEnvVar = true;
+        }
+      } catch (hErr) {
+        healthHttpErrorNote = hErr && hErr.message ? hErr.message : 'Tidak dapat menjangkau endpoint /api/supabase-proxy/__cbt-health';
+      }
     }
 
     try {
       const testClient = window.supabase.createClient(cleanUrl, cleanKey);
-      const { error } = await testClient.from('cbt_exam_results').select('count', { count: 'exact', head: true });
+      const { error, status, statusText } = await testClient
+        .from('cbt_exam_results')
+        .select('id')
+        .limit(1);
 
       if (error && error.code !== 'PGRST116') {
         if (this.isTableMissingErr(error, 'cbt_exam_results')) {
           return {
             success: true,
             warning: true,
-            message: "Koneksi berhasil! Namun tabel 'cbt_exam_results' belum dibuat di SQL Editor. Jalankan script schema terlebih dahulu." + fallbackNote
+            normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
+            message: "Koneksi berhasil! Namun tabel 'cbt_exam_results' belum dibuat. Jalankan script schema terlebih dahulu." + fallbackNote
           };
         }
-        const rawErr = String(error.message || '').trim() || (proxyHealthInfo && proxyHealthInfo.message) || `HTTP ${error.status || 'Error'}`;
-        return { success: false, message: "Gagal: " + rawErr + fallbackNote };
+        const errMsgText = String(error.message || '').trim();
+        const isQuotaOrLegacySupabase =
+          status === 402 ||
+          this.isCloudRestrictionError(error) ||
+          errMsgText.toLowerCase().includes('exceed_egress_quota') ||
+          errMsgText.toLowerCase().includes('egress');
+
+        if (missingPgEnvVar && (isQuotaOrLegacySupabase || status >= 400 || !errMsgText)) {
+          return {
+            success: false,
+            normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
+            message:
+              "Gagal: Variabel CBT_DATABASE_URL belum aktif di deployment Production Vercel saat ini, sehingga proxy masih meneruskan request ke Supabase lama (yang kuota egress-nya habis).\n\n" +
+              "Solusi cepat di Vercel Dashboard:\n" +
+              "1. Buka Project → Settings → Environment Variables\n" +
+              "2. Pastikan CBT_DATABASE_URL (berisi URI postgresql://... dari VPSMurah) dicentang untuk Production dan klik Save\n" +
+              "3. Buka tab Deployments → klik titik tiga (...) pada deployment terbaru → klik Redeploy\n" +
+              "4. Setelah status Ready, kembali ke halaman ini lalu klik '⚡ Uji Koneksi Cloud' lagi." +
+              fallbackNote
+          };
+        }
+
+        const httpLabel = status ? `HTTP ${status}${statusText ? ' ' + statusText : ''}` : '';
+        const rawErr =
+          errMsgText ||
+          (proxyHealthInfo && proxyHealthInfo.message) ||
+          healthHttpErrorNote ||
+          httpLabel ||
+          'Koneksi ditolak oleh server tujuan (periksa URL endpoint dan status server).';
+        return {
+          success: false,
+          normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
+          message: `Gagal: ${rawErr}${httpLabel && errMsgText ? ` (${httpLabel})` : ''}${fallbackNote}`
+        };
       }
 
       const health = await this.checkTablesHealth(cleanUrl, cleanKey);
@@ -888,29 +1026,20 @@ class SupabaseSyncManager {
         return {
           success: true,
           warning: true,
+          normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
           health,
-          message: `Koneksi ke Supabase berhasil, namun masih berjalan di MODE FALLBACK karena tabel khusus berikut belum dibuat:\n• ${health.missingTables.join('\n• ')}\n\nKlik tombol "Salin Script SQL Optimal" di bawah lalu jalankan (Run) di SQL Editor Supabase agar siap untuk 250 siswa serentak.` + fallbackNote
+          message: `Koneksi berhasil, namun masih berjalan di MODE FALLBACK karena tabel khusus berikut belum dibuat:\n• ${health.missingTables.join('\n• ')}\n\nKlik tombol "Salin Script SQL Optimal" di bawah lalu jalankan (Run) di SQL Editor database agar siap untuk 250 siswa serentak.` + fallbackNote
         };
       }
 
       const viaProxy = this.isProxyUrl(cleanUrl);
       const isHf = cleanUrl.toLowerCase().includes('.hf.space');
-      const isVercelProxy = cleanUrl.toLowerCase().includes('/api/supabase-proxy');
-      let isPostgresBackend = false;
-      if (isVercelProxy) {
-        try {
-          const hResp = await fetch(`${cleanUrl}/__cbt-health`, { method: 'GET', cache: 'no-store' });
-          if (hResp.ok) {
-            const hJson = await hResp.json();
-            isPostgresBackend = Boolean(hJson && hJson.engine === 'postgresql');
-          }
-        } catch (e) {}
-      }
+      const isPostgresBackend = Boolean(proxyHealthInfo && proxyHealthInfo.engine === 'postgresql');
       const proxyNote = viaProxy
         ? (isPostgresBackend
             ? '\n• Mode PostgreSQL v18 Mandiri aktif via Vercel (/api/supabase-proxy) — tanpa batas egress Supabase!'
-            : isVercelProxy
-              ? '\n• Mode Proxy Vercel Gratis aktif (kuota 1 juta request/bulan + CDN Cache).'
+            : isVercelProxyUrl
+              ? '\n• Mode Proxy Vercel aktif (catatan: CBT_DATABASE_URL belum aktif, masih memakai target Supabase fallback).'
               : isHf
                 ? '\n• Mode Hugging Face Proxy aktif (cache RAM 16 GB).'
                 : '\n• Mode Proxy terdeteksi aktif (hemat kuota Egress Supabase).')
@@ -920,6 +1049,7 @@ class SupabaseSyncManager {
         return {
           success: true,
           warning: true,
+          normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
           health,
           message: `Semua 6 tabel utama sudah aktif! Namun fungsi keamanan/validasi token & pencocokan kelas di server (SQL RPC) perlu diperbarui — klik "Salin Script SQL Optimal" lalu Run di SQL Editor database.${proxyNote}${fallbackNote}`
         };
@@ -928,11 +1058,16 @@ class SupabaseSyncManager {
       const dbLabel = isPostgresBackend ? 'Database PostgreSQL v18' : 'Supabase Cloud';
       return {
         success: true,
+        normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
         health,
         message: `Koneksi ke ${dbLabel} Berhasil! Semua 6 tabel khusus (cbt_exam_results, cbt_school_state, cbt_questions, cbt_student_sessions, cbt_question_keys, cbt_exam_tokens) & fungsi keamanan server sudah AKTIF dan OPTIMAL untuk 250 siswa serentak.${proxyNote}${fallbackNote}`
       };
     } catch (err) {
-      return { success: false, message: "Error: " + (err && err.message ? err.message : String(err)) + fallbackNote };
+      return {
+        success: false,
+        normalizedUrl: coerced.normalizedFromBareOrigin ? cleanUrl : null,
+        message: "Error: " + (err && err.message ? err.message : String(err)) + fallbackNote
+      };
     }
   }
 
