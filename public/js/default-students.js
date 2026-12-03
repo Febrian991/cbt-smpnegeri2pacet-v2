@@ -1654,8 +1654,8 @@ class StudentManager {
     const safeHeadmasterNip = this.escapeHtml(cfg.headmasterNip || '');
     const hmSigCardSrc = this._sanitizeSignatureDataUrl(cfg.headmasterSignature);
     const hmSigStudentCardHtml = hmSigCardSrc
-      ? `<div style="height:14px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><img src="${hmSigCardSrc}" alt="TTD Kepala Sekolah" style="max-height:14px; max-width:64px; width:auto; height:auto; object-fit:contain; display:block; margin:0 auto;"></div>`
-      : `<div style="height:11px;"></div>`;
+      ? `<div style="height:30px; padding:3px 0; box-sizing:border-box; text-align:center; overflow:hidden;"><img src="${hmSigCardSrc}" alt="TTD Kepala Sekolah" data-sig-max-w="98" data-sig-max-h="24" style="max-height:24px; max-width:98px; width:auto; height:24px; object-fit:contain; display:block; margin:0 auto;"></div>`
+      : `<div style="height:30px;"></div>`;
 
     return list.map((s, idx) => {
       const ttlDisplay = this.escapeHtml(buildBirthPlaceDate(s.birthPlace, s.birthDate, s.birthPlaceDate));
@@ -1692,53 +1692,53 @@ class StudentManager {
               <tr>
                 <td style="width:52px; color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">NISN</td>
                 <td style="width:6px; font-weight:700; padding:0.5px 0;">:</td>
-                <td style="font-weight:900; color:#1d4ed8; font-family:monospace; font-size:8px; padding:0.5px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px;">${safeNisn}</td>
+                <td style="font-weight:900; color:#1d4ed8; font-family:monospace; font-size:8px; padding:0.5px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px;">${safeNisn}</td>
               </tr>
               <tr>
                 <td style="color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">Nama</td>
                 <td style="font-weight:700; padding:0.5px 0;">:</td>
-                <td style="font-weight:800; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; padding:0.5px 0;">${safeName}</td>
+                <td style="font-weight:800; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px; padding:0.5px 0;">${safeName}</td>
               </tr>
               <tr>
                 <td style="color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">TTL</td>
                 <td style="font-weight:700; padding:0.5px 0;">:</td>
-                <td style="color:#1e293b; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; padding:0.5px 0;">${ttlDisplay}</td>
+                <td style="color:#1e293b; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px; padding:0.5px 0;">${ttlDisplay}</td>
               </tr>
               <tr>
                 <td style="color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">J. Kelamin</td>
                 <td style="font-weight:700; padding:0.5px 0;">:</td>
-                <td style="color:#1e293b; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; padding:0.5px 0;">${safeGender}</td>
+                <td style="color:#1e293b; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px; padding:0.5px 0;">${safeGender}</td>
               </tr>
               <tr>
                 <td style="color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">Kelas</td>
                 <td style="font-weight:700; padding:0.5px 0;">:</td>
-                <td style="font-weight:800; color:#4338ca; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; padding:0.5px 0;">Kelas ${safeClass}</td>
+                <td style="font-weight:800; color:#4338ca; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px; padding:0.5px 0;">Kelas ${safeClass}</td>
               </tr>
               <tr>
                 <td style="color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">Alamat</td>
                 <td style="font-weight:700; padding:0.5px 0;">:</td>
-                <td style="color:#334155; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; padding:0.5px 0;">${safeAddress}</td>
+                <td style="color:#334155; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px; padding:0.5px 0;">${safeAddress}</td>
               </tr>
               <tr>
                 <td style="color:#475569; font-weight:600; padding:0.5px 0; white-space:nowrap;">Password</td>
                 <td style="font-weight:700; padding:0.5px 0;">:</td>
-                <td style="font-weight:900; color:#047857; font-family:monospace; font-size:7.8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; padding:0.5px 0;">${safePassword}</td>
+                <td style="font-weight:900; color:#047857; font-family:monospace; font-size:7.8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:146px; padding:0.5px 0;">${safePassword}</td>
               </tr>
             </table>
           </div>
 
-          <div style="width:72px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; flex-shrink:0;">
-            <div style="width:42px; height:48px; border:1px dashed #64748b; border-radius:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#f8fafc; color:#94a3b8; font-size:6.8px; font-weight:700; text-align:center;">
+          <div style="width:112px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; flex-shrink:0;">
+            <div style="width:40px; height:44px; border:1px dashed #64748b; border-radius:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#f8fafc; color:#94a3b8; font-size:6.8px; font-weight:700; text-align:center;">
               <span>FOTO</span>
               <span style="font-size:6px;">2 x 3</span>
             </div>
             
-            <div style="text-align:center; font-size:5.9px; line-height:1.12; margin-top:2px; width:100%;">
-              <div style="color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeCity}, ${safeDate}</div>
+            <div style="text-align:center; font-size:7.4px; line-height:1.18; margin-top:2px; width:100%;">
+              <div style="color:#475569; word-break:normal;">${safeCity}, ${safeDate}</div>
               <div style="font-weight:700; color:#0f172a;">Kepala Sekolah,</div>
               ${hmSigStudentCardHtml}
-              <div><span style="display:inline-block; font-weight:800; color:#0f172a; border-bottom:0.8px solid #0f172a; padding-bottom:0.5px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:72px;">${safeHeadmaster}</span></div>
-              <div style="color:#64748b; font-size:5.1px; margin-top:1.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:72px;">NIP. ${safeHeadmasterNip}</div>
+              <div><span style="display:inline-block; font-weight:800; color:#0f172a; border-bottom:0.8px solid #0f172a; padding-bottom:0.5px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:112px;">${safeHeadmaster}</span></div>
+              <div style="color:#64748b; font-size:6.6px; margin-top:1.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:112px;">NIP. ${safeHeadmasterNip}</div>
             </div>
           </div>
 
@@ -1922,6 +1922,24 @@ class StudentManager {
               clonedDoc.body.style.background = '#ffffff';
               clonedDoc.body.style.backgroundImage = 'none';
             }
+            clonedDoc.querySelectorAll('img[alt="TTD Kepala Sekolah"]').forEach((img) => {
+              const maxW = parseFloat(img.getAttribute('data-sig-max-w') || '98') || 98;
+              const maxH = parseFloat(img.getAttribute('data-sig-max-h') || '24') || 24;
+              const natW = img.naturalWidth || 0;
+              const natH = img.naturalHeight || 0;
+              if (natW > 0 && natH > 0) {
+                const ratio = Math.min(maxW / natW, maxH / natH);
+                const targetW = Math.max(1, Math.round(natW * ratio));
+                const targetH = Math.max(1, Math.round(natH * ratio));
+                img.setAttribute('width', String(targetW));
+                img.setAttribute('height', String(targetH));
+                img.style.width = `${targetW}px`;
+                img.style.height = `${targetH}px`;
+                img.style.maxWidth = `${targetW}px`;
+                img.style.maxHeight = `${targetH}px`;
+                img.style.objectFit = 'fill';
+              }
+            });
             const container = clonedDoc.querySelector('.html2pdf__container');
             if (container) {
               container.style.left = '0px';
@@ -2910,7 +2928,7 @@ class StudentManager {
     const bodyBaseFont = isExtraDense ? (isCompactA4 ? 7.8 : 8.4) : (isDenseSchedule ? (isCompactA4 ? 8.3 : 9.0) : (isCompactA4 ? 8.9 : 9.6));
     const tableCellPad = isExtraDense ? '2.5px 4px' : (isDenseSchedule ? '3px 4px' : (isCompactA4 ? '3.5px 4.5px' : '4px 5px'));
     const subCellPad = isExtraDense ? '2.5px 4px' : (isDenseSchedule ? '3px 4px' : (isCompactA4 ? '3.5px 4.5px' : '4px 5px'));
-    const sigSpacerH = isExtraDense ? '24px' : (isDenseSchedule ? '30px' : (isCompactA4 ? '32px' : '38px'));
+    const sigSpacerH = isExtraDense ? '46px' : (isDenseSchedule ? '56px' : (isCompactA4 ? '56px' : '64px'));
 
     const logoLeftSrc = schoolCfg.logoLeft || '';
     const logoRightSrc = schoolCfg.logoRight || '';
@@ -3096,13 +3114,13 @@ class StudentManager {
 
     const rawNip = String(fmt.headmasterNip || '').trim();
     const nipDisplay = rawNip ? (/^NIP\b/i.test(rawNip) ? rawNip : `NIP. ${rawNip}`) : '';
-    const signFont = isCompactA4 ? 9.0 : 9.6;
+    const signFont = 11;
     const hmSigSrc = this._sanitizeSignatureDataUrl(schoolCfg.headmasterSignature);
-    const sigSpacerPx = parseInt(sigSpacerH, 10) || 34;
-    const sigImgMaxPx = Math.max(20, sigSpacerPx - 2);
+    const sigSpacerPx = parseInt(sigSpacerH, 10) || 56;
+    const sigImgMaxPx = Math.max(26, sigSpacerPx - 10);
     const hmSignSlotHtml = hmSigSrc
-      ? `<div style="height:${sigSpacerH}; display:flex; align-items:center; justify-content:flex-start; overflow:hidden;"><img src="${hmSigSrc}" alt="TTD Kepala Sekolah" style="max-height:${sigImgMaxPx}px; max-width:130px; width:auto; height:auto; object-fit:contain; display:block;"></div>`
-      : `<div style="height:${sigSpacerH};"></div>`;
+      ? `<div style="height:${sigSpacerH}; padding:5px 0; box-sizing:border-box; text-align:left; overflow:hidden;"><img src="${hmSigSrc}" alt="TTD Kepala Sekolah" data-sig-max-w="145" data-sig-max-h="${sigImgMaxPx}" style="max-height:${sigImgMaxPx}px; max-width:145px; width:auto; height:${sigImgMaxPx}px; object-fit:contain; object-position:left center; display:block;"></div>`
+      : `<div style="height:${sigSpacerH}; line-height:${sigSpacerH};">&nbsp;</div>`;
 
     const signBlockHtml = `
       <table style="width:100%; border-collapse:collapse; margin-top:${isExtraDense ? 7 : 11}px; background:#ffffff !important;">
@@ -3333,6 +3351,24 @@ class StudentManager {
               }
             `;
             if (clonedDoc.head) clonedDoc.head.appendChild(resetStyle);
+            clonedDoc.querySelectorAll('img[alt="TTD Kepala Sekolah"]').forEach((img) => {
+              const maxW = parseFloat(img.getAttribute('data-sig-max-w') || '145') || 145;
+              const maxH = parseFloat(img.getAttribute('data-sig-max-h') || '46') || 46;
+              const natW = img.naturalWidth || 0;
+              const natH = img.naturalHeight || 0;
+              if (natW > 0 && natH > 0) {
+                const ratio = Math.min(maxW / natW, maxH / natH);
+                const targetW = Math.max(1, Math.round(natW * ratio));
+                const targetH = Math.max(1, Math.round(natH * ratio));
+                img.setAttribute('width', String(targetW));
+                img.setAttribute('height', String(targetH));
+                img.style.width = `${targetW}px`;
+                img.style.height = `${targetH}px`;
+                img.style.maxWidth = `${targetW}px`;
+                img.style.maxHeight = `${targetH}px`;
+                img.style.objectFit = 'fill';
+              }
+            });
             const container = clonedDoc.querySelector('.html2pdf__container');
             if (container) {
               container.style.left = '0px';
