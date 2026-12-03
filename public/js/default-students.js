@@ -1654,7 +1654,7 @@ class StudentManager {
     const safeHeadmasterNip = this.escapeHtml(cfg.headmasterNip || '');
     const hmSigCardSrc = this._sanitizeSignatureDataUrl(cfg.headmasterSignature);
     const hmSigStudentCardHtml = hmSigCardSrc
-      ? `<div style="height:30px; padding:3px 0; box-sizing:border-box; text-align:center; overflow:hidden;"><img src="${hmSigCardSrc}" alt="TTD Kepala Sekolah" data-sig-max-w="98" data-sig-max-h="24" style="max-height:24px; max-width:98px; width:auto; height:24px; object-fit:contain; display:block; margin:0 auto;"></div>`
+      ? `<div style="height:30px; box-sizing:border-box; text-align:center; overflow:visible; position:relative;"><img src="${hmSigCardSrc}" alt="TTD Kepala Sekolah" data-sig-max-w="112" data-sig-max-h="35" style="max-height:35px; max-width:112px; width:auto; height:35px; object-fit:contain; display:block; margin:0 auto; position:relative; top:-2px;"></div>`
       : `<div style="height:30px;"></div>`;
 
     return list.map((s, idx) => {
@@ -1923,8 +1923,8 @@ class StudentManager {
               clonedDoc.body.style.backgroundImage = 'none';
             }
             clonedDoc.querySelectorAll('img[alt="TTD Kepala Sekolah"]').forEach((img) => {
-              const maxW = parseFloat(img.getAttribute('data-sig-max-w') || '98') || 98;
-              const maxH = parseFloat(img.getAttribute('data-sig-max-h') || '24') || 24;
+              const maxW = parseFloat(img.getAttribute('data-sig-max-w') || '112') || 112;
+              const maxH = parseFloat(img.getAttribute('data-sig-max-h') || '35') || 35;
               const natW = img.naturalWidth || 0;
               const natH = img.naturalHeight || 0;
               if (natW > 0 && natH > 0) {
@@ -3117,9 +3117,9 @@ class StudentManager {
     const signFont = 11;
     const hmSigSrc = this._sanitizeSignatureDataUrl(schoolCfg.headmasterSignature);
     const sigSpacerPx = parseInt(sigSpacerH, 10) || 56;
-    const sigImgMaxPx = Math.max(26, sigSpacerPx - 10);
+    const sigImgMaxPx = sigSpacerPx + 10;
     const hmSignSlotHtml = hmSigSrc
-      ? `<div style="height:${sigSpacerH}; padding:5px 0; box-sizing:border-box; text-align:left; overflow:hidden;"><img src="${hmSigSrc}" alt="TTD Kepala Sekolah" data-sig-max-w="145" data-sig-max-h="${sigImgMaxPx}" style="max-height:${sigImgMaxPx}px; max-width:145px; width:auto; height:${sigImgMaxPx}px; object-fit:contain; object-position:left center; display:block;"></div>`
+      ? `<div style="height:${sigSpacerH}; box-sizing:border-box; text-align:left; overflow:visible; position:relative;"><img src="${hmSigSrc}" alt="TTD Kepala Sekolah" data-sig-max-w="220" data-sig-max-h="${sigImgMaxPx}" style="max-height:${sigImgMaxPx}px; max-width:220px; width:auto; height:${sigImgMaxPx}px; object-fit:contain; object-position:left center; display:block; position:relative; top:-4px;"></div>`
       : `<div style="height:${sigSpacerH}; line-height:${sigSpacerH};">&nbsp;</div>`;
 
     const signBlockHtml = `
@@ -3352,8 +3352,8 @@ class StudentManager {
             `;
             if (clonedDoc.head) clonedDoc.head.appendChild(resetStyle);
             clonedDoc.querySelectorAll('img[alt="TTD Kepala Sekolah"]').forEach((img) => {
-              const maxW = parseFloat(img.getAttribute('data-sig-max-w') || '145') || 145;
-              const maxH = parseFloat(img.getAttribute('data-sig-max-h') || '46') || 46;
+              const maxW = parseFloat(img.getAttribute('data-sig-max-w') || '220') || 220;
+              const maxH = parseFloat(img.getAttribute('data-sig-max-h') || '66') || 66;
               const natW = img.naturalWidth || 0;
               const natH = img.naturalHeight || 0;
               if (natW > 0 && natH > 0) {
