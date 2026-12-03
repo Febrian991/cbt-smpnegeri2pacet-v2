@@ -1877,6 +1877,25 @@ class StudentManager {
     }, 250);
   }
 
+  _ignoreNonPdfElement(el) {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+    const doc = el.ownerDocument;
+    if (doc && el.parentElement === doc.body) {
+      const cls = typeof el.className === 'string' ? el.className : '';
+      return !cls.includes('html2pdf__');
+    }
+    return false;
+  }
+
+  _getBulkPdfRenderProfile(totalPages) {
+    const count = Number(totalPages) || 1;
+    if (count > 35) return { scale: 1.35, quality: 0.84 };
+    if (count > 15) return { scale: 1.6, quality: 0.88 };
+    return { scale: 1.85, quality: 0.92 };
+  }
+
   async downloadCardsPdf(studentsToPrint, examTitle = "UJIAN SEKOLAH BERBASIS KOMPUTER", options = {}) {
     const list = studentsToPrint || this.students;
     if (list.length === 0) {
@@ -1891,6 +1910,8 @@ class StudentManager {
 
     const cfg = this.getSchoolConfig();
     const pagesHtml = this.buildPaginatedCardsPagesHtml(list, examTitle, options);
+    const pdfProfile = this._getBulkPdfRenderProfile(pagesHtml.length);
+    const onPageProgress = typeof options.onPageProgress === 'function' ? options.onPageProgress : null;
     const schoolSlug = (cfg.schoolName || 'SMPN2Pacet').replace(/\s+/g, '_');
     const classLabel = options && options.classLabel ? String(options.classLabel).trim() : '';
     const roomLabel = options && options.roomLabel ? String(options.roomLabel).trim() : '';
@@ -1907,14 +1928,15 @@ class StudentManager {
       const sheetOpt = {
         margin: [0, 0, 0, 0],
         filename,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'jpeg', quality: pdfProfile.quality },
         html2canvas: {
-          scale: 2,
+          scale: pdfProfile.scale,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => this._ignoreNonPdfElement(el),
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -1956,11 +1978,14 @@ class StudentManager {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < pagesHtml.length; i++) {
+        if (onPageProgress) onPageProgress(i + 1, pagesHtml.length);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
         const cleanPageHtml = pagesHtml[i]
           .replace(/page-break-after:\s*always;\s*/gi, '')
           .replace(/break-after:\s*page;\s*/gi, '');
         const canvas = await html2pdf().set(sheetOpt).from(cleanPageHtml).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', pdfProfile.quality);
 
         if (i > 0) {
           pdfDoc.addPage('a4', 'portrait');
@@ -1973,9 +1998,9 @@ class StudentManager {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -2421,6 +2446,8 @@ class StudentManager {
     const paperSize = String(options.paperSize || 'F4').toUpperCase() === 'A4' ? 'A4' : 'F4';
     const pdfHeightMm = paperSize === 'A4' ? 297 : 330;
     const pagesHtml = this.buildPaginatedDeskCardsPagesHtml(list, { ...options, paperSize });
+    const pdfProfile = this._getBulkPdfRenderProfile(pagesHtml.length);
+    const onPageProgress = typeof options.onPageProgress === 'function' ? options.onPageProgress : null;
     const schoolSlug = (cfg.schoolName || 'SMPN2Pacet').replace(/\s+/g, '_');
     const classLabel = options && options.classLabel ? String(options.classLabel).trim() : '';
     const roomLabel = options && options.roomLabel ? String(options.roomLabel).trim() : '';
@@ -2437,14 +2464,15 @@ class StudentManager {
       const sheetOpt = {
         margin: [0, 0, 0, 0],
         filename,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'jpeg', quality: pdfProfile.quality },
         html2canvas: {
-          scale: 2,
+          scale: pdfProfile.scale,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => this._ignoreNonPdfElement(el),
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -2468,13 +2496,16 @@ class StudentManager {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < pagesHtml.length; i++) {
+        if (onPageProgress) onPageProgress(i + 1, pagesHtml.length);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
         const cleanPageHtml = pagesHtml[i]
           .replace(/page-break-after:\s*always;\s*/gi, '')
           .replace(/break-after:\s*page;\s*/gi, '')
           .replace(/box-shadow:[^;"]+;?/gi, '')
           .replace(/min-height:[^;"]+;?/gi, '');
         const canvas = await html2pdf().set(sheetOpt).from(cleanPageHtml).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', pdfProfile.quality);
 
         if (i > 0) {
           pdfDoc.addPage([210, pdfHeightMm], 'portrait');
@@ -2487,9 +2518,9 @@ class StudentManager {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -3311,6 +3342,8 @@ class StudentManager {
     const pdfOrientation = isOneUp ? 'portrait' : 'landscape';
 
     const pagesHtml = this.buildPaginatedParticipantCards16x21PagesHtml(list, fmt, { ...options, layoutMode });
+    const pdfProfile = this._getBulkPdfRenderProfile(pagesHtml.length);
+    const onPageProgress = typeof options.onPageProgress === 'function' ? options.onPageProgress : null;
     const schoolSlug = (schoolCfg.schoolName || 'SMPN2Pacet').replace(/\s+/g, '_');
     const roomLabel = options && options.roomLabel ? String(options.roomLabel).trim() : '';
     const scopeSlug = roomLabel ? `Ruang_${roomLabel.replace(/[^a-zA-Z0-9_-]+/g, '_')}` : 'Semua_Ruang';
@@ -3322,14 +3355,15 @@ class StudentManager {
       const sheetOpt = {
         margin: [0, 0, 0, 0],
         filename,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'jpeg', quality: pdfProfile.quality },
         html2canvas: {
-          scale: 2,
+          scale: pdfProfile.scale,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => this._ignoreNonPdfElement(el),
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -3385,13 +3419,16 @@ class StudentManager {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < pagesHtml.length; i++) {
+        if (onPageProgress) onPageProgress(i + 1, pagesHtml.length);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
         const cleanPageHtml = pagesHtml[i]
           .replace(/page-break-after:\s*always;\s*/gi, '')
           .replace(/break-after:\s*page;\s*/gi, '')
           .replace(/box-shadow:[^;"]+;?/gi, '')
           .replace(/min-height:[^;"]+;?/gi, '');
         const canvas = await html2pdf().set(sheetOpt).from(cleanPageHtml).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', pdfProfile.quality);
 
         if (i > 0) {
           pdfDoc.addPage([pdfW, pdfH], pdfOrientation);
@@ -3403,10 +3440,10 @@ class StudentManager {
           const ratio = maxPageH / naturalH;
           const fitW = pdfW * ratio;
           const offsetX = (pdfW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
           const offsetY = isOneUp ? 0 : Math.max(0, (pdfH - naturalH) / 2);
-          pdfDoc.addImage(imgData, 'JPEG', 0, offsetY, pdfW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, offsetY, pdfW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -3448,7 +3485,16 @@ class StudentManager {
       await this.downloadParticipantCards16x21Pdf(
         this.sortRoomStudents(grouped.get(key)),
         formatCfg,
-        { ...options, roomLabel: disp, separatePagePerRoom: false }
+        {
+          ...options,
+          roomLabel: disp,
+          separatePagePerRoom: false,
+          onPageProgress: (pageDone, pageTotal) => {
+            if (typeof onProgress === 'function') {
+              onProgress(i + 1, sortedKeys.length, disp, pageDone, pageTotal);
+            }
+          }
+        }
       );
       if (i < sortedKeys.length - 1) {
         await new Promise(resolve => setTimeout(resolve, 450));

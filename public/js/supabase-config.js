@@ -11,7 +11,7 @@ function resolveDefaultCloudProxyUrl() {
   ) {
     return `${String(window.location.origin).replace(/\/+$/, '')}/api/supabase-proxy`;
   }
-  return "https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy";
+  return "https://smpn2pacet.my.id/api/supabase-proxy";
 }
 const DEFAULT_SUPABASE_CONFIG = {
   supabaseUrl: resolveDefaultCloudProxyUrl(),
@@ -55,11 +55,16 @@ class SupabaseSyncManager {
   _isDeprecatedLegacyUrl(rawUrl) {
     const low = String(rawUrl || '').trim().toLowerCase();
     if (!low) return false;
+    const curHost = (typeof window !== 'undefined' && window.location && window.location.hostname)
+      ? String(window.location.hostname).trim().toLowerCase()
+      : '';
+    const isLegacyVercelUrl = low.includes('.vercel.app') && (!curHost || !curHost.endsWith('.vercel.app'));
     return (
       low.includes('.supabase.co') ||
       low.includes('.supabase.in') ||
       low.includes('workers.dev') ||
       low.includes('.hf.space') ||
+      isLegacyVercelUrl ||
       low === LEGACY_DIRECT_SUPABASE_URL.toLowerCase() ||
       low === LEGACY_CLOUDFLARE_PROXY_URL.toLowerCase()
     );
@@ -898,8 +903,8 @@ class SupabaseSyncManager {
         message:
           "Gagal: Alamat postgresql://... (Connection String VPSMurah) BUKAN dimasukkan ke kolom URL browser ini.\n\n" +
           "Cara yang benar:\n" +
-          "1. Masukkan URI postgresql://... tersebut ke Vercel Dashboard → Settings → Environment Variables dengan nama CBT_DATABASE_URL (centang Production), lalu klik Redeploy.\n" +
-          "2. Di kolom URL halaman ini, klik tombol biru '🐘 Pakai Jalur Vercel + PostgreSQL' (akan terisi https://.../api/supabase-proxy), lalu klik '⚡ Uji Koneksi Cloud'."
+          "1. URI postgresql://... dipasang di file /var/www/cbt/.env (variabel CBT_DATABASE_URL) pada server VPSMurah Anda.\n" +
+          "2. Di kolom URL halaman ini, klik tombol '🐘 Pakai Jalur Server VPSMurah' (akan terisi https://.../api/supabase-proxy), lalu klik '⚡ Uji Koneksi Database'."
       };
     }
 
@@ -927,7 +932,7 @@ class SupabaseSyncManager {
           const hMsg =
             (proxyHealthInfo && proxyHealthInfo.message) ||
             (rawHealthText && !rawHealthText.trim().startsWith('<') ? rawHealthText.trim().slice(0, 220) : '') ||
-            `Endpoint Vercel /api/supabase-proxy mengembalikan HTTP ${hResp.status} ${hResp.statusText || ''}`.trim();
+            `Endpoint server /api/supabase-proxy mengembalikan HTTP ${hResp.status} ${hResp.statusText || ''}`.trim();
           return {
             success: false,
             normalizedUrl: urlChanged ? cleanUrl : null,
@@ -991,7 +996,7 @@ class SupabaseSyncManager {
             normalizedUrl: urlChanged ? cleanUrl : null,
             message:
               errMsgText ||
-              "Gagal: Variabel CBT_DATABASE_URL belum aktif di deployment Production Vercel. Pasang CBT_DATABASE_URL di Vercel Environment Variables (Production) lalu klik Redeploy."
+              "Gagal: Variabel CBT_DATABASE_URL belum aktif di server VPS (/var/www/cbt/.env). Periksa .env lalu jalankan pm2 restart cbt-app."
           };
         }
 
@@ -1001,7 +1006,7 @@ class SupabaseSyncManager {
           (proxyHealthInfo && proxyHealthInfo.message) ||
           healthHttpErrorNote ||
           httpLabel ||
-          'Koneksi ditolak oleh server PostgreSQL (periksa CBT_DATABASE_URL di Vercel).';
+          'Koneksi ditolak oleh server PostgreSQL (periksa CBT_DATABASE_URL di /var/www/cbt/.env).';
         return {
           success: false,
           normalizedUrl: urlChanged ? cleanUrl : null,
@@ -1022,7 +1027,7 @@ class SupabaseSyncManager {
 
       const isPostgresBackend = Boolean(proxyHealthInfo && proxyHealthInfo.engine === 'postgresql');
       const pgNote = isPostgresBackend
-        ? '\n• Mode PostgreSQL v18 Mandiri aktif penuh (Supabase & Cloudflare sudah diputus).'
+        ? '\n• Mode PostgreSQL v18 VPSMurah aktif penuh.'
         : '';
 
       if (health.success && (!health.rpcReady || !health.tokenRpcReady || health.classMatcherFixed === false)) {

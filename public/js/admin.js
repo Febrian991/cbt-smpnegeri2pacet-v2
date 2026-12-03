@@ -2848,18 +2848,32 @@ class CBTAdmin {
       window.scrollTo(0, 0);
       const data = this.buildReportRenderData(results, subjectFilter, classFilter);
       const sheets = this.paginateReportSheets(data);
+      const isBulkResults = sheets.length > 20;
+      const resScale = isBulkResults ? 1.45 : 1.85;
+      const resQuality = isBulkResults ? 0.85 : 0.92;
 
       const sheetOpt = {
         margin: [0, 0, 0, 0],
         filename,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'jpeg', quality: resQuality },
         html2canvas: {
-          scale: 2,
+          scale: resScale,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+            const doc = el.ownerDocument;
+            if (doc && el.parentElement === doc.body) {
+              const cls = typeof el.className === 'string' ? el.className : '';
+              return !cls.includes('html2pdf__');
+            }
+            return false;
+          },
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -2885,8 +2899,9 @@ class CBTAdmin {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < sheets.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
         const canvas = await html2pdf().set(sheetOpt).from(sheets[i]).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', resQuality);
 
         if (i > 0) {
           pdfDoc.addPage('a4', 'landscape');
@@ -2899,9 +2914,9 @@ class CBTAdmin {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -7080,12 +7095,23 @@ class CBTAdmin {
         filename,
         image: { type: 'png', quality: 1 },
         html2canvas: {
-          scale: 2.5,
+          scale: sheets.length > 20 ? 1.65 : 2.1,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+            const doc = el.ownerDocument;
+            if (doc && el.parentElement === doc.body) {
+              const cls = typeof el.className === 'string' ? el.className : '';
+              return !cls.includes('html2pdf__');
+            }
+            return false;
+          },
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -8296,12 +8322,23 @@ class CBTAdmin {
         filename,
         image: { type: 'jpeg', quality: 0.98 },
         html2canvas: {
-          scale: 2,
+          scale: pagesHtml.length > 20 ? 1.5 : 1.85,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+            const doc = el.ownerDocument;
+            if (doc && el.parentElement === doc.body) {
+              const cls = typeof el.className === 'string' ? el.className : '';
+              return !cls.includes('html2pdf__');
+            }
+            return false;
+          },
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -8325,11 +8362,12 @@ class CBTAdmin {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < pagesHtml.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
         const cleanPageHtml = pagesHtml[i]
           .replace(/page-break-after:\s*always;\s*/gi, '')
           .replace(/break-after:\s*page;\s*/gi, '');
         const canvas = await html2pdf().set(sheetOpt).from(cleanPageHtml).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', pagesHtml.length > 20 ? 0.86 : 0.92);
 
         if (i > 0) {
           pdfDoc.addPage('a4', 'portrait');
@@ -8342,9 +8380,9 @@ class CBTAdmin {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -8686,12 +8724,23 @@ class CBTAdmin {
         filename,
         image: { type: 'jpeg', quality: 0.98 },
         html2canvas: {
-          scale: 2,
+          scale: sheets.length > 20 ? 1.5 : 1.85,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+            const doc = el.ownerDocument;
+            if (doc && el.parentElement === doc.body) {
+              const cls = typeof el.className === 'string' ? el.className : '';
+              return !cls.includes('html2pdf__');
+            }
+            return false;
+          },
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -8727,6 +8776,7 @@ class CBTAdmin {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < sheets.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
         const sheet = sheets[i];
         sheet.classList.remove('attendance-page-break');
         sheet.style.margin = '0';
@@ -8741,7 +8791,7 @@ class CBTAdmin {
         sheet.style.color = '#000000';
 
         const canvas = await html2pdf().set(sheetOpt).from(sheet.outerHTML).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', sheets.length > 20 ? 0.86 : 0.92);
 
         if (i > 0) {
           pdfDoc.addPage([210, pdfHeightMm], 'portrait');
@@ -8754,9 +8804,9 @@ class CBTAdmin {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 
@@ -9711,12 +9761,23 @@ class CBTAdmin {
         filename,
         image: { type: 'jpeg', quality: 0.98 },
         html2canvas: {
-          scale: 2,
+          scale: sheets.length > 20 ? 1.5 : 1.85,
           useCORS: true,
           logging: false,
           scrollX: 0,
           scrollY: 0,
           backgroundColor: '#ffffff',
+          ignoreElements: (el) => {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+            const doc = el.ownerDocument;
+            if (doc && el.parentElement === doc.body) {
+              const cls = typeof el.className === 'string' ? el.className : '';
+              return !cls.includes('html2pdf__');
+            }
+            return false;
+          },
           onclone: (clonedDoc) => {
             clonedDoc.documentElement.classList.remove('dark');
             if (clonedDoc.body) {
@@ -9746,6 +9807,7 @@ class CBTAdmin {
       const pdfDoc = await html2pdf().set(sheetOpt).from(seedHtml).toPdf().get('pdf');
 
       for (let i = 0; i < sheets.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
         const sheet = sheets[i];
         sheet.classList.remove('room-doc-page-break');
         sheet.style.margin = '0';
@@ -9760,7 +9822,7 @@ class CBTAdmin {
         sheet.style.color = '#000000';
 
         const canvas = await html2pdf().set(sheetOpt).from(sheet.outerHTML).toCanvas().get('canvas');
-        const imgData = canvas.toDataURL('image/jpeg', 0.98);
+        const imgData = canvas.toDataURL('image/jpeg', sheets.length > 20 ? 0.86 : 0.92);
 
         if (i > 0) {
           pdfDoc.addPage([210, pdfHeightMm], 'portrait');
@@ -9773,9 +9835,9 @@ class CBTAdmin {
           const ratio = maxPageH / naturalH;
           const fitW = pageW * ratio;
           const offsetX = (pageW - fitW) / 2;
-          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH);
+          pdfDoc.addImage(imgData, 'JPEG', offsetX, 0, fitW, maxPageH, undefined, 'FAST');
         } else {
-          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH);
+          pdfDoc.addImage(imgData, 'JPEG', 0, 0, pageW, naturalH, undefined, 'FAST');
         }
       }
 

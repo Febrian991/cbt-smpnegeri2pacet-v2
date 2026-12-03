@@ -18,12 +18,15 @@
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon.svg">
 
-  <!-- Anti-Flash Dark Mode Init -->
+  <!-- Anti-Flash Display Theme Init (Terang / Gelap / Horizon) -->
   <script>
     (function () {
       try {
-        if (localStorage.getItem('cbt_dark_mode') === 'dark') {
+        var savedTheme = localStorage.getItem('cbt_dark_mode');
+        if (savedTheme === 'dark') {
           document.documentElement.classList.add('dark');
+        } else if (savedTheme === 'horizon') {
+          document.documentElement.classList.add('dark', 'theme-horizon');
         }
       } catch (e) {}
     })();
@@ -63,7 +66,7 @@
   <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
 
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=4.19">
+  <link rel="stylesheet" href="css/styles.css?v=4.43">
 </head>
 <body class="bg-gradient-to-br from-[#b8c7dc] via-[#c6d3e6] to-[#aec0d8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col antialiased select-none pb-safe transition-colors duration-200">
 
@@ -123,7 +126,7 @@
           </div>
         </div>
 
-        <button id="btnDarkModeHeader" type="button" title="Aktifkan / Matikan Mode Gelap" aria-label="Ganti Mode Tampilan" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer">
+        <button id="btnDarkModeHeader" type="button" title="Ganti Warna Tampilan: Terang / Gelap / Horizon" aria-label="Ganti Warna Tampilan" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer">
           <span id="darkModeIconHeader" class="flex items-center">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
           </span>
@@ -218,7 +221,7 @@
               <h2 class="text-2xl sm:text-[26px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">Selamat Datang 👋</h2>
               <p id="loginRoleSubtitle" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Masuk ke akun Anda untuk melanjutkan ujian</p>
             </div>
-            <button id="btnDarkModeLogin" type="button" title="Ganti Mode Gelap / Terang" aria-label="Ganti Mode Tampilan" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer flex-shrink-0">
+            <button id="btnDarkModeLogin" type="button" title="Ganti Warna Tampilan: Terang / Gelap / Horizon" aria-label="Ganti Warna Tampilan" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer flex-shrink-0">
               <span id="darkModeIconLogin" class="flex items-center">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
               </span>
@@ -2336,32 +2339,32 @@
         </div>
       </div>
 
-      <!-- TAB 6: DATABASE POSTGRESQL MANDIRI -->
+      <!-- TAB 6: DATABASE POSTGRESQL VPSMURAH -->
       <div id="tabDatabase" class="admin-tab-pane hidden flex flex-col gap-4">
         <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6">
           <div class="flex items-center gap-2 mb-2">
             <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 font-black text-sm flex items-center justify-center">🐘</span>
             <div>
-              <h3 class="text-sm sm:text-base font-bold text-slate-900">Database PostgreSQL v18 Mandiri (Tanpa Supabase &amp; Cloudflare)</h3>
-              <p class="text-[11px] text-slate-500">Koneksi Supabase &amp; Cloudflare sudah diputus — seluruh data berjalan langsung ke PostgreSQL VPSMurah melalui gateway Vercel</p>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900">Database PostgreSQL v18 — VPSMurah (my.vpsmurah.co.id)</h3>
+              <p class="text-[11px] text-slate-500">Seluruh data ujian, bank soal, siswa, guru, jadwal &amp; nilai berjalan langsung ke PostgreSQL VPSMurah Anda</p>
             </div>
           </div>
 
           <p class="text-xs text-slate-600 leading-relaxed my-3 bg-emerald-50/70 p-3 rounded-2xl border border-emerald-200">
-            💡 <strong>Otomatis Lintas Perangkat:</strong> Pastikan <code>CBT_DATABASE_URL</code> (URI PostgreSQL dari VPSMurah) sudah diisi di Vercel Environment Variables (centang <strong>Production</strong>) dan sudah di-<strong>Redeploy</strong>. Jika database baru masih kosong, pulihkan file backup <code>.json</code> Anda di tab <strong>Backup Data</strong> lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong>.
+            💡 <strong>Otomatis Lintas Perangkat:</strong> Koneksi database server dikelola melalui <code>CBT_DATABASE_URL</code> di server VPS Anda. Jika ingin memulihkan cadangan <code>.json</code>, pulihkan di tab <strong>Backup &amp; Restore</strong> lalu klik <strong>☁️ Kirim Semua Data ke Server</strong>.
           </p>
 
           <form id="formSupabaseConfig" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm items-end">
             <div>
               <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1">
-                <label class="block font-bold text-slate-700" for="cfgSupabaseUrl">URL Gateway PostgreSQL (Vercel)</label>
+                <label class="block font-bold text-slate-700" for="cfgSupabaseUrl">URL Endpoint Database (Server VPSMurah)</label>
                 <button type="button" id="btnFillPrimaryVercelPgUrl" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-bold transition cursor-pointer">
-                  🐘 Pakai Jalur Vercel + PostgreSQL
+                  🐘 Pakai Jalur Server VPSMurah
                 </button>
               </div>
-              <input type="url" id="cfgSupabaseUrl" placeholder="https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
+              <input type="url" id="cfgSupabaseUrl" placeholder="https://smpn2pacet.my.id/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
               <p class="text-[11px] text-slate-500 mt-1">
-                Wajib berakhiran <code>/api/supabase-proxy</code> (klik tombol <strong>🐘 Pakai Jalur Vercel + PostgreSQL</strong> di atas). Jangan tempel URI <code>postgresql://...</code> ke kolom ini.
+                Wajib berakhiran <code>/api/supabase-proxy</code> (klik tombol <strong>🐘 Pakai Jalur Server VPSMurah</strong> di atas). Jangan tempel URI <code>postgresql://...</code> ke kolom ini.
               </p>
             </div>
 
@@ -2370,26 +2373,18 @@
               <input type="text" id="cfgSupabaseKey" placeholder="sb_publishable_..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none mono-font text-xs">
             </div>
 
-            <div class="hidden md:col-span-2">
-              <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-                <label class="block font-bold text-slate-700" for="cfgSupabaseFallbackUrl">URL Cadangan</label>
-                <button type="button" id="btnFillVercelProxyUrl" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">⚡ Isi URL Vercel Otomatis</button>
-              </div>
-              <input type="url" id="cfgSupabaseFallbackUrl" placeholder="https://cbt-smpnegeri2pacet-seven.vercel.app/api/supabase-proxy" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 outline-none">
-            </div>
-
             <div class="md:col-span-2 flex flex-wrap gap-2 pt-1">
               <button type="button" id="btnTestSupabase" class="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
-                ⚡ Uji Koneksi Cloud
+                ⚡ Uji Koneksi Database
               </button>
               <button type="button" id="btnPullFromCloud" class="flex-1 min-w-[160px] py-2.5 px-3 rounded-xl font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer">
-                ⬇️ Ambil Data dari Cloud
+                ⬇️ Ambil Data dari Server
               </button>
               <button type="button" id="btnPushAllToCloud" class="flex-1 min-w-[170px] py-2.5 px-3 rounded-xl font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer">
-                ☁️ Kirim Semua Data ke Cloud
+                ☁️ Kirim Semua Data ke Server
               </button>
               <button type="submit" class="flex-1 min-w-[150px] py-2.5 px-3 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer">
-                💾 Simpan &amp; Sinkron Cloud
+                💾 Simpan &amp; Sinkron Server
               </button>
             </div>
           </form>
@@ -2400,11 +2395,11 @@
           <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🚀 Status Tabel Khusus &amp; Optimasi 250 Siswa Serentak</h3>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🚀 Status Tabel Khusus PostgreSQL &amp; Optimasi 250 Siswa Serentak</h3>
                 <span id="supabaseOverallHealthBadge" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">Belum Dicek</span>
               </div>
               <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Memastikan soal, pengaturan, dan sesi live 250 siswa berjalan di tabel khusus yang terindeks cepat (bukan mode fallback).
+                Memastikan soal, pengaturan, dan sesi live 250 siswa berjalan di 6 tabel PostgreSQL VPSMurah yang terindeks cepat.
               </p>
             </div>
             <button type="button" id="btnCheckSupabaseTables" class="px-3 py-2 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer whitespace-nowrap">
@@ -2416,7 +2411,7 @@
 
           <div id="supabaseTablesHealthGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-3.5 text-xs">
             <div class="p-3 rounded-2xl border border-slate-200 bg-slate-50 text-slate-500">
-              Klik <strong>🔍 Cek Status Tabel</strong> untuk melihat kesiapan 6 tabel PostgreSQL Anda.
+              Klik <strong>🔍 Cek Status Tabel</strong> untuk melihat kesiapan 6 tabel PostgreSQL VPSMurah Anda.
             </div>
           </div>
 
@@ -2441,128 +2436,50 @@
           </div>
         </div>
 
-        <!-- Card 3: Disembunyikan karena Cloudflare Worker telah diputus -->
-        <div id="workerEgressMonitorCard" class="hidden bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
+        <!-- Card 3: Ringkasan Infrastruktur Server & Database VPSMurah -->
+        <div id="vpsMurahDbInfoCard" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-3.5">
           <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">📊 Monitor Egress &amp; Efisiensi Cache Cloudflare</h3>
-                <span id="workerEgressStatusBadge" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">Belum Dicek</span>
-              </div>
-              <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Melacak pemakaian bandwidth Supabase melalui Cloudflare Worker dan memberi peringatan dini saat mendekati batas 5 GB/bulan.
-              </p>
-            </div>
-            <button type="button" id="btnRefreshWorkerEgress" class="px-3 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer whitespace-nowrap">
-              🔄 Cek Kuota Egress
-            </button>
-          </div>
-
-          <div id="workerEgressMonitorBody" class="mt-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-3">
-            <p class="text-slate-500">Klik <strong>🔄 Cek Kuota Egress</strong> setelah memasang script pelacak di Cloudflare Worker Anda.</p>
-          </div>
-
-          <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" id="btnCalibrateWorkerEgress" class="px-3 py-2 rounded-xl font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer">
-              ⚙️ Kalibrasi Pemakaian Awal (MB)
-            </button>
-            <button type="button" id="btnResetWorkerEgress" class="px-3 py-2 rounded-xl font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition cursor-pointer">
-              🗑️ Reset Counter Periode Ini
-            </button>
-            <span id="workerEgressActionMsg" class="text-[11px] font-semibold text-slate-500"></span>
-          </div>
-
-          <div id="workerEgressCalibrateBox" class="hidden mt-3 p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center gap-2 text-xs">
-            <label for="inputWorkerEgressInitialMb" class="font-bold text-amber-950">Pemakaian Egress saat ini di Supabase (MB):</label>
-            <input id="inputWorkerEgressInitialMb" type="number" min="0" step="1" placeholder="Contoh: 4200" class="w-32 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white font-bold text-slate-900 outline-none">
-            <button type="button" id="btnSaveWorkerEgressInitialMb" class="px-3 py-1.5 rounded-lg font-bold text-white bg-amber-600 hover:bg-amber-700 transition cursor-pointer">Simpan Kalibrasi</button>
-            <button type="button" id="btnCancelWorkerEgressInitialMb" class="px-2.5 py-1.5 rounded-lg font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition cursor-pointer">Batal</button>
-          </div>
-        </div>
-
-        <!-- Card 4: Migrasi ke PostgreSQL Mandiri (VPSMurah) + Arsip Hugging Face Dataset -->
-        <div id="hfOffloadHelperCard" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-3.5">
-          <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🐘 Database PostgreSQL Mandiri (VPSMurah / QRIS) &amp; Arsip Hugging Face</h3>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">🐘 Server &amp; Database Aktif: my.vpsmurah.co.id</h3>
                 <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">Bebas Kuota Egress</span>
               </div>
               <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Aplikasi ini otomatis memakai <strong>PostgreSQL v18</strong> (via <code>/api/supabase-proxy</code>) tanpa batas kuota Supabase saat <code>DATABASE_URL</code> diisi di Vercel, plus arsip backup gratis di <strong>Hugging Face Dataset</strong>.
+                Aplikasi berjalan penuh di VPS &amp; PostgreSQL v18 VPSMurah tanpa ketergantungan layanan cloud pihak ketiga.
               </p>
             </div>
+            <button type="button" data-jump-tab="tabBackup" class="dash-jump-btn px-3.5 py-2 rounded-xl font-bold text-xs text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1.5">
+              <span>🆘 Pusat Backup &amp; Pemulihan Data</span>
+            </button>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
             <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-950">
-              <p class="font-extrabold mb-1">🐘 PostgreSQL v18 (Auto-Init)</p>
-              <p class="text-[11px] leading-relaxed">Begitu <code>DATABASE_URL</code> (mis. dari VPSMurah) dipasang di Vercel, semua 6 tabel &amp; 11 fungsi keamanan ujian langsung terbuat otomatis tanpa salin SQL manual.</p>
+              <p class="font-extrabold mb-1">🐘 PostgreSQL v18 VPSMurah</p>
+              <p class="text-[11px] leading-relaxed">Seluruh 6 tabel &amp; 11 fungsi keamanan ujian berjalan langsung di database PostgreSQL VPSMurah tanpa batas kuota egress.</p>
             </div>
             <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-indigo-950">
-              <p class="font-extrabold mb-1">🤗 Hugging Face Dataset (Gratis)</p>
-              <p class="text-[11px] leading-relaxed">Dataset privat <code>Febrian1919/cbt-smpn2-pacet-storage</code> gratis ratusan GB &amp; tidak butuh HF PRO! Token <code>CBT-SMPN2-PACET-STORAGE</code> langsung siap dipakai.</p>
+              <p class="font-extrabold mb-1">🔄 Sinkron Otomatis Siswa &amp; Guru</p>
+              <p class="text-[11px] leading-relaxed">Semua perangkat siswa &amp; pengawas otomatis tersambung lewat endpoint <code>/api/supabase-proxy</code> di domain sekolah tanpa setting manual.</p>
             </div>
             <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950">
-              <p class="font-extrabold mb-1">🔄 Migrasi Otomatis Siswa</p>
-              <p class="text-[11px] leading-relaxed">URL utama default aplikasi otomatis diarahkan ke <code>/api/supabase-proxy</code>, sehingga 250 HP siswa langsung berpindah ke PostgreSQL baru tanpa setting manual.</p>
+              <p class="font-extrabold mb-1">💾 Cadangan Data Aman</p>
+              <p class="text-[11px] leading-relaxed">Gunakan menu <strong>Backup &amp; Restore</strong> untuk menyimpan file cadangan <code>.json</code> berkala, atau fitur snapshot di panel <strong>my.vpsmurah.co.id</strong>.</p>
             </div>
-          </div>
-
-          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-            <p class="font-extrabold text-slate-900">Langkah Pindah ke Database PostgreSQL VPSMurah:</p>
-            <ol class="list-decimal pl-5 space-y-1 text-[11px] sm:text-xs">
-              <li>Di <strong>vpsmurah.co.id</strong>, salin <strong>Connection String / URI PostgreSQL</strong> (format: <code>postgresql://user:pass@host:port/dbname</code>).</li>
-              <li>Di <strong>Vercel Dashboard → Project Settings → Environment Variables</strong>, isi Key <code>CBT_DATABASE_URL</code> (atau <code>DATABASE_URL</code>) dengan URI PostgreSQL tadi, pastikan tercentang <strong>Production</strong> → klik <strong>Save</strong> lalu <strong>Redeploy</strong> di tab Deployments.</li>
-              <li>Kembali ke halaman CBT ini, klik <strong>🐘 Pakai Jalur Vercel + PostgreSQL</strong> → klik <strong>⚡ Uji Koneksi Cloud</strong> hingga 6 tabel otomatis terbentuk.</li>
-              <li>Karena database PostgreSQL baru masih kosong, buka tab <strong>Backup Data</strong> → pulihkan file backup <code>.json</code> Anda (<strong>📤 Pulihkan Penuh</strong>) → lalu klik <strong>☁️ Kirim Semua Data ke Cloud</strong> agar seluruh soal, siswa, guru &amp; jadwal masuk ke PostgreSQL.</li>
-            </ol>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" id="btnArchiveBackupToHfDataset" class="px-3.5 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5">
-              <span>☁️ Arsipkan Backup ke HF Dataset (Gratis)</span>
-            </button>
-            <button type="button" id="btnRestoreFromHfQuickDb" class="px-3.5 py-2.5 rounded-xl font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 transition cursor-pointer flex items-center gap-1.5">
-              <span>🤗 Pulihkan Snapshot dari HF Dataset</span>
-            </button>
-            <button type="button" data-jump-tab="tabBackup" class="dash-jump-btn px-3.5 py-2.5 rounded-xl font-bold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1.5">
-              <span>🆘 Pusat Pemulihan Data</span>
-            </button>
-            <button type="button" id="btnDownloadHfReadme" class="px-3.5 py-2.5 rounded-xl font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer flex items-center gap-1.5">
-              <span>⬇️ Download Panduan Setup</span>
-            </button>
-          </div>
-
-          <details class="text-xs text-slate-600 pt-1">
-            <summary class="cursor-pointer font-bold text-slate-500 hover:text-slate-800">Opsi Lanjutan: File Docker Proxy (jika suatu saat memakai VPS / Hugging Face PRO)</summary>
-            <div class="flex flex-wrap items-center gap-2 mt-2">
-              <button type="button" id="btnCopyHfServerMjs" class="px-3 py-2 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer">📋 Salin server.mjs</button>
-              <button type="button" id="btnCopyHfDockerfile" class="px-3 py-2 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer">📋 Salin Dockerfile</button>
-              <button type="button" id="btnCopyHfPackageJson" class="px-3 py-2 rounded-xl font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer">📋 Salin package.json</button>
-            </div>
-          </details>
-
-          <div id="hfFilePreviewWrap" class="hidden p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <p id="hfFilePreviewTitle" class="text-[11px] font-bold text-slate-700">Pratinjau File</p>
-              <button type="button" id="btnCloseHfPreview" class="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer">Tutup</button>
-            </div>
-            <textarea id="hfFilePreviewTextarea" readonly rows="7" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-mono text-[10px] text-slate-700 outline-none"></textarea>
           </div>
         </div>
       </div>
 
       <!-- TAB 7: BACKUP & PULIHKAN DATA SEKOLAH -->
       <div id="tabBackup" class="admin-tab-pane hidden flex flex-col gap-4">
-        <!-- Card Darurat: Pusat Pemulihan Data Lintas Sumber -->
+        <!-- Card Darurat: Pusat Pemulihan Data -->
         <div class="bg-white dark:bg-slate-900 rounded-3xl border-2 border-rose-200 dark:border-rose-900/60 p-5 sm:p-6 space-y-3.5">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex items-center gap-2.5">
               <span class="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 font-black text-base flex items-center justify-center shrink-0">🆘</span>
               <div>
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">Pusat Pemulihan Data Darurat (Brankas Browser, PostgreSQL &amp; Hugging Face)</h3>
-                <p class="text-[11px] text-slate-500">Periksa &amp; pulihkan data sekolah (Guru, Siswa, Bank Soal, Jadwal, Nilai) dari seluruh cadangan yang masih tersisa setelah update / reset.</p>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">Pusat Pemulihan Data Darurat (Brankas Browser &amp; PostgreSQL VPSMurah)</h3>
+                <p class="text-[11px] text-slate-500">Periksa &amp; pulihkan data sekolah (Guru, Siswa, Bank Soal, Jadwal, Nilai) dari brankas browser atau database PostgreSQL VPSMurah.</p>
               </div>
             </div>
             <button type="button" id="btnInspectAllRecoverySources" class="px-3.5 py-2 rounded-xl font-bold text-xs text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer shadow-xs whitespace-nowrap">
@@ -2570,43 +2487,31 @@
             </button>
           </div>
 
-          <div id="recoveryDiagnosticSummary" class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+          <div id="recoveryDiagnosticSummary" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
             <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
               <p class="font-extrabold text-slate-800 dark:text-slate-200">1. Brankas Browser Ini</p>
               <p class="text-[11px] text-slate-500 mt-1">Klik <strong>🔍 Cek Semua Sumber Pemulihan</strong> untuk memindai <code>cbt_offline_vault_v1</code> &amp; IndexedDB browser Anda.</p>
             </div>
             <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <p class="font-extrabold text-slate-800 dark:text-slate-200">2. Database PostgreSQL Live</p>
-              <p class="text-[11px] text-slate-500 mt-1">Memeriksa isi 6 tabel PostgreSQL &amp; baris fallback yang mungkin masih menyimpan soal/state lama.</p>
-            </div>
-            <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <p class="font-extrabold text-slate-800 dark:text-slate-200">3. Snapshot Hugging Face Dataset</p>
-              <p class="text-[11px] text-slate-500 mt-1">Mengecek daftar file <code>backups/cbt-backup-*.json</code> jika pernah diarsipkan.</p>
+              <p class="font-extrabold text-slate-800 dark:text-slate-200">2. Database PostgreSQL VPSMurah</p>
+              <p class="text-[11px] text-slate-500 mt-1">Memeriksa isi 6 tabel PostgreSQL &amp; baris fallback yang tersimpan di server VPSMurah Anda.</p>
             </div>
           </div>
 
           <div class="flex flex-wrap items-center gap-2 pt-1">
-            <button type="button" id="btnRestoreFromOfflineVault" class="flex-1 min-w-[210px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer shadow-xs">
+            <button type="button" id="btnRestoreFromOfflineVault" class="flex-1 min-w-[220px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer shadow-xs">
               🛡️ Pulihkan dari Brankas Browser Ini
             </button>
-            <button type="button" id="btnRestoreFromPgRescue" class="flex-1 min-w-[210px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
+            <button type="button" id="btnRestoreFromPgRescue" class="flex-1 min-w-[220px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
               🐘 Tarik Soal &amp; Fallback dari PostgreSQL
             </button>
-            <div class="flex-1 min-w-[250px] flex flex-wrap items-center gap-1.5">
-              <select id="selectHfSnapshotPath" class="flex-1 min-w-[140px] py-2.5 px-2.5 rounded-xl border border-amber-300 bg-amber-50/70 text-xs font-bold text-amber-950 outline-none">
-                <option value="backups/cbt-backup-latest.json">backups/cbt-backup-latest.json (Terbaru)</option>
-              </select>
-              <button type="button" id="btnRestoreFromHfDataset" class="py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition cursor-pointer whitespace-nowrap">
-                🤗 Pulihkan dari HF
-              </button>
-            </div>
           </div>
 
           <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950 leading-relaxed space-y-1">
             <p><strong>📌 Catatan Pemulihan Cepat:</strong></p>
             <ul class="list-disc pl-4 space-y-0.5">
               <li>Buka halaman ini di <strong>laptop &amp; browser Chrome utama</strong> yang sebelumnya menampilkan data lengkap (jangan hapus cache browser tersebut), lalu klik <strong>🔍 Cek Semua Sumber Pemulihan</strong> → <strong>🛡️ Pulihkan dari Brankas Browser Ini</strong>.</li>
-              <li>Jika semua tabel PostgreSQL terlanjur tertimpa dan tidak ada arsip Hugging Face atau file <code>.json</code> lokal, Anda juga dapat memulihkan snapshot harian database langsung dari panel layanan PostgreSQL VPSMurah Anda.</li>
+              <li>Jika tabel PostgreSQL terlanjur tertimpa dan tidak ada file backup <code>.json</code> lokal, Anda juga dapat memulihkan snapshot harian database langsung dari panel <strong>Database</strong> di <strong>my.vpsmurah.co.id</strong>.</li>
             </ul>
           </div>
         </div>
@@ -2616,7 +2521,7 @@
             <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 font-black text-sm flex items-center justify-center">💾</span>
             <div>
               <h3 class="text-sm sm:text-base font-bold text-slate-900">Backup &amp; Pulihkan Seluruh Data Sekolah (Anti Hilang)</h3>
-              <p class="text-[11px] text-slate-500">Simpan cadangan Data Guru, Data Siswa, Jadwal Ujian, Bank Soal, Logo Kop, &amp; Pengaturan Cloud ke dalam 1 file agar aman saat ganti laptop atau update.</p>
+              <p class="text-[11px] text-slate-500">Simpan cadangan Data Guru, Data Siswa, Jadwal Ujian, Bank Soal, Logo Kop, Tanda Tangan &amp; Pengaturan Server ke dalam 1 file <code>.json</code> agar aman kapan saja.</p>
             </div>
           </div>
 
@@ -2634,12 +2539,6 @@
             </button>
             <button type="button" id="btnRunKeyMigrationRemap" class="flex-1 min-w-[220px] py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
               🛡️ Migrasi &amp; Remap Kunci Soal
-            </button>
-            <button type="button" id="btnDownloadCodeUpdateV337" class="hidden flex-1 min-w-[200px] py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-white bg-blue-600 hover:bg-blue-700 transition shadow-sm cursor-pointer">
-              📦 Download Update Kode v3.37 (.zip)
-            </button>
-            <button type="button" id="btnDownloadProjectZipV337" class="hidden flex-1 min-w-[200px] py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer">
-              🗂️ Download Proyek Lengkap (.zip)
             </button>
           </div>
           <div class="mt-3 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-950 leading-relaxed">
@@ -4310,6 +4209,7 @@
         <div class="text-xs text-slate-500 font-medium flex items-center gap-2 flex-wrap">
           <span>Total: <span id="fullCardPreviewCountBadge" class="font-bold text-emerald-700">0 Kartu</span></span>
           <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px]">Ukuran Kartu 16 &times; 21 cm</span>
+          <span id="fullCardDownloadStatusNote" class="hidden"></span>
         </div>
         <div class="flex flex-wrap gap-2">
           <button id="btnCancelFullCardPreview" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
@@ -5146,11 +5046,11 @@
   <!-- ======================== SCRIPTS ======================== -->
   <script src="js/default-questions.js?v=3.51"></script>
   <script src="js/default-teachers.js?v=4.07"></script>
-  <script src="js/default-students.js?v=4.32"></script>
-  <script src="js/supabase-config.js?v=4.29"></script>
+  <script src="js/default-students.js?v=4.42"></script>
+  <script src="js/supabase-config.js?v=4.41"></script>
   <script src="js/exam-engine.js?v=4.20"></script>
-  <script src="js/admin.js?v=4.35"></script>
-  <script src="js/app.js?v=4.34"></script>
+  <script src="js/admin.js?v=4.42"></script>
+  <script src="js/app.js?v=4.43"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

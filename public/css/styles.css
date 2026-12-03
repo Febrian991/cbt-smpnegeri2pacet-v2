@@ -839,6 +839,348 @@ html.dark .cbt-wacana-card {
   html.dark .cbt-light-paper .cbt-print-footer-note {
     color: #1d4ed8 !important;
   }
+
+  /* ==========================================================================
+     HORIZON THEME (WARNA TAMPILAN KE-3)
+     4-Stop Liquid Horizon 180deg:
+     0% #0A0D14 • 33% #0C3A78 • 67% #2F8FD8 • 100% #EFC794
+     ========================================================================== */
+  html.dark.theme-horizon body {
+    background: linear-gradient(180deg, #0A0D14 0%, #0C3A78 33%, #2F8FD8 67%, #EFC794 100%) !important;
+    background-attachment: fixed !important;
+    background-color: #0A0D14 !important;
+    color: #f8fafc !important;
+  }
+
+  html.dark.theme-horizon #appTopHeader {
+    background: linear-gradient(90deg, rgba(10, 13, 20, 0.96) 0%, rgba(12, 58, 120, 0.94) 68%, rgba(47, 143, 216, 0.88) 100%) !important;
+    border-bottom: 1px solid rgba(239, 199, 148, 0.34) !important;
+    box-shadow: 0 10px 30px -10px rgba(10, 13, 20, 0.85) !important;
+  }
+
+  /* Login Portal Left Column: Exact 4-Stop 180deg Horizon Showcase */
+  html.dark.theme-horizon #viewLogin .lg\:col-span-6.bg-gradient-to-br {
+    background: linear-gradient(180deg, #0A0D14 0%, #0C3A78 33%, #2F8FD8 67%, #EFC794 100%) !important;
+  }
+  html.dark.theme-horizon #viewLogin .lg\:col-span-6.bg-gradient-to-br .border-t.border-white\/15 {
+    background: rgba(10, 13, 20, 0.56);
+    border-radius: 14px;
+    padding: 10px 12px;
+    border-top-color: rgba(239, 199, 148, 0.35) !important;
+    backdrop-filter: blur(8px);
+  }
+  html.dark.theme-horizon #viewLogin .lg\:col-span-6.bg-gradient-to-br .text-sky-300 {
+    color: #EFC794 !important;
+  }
+
+  /* Obsidian Folder-Style Cards, Modals & Containers */
+  html.dark.theme-horizon .bg-white:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:bg-slate-900:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:bg-slate-900\/95:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
+    background-color: rgba(10, 13, 20, 0.90) !important;
+    backdrop-filter: blur(12px);
+  }
+
+  /* Deep Ocean Navy Elevated Inner Surfaces */
+  html.dark.theme-horizon .bg-slate-50:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .bg-slate-50\/40:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .bg-slate-50\/60:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .bg-slate-50\/70:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .bg-slate-50\/80:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .bg-slate-100:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:bg-slate-800:not([class*="bg-gradient-"]),
+  html.dark.theme-horizon .dark\:bg-slate-800\/60:not([class*="bg-gradient-"]),
+  html.dark.theme-horizon .dark\:bg-slate-800\/70:not([class*="bg-gradient-"]),
+  html.dark.theme-horizon .dark\:bg-slate-800\/75:not([class*="bg-gradient-"]),
+  html.dark.theme-horizon .dark\:bg-slate-800\/80:not([class*="bg-gradient-"]) {
+    background-color: rgba(12, 58, 120, 0.34) !important;
+  }
+
+  html.dark.theme-horizon .bg-slate-200:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .bg-slate-200\/80:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:bg-slate-700:not([class*="bg-gradient-"]),
+  html.dark.theme-horizon .hover\:bg-white:hover:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .hover\:bg-slate-50:hover:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .hover\:bg-slate-50\/70:hover:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .hover\:bg-slate-50\/80:hover:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .hover\:bg-slate-100:hover:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .hover\:bg-slate-200:hover:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:hover\:bg-slate-800:hover:not([class*="bg-gradient-"]),
+  html.dark.theme-horizon .dark\:hover\:bg-slate-700:hover:not([class*="bg-gradient-"]) {
+    background-color: rgba(47, 143, 216, 0.24) !important;
+  }
+
+  /* Crisp Azure & Warm Sand Hairline Borders */
+  html.dark.theme-horizon .border-slate-100:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .border-slate-200:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .border-slate-200\/80:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .border-slate-200\/70:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .border-slate-200\/60:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .border-slate-300:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .hover\:border-slate-300:hover:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:border-slate-800:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:border-slate-700:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:border-slate-600:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:divide-slate-800 > :not([hidden]) ~ :not([hidden]) {
+    border-color: rgba(47, 143, 216, 0.28) !important;
+  }
+
+  /* Typography */
+  html.dark.theme-horizon .text-slate-500:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .text-slate-400:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:text-slate-400:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html.dark.theme-horizon .dark\:text-slate-500:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
+    color: #c2d7f2 !important;
+  }
+
+  html.dark.theme-horizon table:not(.naskah-clean-table):not(.cbt-light-paper):not(.cbt-question-table) tbody tr:nth-child(even) {
+    background-color: rgba(47, 143, 216, 0.08);
+  }
+
+  /* Horizon Sidebar + Signature Ocean-to-Azure Active Buttons */
+  html.dark.theme-horizon #adminTabsBar {
+    background-color: rgba(10, 13, 20, 0.92) !important;
+    border-color: rgba(47, 143, 216, 0.3) !important;
+    box-shadow: 0 18px 36px -14px rgba(10, 13, 20, 0.85) !important;
+  }
+
+  html.dark.theme-horizon #adminTabsBar .admin-tab-btn:not(.from-\[\#124196\]) {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    color: #cce0fa !important;
+  }
+
+  html.dark.theme-horizon #adminTabsBar .admin-tab-btn:not(.from-\[\#124196\]):hover {
+    background-color: rgba(12, 58, 120, 0.55) !important;
+    color: #ffffff !important;
+  }
+
+  html.dark.theme-horizon .admin-tab-btn.from-\[\#124196\],
+  html.dark.theme-horizon .dash-jump-btn.from-\[\#124196\],
+  html.dark.theme-horizon #tabLoginStudent.bg-\[\#0066eb\],
+  html.dark.theme-horizon #tabLoginAdmin.bg-\[\#0066eb\],
+  html.dark.theme-horizon button.bg-blue-600,
+  html.dark.theme-horizon button.bg-\[\#0066eb\] {
+    background: #0C3A78 !important;
+    background-image: linear-gradient(135deg, #0C3A78 0%, #2F8FD8 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(239, 199, 148, 0.4) !important;
+    box-shadow: 0 10px 26px -8px rgba(47, 143, 216, 0.55) !important;
+  }
+
+  /* Horizon Theme Switcher Button Accent */
+  html.dark.theme-horizon #btnDarkModeHeader,
+  html.dark.theme-horizon #btnDarkModeLogin {
+    background: linear-gradient(135deg, rgba(12, 58, 120, 0.72), rgba(47, 143, 216, 0.45)) !important;
+    border-color: rgba(239, 199, 148, 0.55) !important;
+    color: #EFC794 !important;
+  }
+
+  /* Horizon KPI Cards (#tabDashboard & #tabResults) */
+  html.dark.theme-horizon #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div,
+  html.dark.theme-horizon #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div {
+    background: rgba(10, 13, 20, 0.90) !important;
+    background-image: none !important;
+    border: 1px solid rgba(47, 143, 216, 0.34) !important;
+    box-shadow: 0 16px 32px -14px rgba(10, 13, 20, 0.88) !important;
+    color: #ffffff !important;
+  }
+
+  html.dark.theme-horizon #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div p,
+  html.dark.theme-horizon #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div p {
+    color: #c9ddf7 !important;
+  }
+
+  html.dark.theme-horizon #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(1) > div:first-child,
+  html.dark.theme-horizon #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(1) > div:first-child {
+    background: linear-gradient(135deg, rgba(12, 58, 120, 0.52), rgba(47, 143, 216, 0.32)) !important;
+    color: #8ccbff !important;
+    border: 1px solid rgba(47, 143, 216, 0.55);
+    box-shadow: 0 0 18px -6px rgba(47, 143, 216, 0.5) !important;
+  }
+
+  html.dark.theme-horizon #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(2) > div:first-child,
+  html.dark.theme-horizon #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(2) > div:first-child {
+    background: linear-gradient(135deg, rgba(47, 143, 216, 0.36), rgba(12, 58, 120, 0.45)) !important;
+    color: #bae0ff !important;
+    border: 1px solid rgba(47, 143, 216, 0.55);
+    box-shadow: 0 0 18px -6px rgba(47, 143, 216, 0.5) !important;
+  }
+
+  html.dark.theme-horizon #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(3) > div:first-child,
+  html.dark.theme-horizon #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(3) > div:first-child {
+    background: linear-gradient(135deg, rgba(239, 199, 148, 0.24), rgba(47, 143, 216, 0.24)) !important;
+    color: #EFC794 !important;
+    border: 1px solid rgba(239, 199, 148, 0.55);
+    box-shadow: 0 0 18px -6px rgba(239, 199, 148, 0.45) !important;
+  }
+
+  html.dark.theme-horizon #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(4) > div:first-child,
+  html.dark.theme-horizon #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(4) > div:first-child {
+    background: linear-gradient(135deg, rgba(239, 199, 148, 0.30), rgba(12, 58, 120, 0.36)) !important;
+    color: #f7dcb6 !important;
+    border: 1px solid rgba(239, 199, 148, 0.6);
+    box-shadow: 0 0 18px -6px rgba(239, 199, 148, 0.5) !important;
+  }
+
+  /* Form Controls */
+  html.dark.theme-horizon input:not([type="checkbox"]):not([type="radio"]),
+  html.dark.theme-horizon select,
+  html.dark.theme-horizon textarea,
+  html.dark.theme-horizon .focus\:bg-white:focus {
+    background-color: #0d1526 !important;
+    color: #ffffff !important;
+    border-color: rgba(47, 143, 216, 0.34) !important;
+  }
+
+  html.dark.theme-horizon input:not([type="checkbox"]):not([type="radio"]):focus,
+  html.dark.theme-horizon select:focus,
+  html.dark.theme-horizon textarea:focus {
+    background-color: #101e36 !important;
+    border-color: #2F8FD8 !important;
+    box-shadow: 0 0 0 3px rgba(47, 143, 216, 0.28) !important;
+  }
+
+  html.dark.theme-horizon input::placeholder,
+  html.dark.theme-horizon textarea::placeholder {
+    color: #9bb8db !important;
+  }
+
+  /* Exam Question Options & Palette */
+  html.dark.theme-horizon .option-label {
+    background-color: rgba(12, 58, 120, 0.24);
+    border-color: rgba(47, 143, 216, 0.3);
+  }
+
+  html.dark.theme-horizon .option-label:hover {
+    border-color: #2F8FD8 !important;
+    background-color: rgba(47, 143, 216, 0.22) !important;
+  }
+
+  html.dark.theme-horizon .option-label.selected {
+    border-color: #EFC794 !important;
+    background-color: rgba(47, 143, 216, 0.28) !important;
+    box-shadow: 0 0 0 1px rgba(239, 199, 148, 0.5), 0 8px 20px -10px rgba(47, 143, 216, 0.55);
+  }
+
+  html.dark.theme-horizon .q-btn.unanswered {
+    background-color: rgba(12, 58, 120, 0.42) !important;
+    color: #e6f0fc !important;
+    border-color: rgba(47, 143, 216, 0.35) !important;
+  }
+
+  html.dark.theme-horizon .q-btn.current {
+    outline-color: #EFC794;
+  }
+
+  html.dark.theme-horizon .kbd-hint {
+    background-color: #0A0D14 !important;
+    border-color: rgba(47, 143, 216, 0.45) !important;
+    color: #d6e8ff !important;
+  }
+
+  /* Semantic Azure / Sand Accents */
+  html.dark.theme-horizon .bg-blue-50,
+  html.dark.theme-horizon .bg-blue-50\/60,
+  html.dark.theme-horizon .bg-blue-50\/70,
+  html.dark.theme-horizon .bg-blue-100,
+  html.dark.theme-horizon .bg-sky-50,
+  html.dark.theme-horizon .bg-sky-100,
+  html.dark.theme-horizon .dark\:bg-blue-950\/60,
+  html.dark.theme-horizon .dark\:bg-sky-950\/60 {
+    background-color: rgba(47, 143, 216, 0.22) !important;
+  }
+
+  html.dark.theme-horizon .hover\:bg-blue-50:hover,
+  html.dark.theme-horizon .hover\:bg-blue-100:hover {
+    background-color: rgba(47, 143, 216, 0.34) !important;
+  }
+
+  html.dark.theme-horizon .text-blue-900,
+  html.dark.theme-horizon .text-blue-800,
+  html.dark.theme-horizon .text-blue-700,
+  html.dark.theme-horizon .text-blue-600,
+  html.dark.theme-horizon .text-blue-500,
+  html.dark.theme-horizon .text-\[\#0052cc\],
+  html.dark.theme-horizon .text-sky-800,
+  html.dark.theme-horizon .text-sky-700,
+  html.dark.theme-horizon .dark\:text-blue-300,
+  html.dark.theme-horizon .dark\:text-sky-300,
+  html.dark.theme-horizon .hover\:text-blue-800:hover,
+  html.dark.theme-horizon .hover\:text-blue-700:hover {
+    color: #9bd2ff !important;
+  }
+
+  html.dark.theme-horizon .border-blue-200,
+  html.dark.theme-horizon .border-blue-300,
+  html.dark.theme-horizon .border-sky-200,
+  html.dark.theme-horizon .dark\:border-blue-800\/60,
+  html.dark.theme-horizon .dark\:border-sky-800\/60 {
+    border-color: rgba(47, 143, 216, 0.45) !important;
+  }
+
+  html.dark.theme-horizon .bg-amber-50,
+  html.dark.theme-horizon .bg-amber-100,
+  html.dark.theme-horizon .bg-orange-50,
+  html.dark.theme-horizon .bg-orange-100,
+  html.dark.theme-horizon .dark\:bg-amber-900\/40,
+  html.dark.theme-horizon .dark\:bg-amber-950\/60,
+  html.dark.theme-horizon .dark\:bg-orange-950\/60 {
+    background-color: rgba(239, 199, 148, 0.20) !important;
+  }
+
+  html.dark.theme-horizon .text-amber-900,
+  html.dark.theme-horizon .text-amber-800,
+  html.dark.theme-horizon .text-amber-800\/80,
+  html.dark.theme-horizon .text-amber-700,
+  html.dark.theme-horizon .text-amber-600,
+  html.dark.theme-horizon .text-orange-800,
+  html.dark.theme-horizon .text-orange-700,
+  html.dark.theme-horizon .dark\:text-amber-300,
+  html.dark.theme-horizon .dark\:text-amber-400,
+  html.dark.theme-horizon .dark\:text-orange-300 {
+    color: #EFC794 !important;
+  }
+
+  html.dark.theme-horizon .border-amber-200,
+  html.dark.theme-horizon .border-amber-300,
+  html.dark.theme-horizon .border-orange-200,
+  html.dark.theme-horizon .dark\:border-amber-800\/60,
+  html.dark.theme-horizon .dark\:border-orange-800\/60 {
+    border-color: rgba(239, 199, 148, 0.42) !important;
+  }
+
+  html.dark.theme-horizon .cbt-rich-table {
+    background-color: #0A0D14 !important;
+    color: #f1f5f9 !important;
+  }
+  html.dark.theme-horizon .cbt-rich-table th,
+  html.dark.theme-horizon .cbt-rich-table td {
+    border-color: rgba(47, 143, 216, 0.35) !important;
+  }
+  html.dark.theme-horizon .cbt-rich-table thead th {
+    background-color: #0C3A78 !important;
+    color: #ffffff !important;
+  }
+  html.dark.theme-horizon .cbt-bagan-wrap {
+    background-color: #0A0D14 !important;
+    border-color: rgba(47, 143, 216, 0.35) !important;
+  }
+  html.dark.theme-horizon .cbt-wacana-card {
+    background: #0d1629 !important;
+    border-color: rgba(47, 143, 216, 0.38) !important;
+    border-left-color: #EFC794 !important;
+  }
+
+  html.dark.theme-horizon ::-webkit-scrollbar-track {
+    background: #0A0D14;
+  }
+  html.dark.theme-horizon ::-webkit-scrollbar-thumb {
+    background: #0C3A78;
+  }
+  html.dark.theme-horizon ::-webkit-scrollbar-thumb:hover {
+    background: #2F8FD8;
+  }
 }
 
 /* ==========================================================================
@@ -935,6 +1277,7 @@ html.dark .cbt-wacana-card {
   }
 
   html.dark body,
+  html.dark.theme-horizon body,
   body {
     background: #ffffff !important;
     background-image: none !important;
@@ -1506,6 +1849,11 @@ html.dark .cbt-wacana-card {
 
   html.dark .cbt-skeleton-bar {
     background: linear-gradient(100deg, #161d42 25%, #273370 50%, #161d42 75%);
+    background-size: 220% 100%;
+  }
+
+  html.dark.theme-horizon .cbt-skeleton-bar {
+    background: linear-gradient(100deg, #0A0D14 25%, #0C3A78 50%, #2F8FD8 75%);
     background-size: 220% 100%;
   }
 

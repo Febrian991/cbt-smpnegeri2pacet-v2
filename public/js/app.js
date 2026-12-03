@@ -729,27 +729,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // ===================== DARK MODE (MODE GELAP NYAMAN DI MATA) =====================
-  function applyDarkModeState(isDark) {
+  // ===================== TEMA TAMPILAN (TERANG • GELAP • HORIZON) =====================
+  function normalizeThemeMode(val) {
+    if (val === 'dark' || val === 'horizon') return val;
+    return 'light';
+  }
+
+  function getActiveThemeMode() {
     const htmlEl = document.documentElement;
-    if (isDark) htmlEl.classList.add('dark');
-    else htmlEl.classList.remove('dark');
+    if (htmlEl.classList.contains('theme-horizon')) return 'horizon';
+    if (htmlEl.classList.contains('dark')) return 'dark';
+    return 'light';
+  }
+
+  function applyDarkModeState(modeOrBool) {
+    const mode = typeof modeOrBool === 'boolean'
+      ? (modeOrBool ? 'dark' : 'light')
+      : normalizeThemeMode(modeOrBool);
+
+    const htmlEl = document.documentElement;
+    if (mode === 'horizon') {
+      htmlEl.classList.add('dark', 'theme-horizon');
+    } else if (mode === 'dark') {
+      htmlEl.classList.add('dark');
+      htmlEl.classList.remove('theme-horizon');
+    } else {
+      htmlEl.classList.remove('dark', 'theme-horizon');
+    }
 
     const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.setAttribute('content', isDark ? '#070817' : '#2563eb');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', mode === 'horizon' ? '#0A0D14' : (mode === 'dark' ? '#070817' : '#2563eb'));
+    }
 
     const sunSvg = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>';
     const moonSvg = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>';
+    const horizonSvg = '<span class="w-3.5 h-3.5 rounded-full inline-block border border-white/60 shadow-sm" style="background: linear-gradient(180deg, #0A0D14 0%, #0C3A78 33%, #2F8FD8 67%, #EFC794 100%);"></span>';
 
     const iconHeader = document.getElementById('darkModeIconHeader');
     const labelHeader = document.getElementById('darkModeLabelHeader');
     const iconLogin = document.getElementById('darkModeIconLogin');
     const labelLogin = document.getElementById('darkModeLabelLogin');
+    const btnHeader = document.getElementById('btnDarkModeHeader');
+    const btnLogin = document.getElementById('btnDarkModeLogin');
 
-    if (iconHeader) iconHeader.innerHTML = isDark ? sunSvg : moonSvg;
-    if (labelHeader) labelHeader.innerText = isDark ? 'Mode Terang' : 'Mode Gelap';
-    if (iconLogin) iconLogin.innerHTML = isDark ? sunSvg : moonSvg;
-    if (labelLogin) labelLogin.innerText = isDark ? 'Terang' : 'Gelap';
+    const nextIcon = mode === 'light' ? moonSvg : (mode === 'dark' ? horizonSvg : sunSvg);
+    const nextHeaderLabel = mode === 'light' ? 'Mode Gelap' : (mode === 'dark' ? 'Mode Horizon' : 'Mode Terang');
+    const nextLoginLabel = mode === 'light' ? 'Gelap' : (mode === 'dark' ? 'Horizon' : 'Terang');
+    const activeLabel = mode === 'light' ? 'Terang' : (mode === 'dark' ? 'Gelap' : 'Horizon');
+    const tooltip = `Tampilan aktif: ${activeLabel} (klik untuk ${nextHeaderLabel})`;
+
+    if (iconHeader) iconHeader.innerHTML = nextIcon;
+    if (labelHeader) labelHeader.innerText = nextHeaderLabel;
+    if (iconLogin) iconLogin.innerHTML = nextIcon;
+    if (labelLogin) labelLogin.innerText = nextLoginLabel;
+    if (btnHeader) btnHeader.title = tooltip;
+    if (btnLogin) btnLogin.title = tooltip;
 
     if (typeof refreshVisibleD3Charts === 'function') {
       refreshVisibleD3Charts();
@@ -757,24 +792,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function setupDarkMode() {
-    let isDark = false;
+    let savedMode = 'light';
     try {
-      isDark = localStorage.getItem('cbt_dark_mode') === 'dark';
+      savedMode = normalizeThemeMode(localStorage.getItem('cbt_dark_mode'));
     } catch (e) {}
-    applyDarkModeState(isDark);
+    applyDarkModeState(savedMode);
 
-    const toggleTheme = () => {
-      const nextDark = !document.documentElement.classList.contains('dark');
+    const cycleTheme = () => {
+      const current = getActiveThemeMode();
+      const nextMode = current === 'light' ? 'dark' : (current === 'dark' ? 'horizon' : 'light');
       try {
-        localStorage.setItem('cbt_dark_mode', nextDark ? 'dark' : 'light');
+        localStorage.setItem('cbt_dark_mode', nextMode);
       } catch (e) {}
-      applyDarkModeState(nextDark);
+      applyDarkModeState(nextMode);
     };
 
     const btnHeader = document.getElementById('btnDarkModeHeader');
     const btnLogin = document.getElementById('btnDarkModeLogin');
-    if (btnHeader) btnHeader.addEventListener('click', toggleTheme);
-    if (btnLogin) btnLogin.addEventListener('click', toggleTheme);
+    if (btnHeader) btnHeader.addEventListener('click', cycleTheme);
+    if (btnLogin) btnLogin.addEventListener('click', cycleTheme);
   }
 
   // ===================== SHORTCUT KEYBOARD =====================
@@ -2929,21 +2965,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const savedTab = localStorage.getItem('cbt_active_admin_tab') || 'tabDashboard';
         const allowedAdminTabs = ['tabDashboard', 'tabResults', 'tabMonitoring', 'tabSchedules', 'tabQuestions', 'tabStudents', 'tabTeachers', 'tabAdministration', 'tabSettings', 'tabDatabase', 'tabBackup'];
         switchAdminTab(allowedAdminTabs.includes(savedTab) ? savedTab : 'tabDashboard', { skipSkeleton: true });
-        if (window.supabaseSync && window.supabaseSync.lastCloudRestrictionMessage) {
-          const warnBanner = document.getElementById('adminEgressEarlyWarningBanner');
-          const warnTitle = document.getElementById('adminEgressWarningTitle');
-          const warnText = document.getElementById('adminEgressWarningText');
-          const warnIcon = document.getElementById('adminEgressWarningIcon');
-          if (warnBanner) {
-            warnBanner.className = 'rounded-2xl border p-3.5 sm:p-4 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 bg-rose-50 border-rose-300 text-rose-900';
-            if (warnIcon) warnIcon.innerText = '🚨';
-            if (warnTitle) warnTitle.innerText = 'Cloud Supabase Terkunci (exceed_egress_quota) — Mode Login Darurat Lokal Aktif';
-            if (warnText) warnText.innerText = 'Anda masuk menggunakan verifikasi lokal agar tetap bisa membuka Backup & Manajemen Database. Segera pindahkan Worker ke Cloudflare D1 atau ganti URL Project Supabase yang aktif.';
-          }
-        }
-        if (typeof refreshWorkerEgressMonitorUI === 'function') {
-          setTimeout(() => { refreshWorkerEgressMonitorUI(); }, 350);
-        }
+        const warnBanner = document.getElementById('adminEgressEarlyWarningBanner');
+        if (warnBanner) warnBanner.classList.add('hidden');
       }
       if (!isAdmin) {
         const warnBanner = document.getElementById('adminEgressEarlyWarningBanner');
@@ -3049,9 +3072,23 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getD3ThemeColors() {
+    const isHorizon = document.documentElement.classList.contains('theme-horizon');
     const isDark = document.documentElement.classList.contains('dark');
+    if (isHorizon) {
+      return {
+        isDark: true,
+        isHorizon: true,
+        axisText: '#dbeafe',
+        axisLine: 'rgba(47, 143, 216, 0.42)',
+        gridLine: 'rgba(47, 143, 216, 0.18)',
+        idealBg: 'rgba(47, 143, 216, 0.14)',
+        idealStroke: '#EFC794',
+        labelBg: '#0A0D14'
+      };
+    }
     return {
       isDark,
+      isHorizon: false,
       axisText: isDark ? '#c5cff5' : '#475569',
       axisLine: isDark ? 'rgba(139, 92, 246, 0.32)' : '#94a3b8',
       gridLine: isDark ? 'rgba(139, 92, 246, 0.16)' : '#e2e8f0',
@@ -3117,13 +3154,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (theme.isDark) {
       const defs = svg.append('defs');
-      const neonSpecs = [
-        { id: 'cbtNeonBar0', top: '#f4177b', bottom: '#ff6b52' },
-        { id: 'cbtNeonBar1', top: '#ec2f7a', bottom: '#fdbb2d' },
-        { id: 'cbtNeonBar2', top: '#ff6b52', bottom: '#fdbb2d' },
-        { id: 'cbtNeonBar3', top: '#9b2cf5', bottom: '#f4177b' },
-        { id: 'cbtNeonBar4', top: '#7b2ff7', bottom: '#f4177b' }
-      ];
+      const neonSpecs = theme.isHorizon
+        ? [
+            { id: 'cbtNeonBar0', top: '#EFC794', bottom: '#2F8FD8' },
+            { id: 'cbtNeonBar1', top: '#EFC794', bottom: '#0C3A78' },
+            { id: 'cbtNeonBar2', top: '#2F8FD8', bottom: '#EFC794' },
+            { id: 'cbtNeonBar3', top: '#2F8FD8', bottom: '#0C3A78' },
+            { id: 'cbtNeonBar4', top: '#0C3A78', bottom: '#0A0D14' }
+          ]
+        : [
+            { id: 'cbtNeonBar0', top: '#f4177b', bottom: '#ff6b52' },
+            { id: 'cbtNeonBar1', top: '#ec2f7a', bottom: '#fdbb2d' },
+            { id: 'cbtNeonBar2', top: '#ff6b52', bottom: '#fdbb2d' },
+            { id: 'cbtNeonBar3', top: '#9b2cf5', bottom: '#f4177b' },
+            { id: 'cbtNeonBar4', top: '#7b2ff7', bottom: '#f4177b' }
+          ];
       neonSpecs.forEach(spec => {
         const lg = defs.append('linearGradient')
           .attr('id', spec.id)
@@ -11077,12 +11122,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const prevHtml = btnDownloadCardsPdf.innerHTML;
       btnDownloadCardsPdf.disabled = true;
       if (btnDownloadCardsPerClassPdf) btnDownloadCardsPerClassPdf.disabled = true;
-      btnDownloadCardsPdf.innerHTML = '<span>⏳ Membuat PDF Semua...</span>';
+      btnDownloadCardsPdf.innerHTML = '<span>⏳ Menyiapkan PDF...</span>';
       try {
         await window.studentManager.downloadCardsPdf(students, window.examEngine.config.examTitle, {
           classLabel: "",
           groupByRoom: rooms.length > 0,
-          groupByClass: rooms.length === 0
+          groupByClass: rooms.length === 0,
+          onPageProgress: (done, total) => {
+            const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+            btnDownloadCardsPdf.innerHTML = `<span>⏳ Lembar ${done}/${total} (${pct}%)</span>`;
+          }
         });
         closeCardPreviewModal();
       } finally {
@@ -11503,9 +11552,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const prevHtml = btnDownloadDeskCardsPdf.innerHTML;
       btnDownloadDeskCardsPdf.disabled = true;
       if (btnDownloadDeskCardsPerGroupPdf) btnDownloadDeskCardsPerGroupPdf.disabled = true;
-      btnDownloadDeskCardsPdf.innerHTML = '<span>⏳ Membuat PDF...</span>';
+      btnDownloadDeskCardsPdf.innerHTML = '<span>⏳ Menyiapkan PDF...</span>';
       try {
-        await window.studentManager.downloadDeskCardsPdf(students, opts);
+        await window.studentManager.downloadDeskCardsPdf(students, {
+          ...opts,
+          onPageProgress: (done, total) => {
+            const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+            btnDownloadDeskCardsPdf.innerHTML = `<span>⏳ Lembar ${done}/${total} (${pct}%)</span>`;
+          }
+        });
         closeDeskCardPreviewModal();
       } finally {
         btnDownloadDeskCardsPdf.disabled = false;
@@ -12028,11 +12083,32 @@ document.addEventListener('DOMContentLoaded', () => {
       const students = getFilteredFullCardStudents();
       const opts = getFullCardExportOptions();
       const prevHtml = btnDownloadFullCardsPdf.innerHTML;
+      const statusEl = document.getElementById('fullCardDownloadStatusNote');
       btnDownloadFullCardsPdf.disabled = true;
       if (btnDownloadFullCardsPerRoomPdf) btnDownloadFullCardsPerRoomPdf.disabled = true;
-      btnDownloadFullCardsPdf.innerHTML = '<span>⏳ Membuat PDF...</span>';
+      btnDownloadFullCardsPdf.innerHTML = '<span>⏳ Menyiapkan PDF...</span>';
+      if (statusEl) {
+        statusEl.className = 'px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 font-bold text-[11px]';
+        statusEl.innerText = '⏳ Memproses PDF — mohon tunggu di halaman ini (ingin 2 detik? Klik Cetak Sekarang → Simpan sebagai PDF)';
+      }
       try {
-        await window.studentManager.downloadParticipantCards16x21Pdf(students, fmt, opts);
+        await window.studentManager.downloadParticipantCards16x21Pdf(students, fmt, {
+          ...opts,
+          onPageProgress: (done, total) => {
+            const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+            btnDownloadFullCardsPdf.innerHTML = `<span>⏳ Lembar ${done}/${total} (${pct}%)</span>`;
+            if (statusEl) {
+              statusEl.innerText = `⏳ Memproses Lembar ${done} / ${total} (${pct}%) — jangan tutup tab ini hingga unduhan dimulai`;
+            }
+          }
+        });
+        if (statusEl) {
+          statusEl.className = 'px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px]';
+          statusEl.innerText = '✅ PDF selesai dibuat & mulai diunduh browser!';
+          setTimeout(() => {
+            if (statusEl) statusEl.className = 'hidden';
+          }, 5000);
+        }
       } finally {
         btnDownloadFullCardsPdf.disabled = false;
         if (btnDownloadFullCardsPerRoomPdf) btnDownloadFullCardsPerRoomPdf.disabled = false;
@@ -12048,6 +12124,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const opts = getFullCardExportOptions();
       const allStudents = window.studentManager.getAllStudents();
       const rooms = typeof window.studentManager.getAllRooms === 'function' ? window.studentManager.getAllRooms() : [];
+      const statusEl = document.getElementById('fullCardDownloadStatusNote');
 
       if (selectedFilter === 'ALL' && rooms.length > 1) {
         if (!confirm(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`)) {
@@ -12060,17 +12137,40 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         if (selectedFilter !== 'ALL') {
           const students = getFilteredFullCardStudents();
-          btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ Membuat PDF...</span>`;
-          await window.studentManager.downloadParticipantCards16x21Pdf(students, fmt, { ...opts, separatePagePerRoom: false });
+          btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ Menyiapkan PDF...</span>`;
+          await window.studentManager.downloadParticipantCards16x21Pdf(students, fmt, {
+            ...opts,
+            separatePagePerRoom: false,
+            onPageProgress: (done, total) => {
+              const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+              btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ Lembar ${done}/${total} (${pct}%)</span>`;
+              if (statusEl) {
+                statusEl.className = 'px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 font-bold text-[11px]';
+                statusEl.innerText = `⏳ Memproses Lembar ${done}/${total} (${pct}%)...`;
+              }
+            }
+          });
         } else {
           await window.studentManager.downloadParticipantCards16x21PerRoomSeparatePdfs(
             allStudents,
             fmt,
             opts,
-            (done, total, rm) => {
-              btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ PDF ${done}/${total} (${escapeHtmlSafe(rm)})...</span>`;
+            (done, total, rm, pageDone, pageTotal) => {
+              const subNote = (pageDone && pageTotal) ? ` • ${pageDone}/${pageTotal}` : '';
+              btnDownloadFullCardsPerRoomPdf.innerHTML = `<span>⏳ PDF ${done}/${total} (${escapeHtmlSafe(rm)}${subNote})</span>`;
+              if (statusEl) {
+                statusEl.className = 'px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 font-bold text-[11px]';
+                statusEl.innerText = `⏳ Ruang ${done}/${total} (${rm})${subNote} — jangan tutup tab ini`;
+              }
             }
           );
+        }
+        if (statusEl) {
+          statusEl.className = 'px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px]';
+          statusEl.innerText = '✅ PDF selesai dibuat & mulai diunduh browser!';
+          setTimeout(() => {
+            if (statusEl) statusEl.className = 'hidden';
+          }, 5000);
         }
       } finally {
         btnDownloadFullCardsPerRoomPdf.disabled = false;
@@ -15077,10 +15177,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const cfg = window.supabaseSync.getConfig();
     const urlEl = document.getElementById('cfgSupabaseUrl');
     const keyEl = document.getElementById('cfgSupabaseKey');
-    const fbEl = document.getElementById('cfgSupabaseFallbackUrl');
     if (urlEl) urlEl.value = cfg.supabaseUrl || '';
     if (keyEl) keyEl.value = cfg.supabaseKey || '';
-    if (fbEl) fbEl.value = cfg.fallbackUrl || '';
     updateCloudBadge();
   }
 
@@ -15126,7 +15224,7 @@ document.addEventListener('DOMContentLoaded', () => {
       badge.className = 'px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold';
       badge.innerText = 'Belum Terhubung';
       banner.className = 'mt-3 p-3 rounded-2xl text-xs leading-relaxed bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
-      banner.innerHTML = 'Masukkan <strong>Supabase Project URL</strong> dan <strong>Anon Public API Key</strong> terlebih dahulu, lalu simpan konfigurasi untuk mengecek status 6 tabel khusus.';
+      banner.innerHTML = 'Masukkan <strong>URL Endpoint Database</strong> (<code>/api/supabase-proxy</code>) dan <strong>Kunci Gateway Internal</strong> terlebih dahulu, lalu klik Simpan untuk mengecek status 6 tabel PostgreSQL.';
       grid.innerHTML = '';
       return null;
     }
@@ -15139,7 +15237,7 @@ document.addEventListener('DOMContentLoaded', () => {
       badge.className = 'px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[10px] font-bold';
       badge.innerText = 'Gagal Mengecek';
       banner.className = 'mt-3 p-3 rounded-2xl text-xs leading-relaxed bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800';
-      banner.innerHTML = `<strong>Gagal memeriksa database Supabase:</strong> ${escapeHtmlSafe(health?.message || 'Periksa koneksi internet serta URL/Key Supabase Anda.')}`;
+      banner.innerHTML = `<strong>Gagal memeriksa database PostgreSQL VPSMurah:</strong> ${escapeHtmlSafe(health?.message || 'Periksa koneksi internet serta endpoint /api/supabase-proxy di server VPS Anda.')}`;
       return health;
     }
 
@@ -15150,17 +15248,17 @@ document.addEventListener('DOMContentLoaded', () => {
       badge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold';
       badge.innerText = `✅ ${readyCount}/${totalTables} Tabel + RPC Optimal`;
       banner.className = 'mt-3 p-3 rounded-2xl text-xs leading-relaxed bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800';
-      banner.innerHTML = '<strong>🚀 Database Sudah Optimal untuk 250 Siswa Serentak!</strong> Semua 6 tabel khusus (termasuk brankas kunci &amp; brankas token server) serta validasi server-side sudah aktif &amp; terkunci aman.';
+      banner.innerHTML = '<strong>🚀 Database PostgreSQL VPSMurah Sudah Optimal untuk 250 Siswa Serentak!</strong> Semua 6 tabel khusus (termasuk brankas kunci &amp; brankas token server) serta validasi server-side sudah aktif &amp; terkunci aman.';
     } else if (health.allDedicatedTablesReady && (!health.rpcReady || !health.tokenRpcReady || health.classMatcherFixed === false)) {
       badge.className = 'px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[10px] font-bold';
       badge.innerText = `⚡ ${readyCount}/${totalTables} Tabel Aktif (Perbarui SQL RPC)`;
       banner.className = 'mt-3 p-3 rounded-2xl text-xs leading-relaxed bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800';
-      banner.innerHTML = `<strong>Semua ${totalTables} tabel sudah ada</strong>, namun fungsi server (RPC validasi token / pencocokan kelas VII–IX) belum versi terbaru. Klik <strong>📋 Salin Script SQL Optimal</strong> lalu jalankan (<strong>Run</strong>) di <em>SQL Editor</em> Supabase untuk pembaruan lengkap.`;
+      banner.innerHTML = `<strong>Semua ${totalTables} tabel sudah ada</strong>, namun fungsi server (RPC validasi token / pencocokan kelas VII–IX) belum versi terbaru. Klik <strong>⚡ Uji Koneksi Database</strong> agar schema PostgreSQL otomatis diperbarui.`;
     } else {
       badge.className = 'px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[10px] font-bold';
       badge.innerText = `⚠️ Mode Fallback (${health.missingTables.length} Tabel Belum Ada)`;
       banner.className = 'mt-3 p-3 rounded-2xl text-xs leading-relaxed bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800';
-      banner.innerHTML = `<strong>⚠️ Masih perlu pembaruan tabel khusus</strong> (tabel berikut belum dibuat: <code>${escapeHtmlSafe(health.missingTables.join(', ') || '-')}</code>).<br>Agar brankas token server &amp; ujian serentak <strong>250 siswa</strong> aman optimal: klik <strong>📋 Salin Script SQL Optimal</strong> → Paste &amp; klik <strong>Run</strong> di menu <em>SQL Editor</em> Supabase → lalu klik <strong>🚀 Pindahkan &amp; Sinkronkan Data ke Tabel Khusus</strong>.`;
+      banner.innerHTML = `<strong>⚠️ Masih perlu inisialisasi tabel khusus PostgreSQL</strong> (tabel berikut belum dibuat: <code>${escapeHtmlSafe(health.missingTables.join(', ') || '-')}</code>).<br>Klik <strong>⚡ Uji Koneksi Database</strong> untuk membuat tabel otomatis, lalu klik <strong>🚀 Pindahkan &amp; Sinkronkan Data ke Tabel Khusus</strong>.`;
     }
 
     const cards = (health.tables || []).map(tbl => {
@@ -15206,199 +15304,7 @@ document.addEventListener('DOMContentLoaded', () => {
     `);
 
     grid.innerHTML = cards.join('');
-    refreshWorkerEgressMonitorUI(targetUrl);
     return health;
-  }
-
-  function renderWorkerEgressStatsUI(stats) {
-    const warnBanner = document.getElementById('adminEgressEarlyWarningBanner');
-    const warnTitle = document.getElementById('adminEgressWarningTitle');
-    const warnText = document.getElementById('adminEgressWarningText');
-    const warnIcon = document.getElementById('adminEgressWarningIcon');
-    const badge = document.getElementById('workerEgressStatusBadge');
-    const body = document.getElementById('workerEgressMonitorBody');
-
-    const isAdmin = Boolean(window.cbtAdmin && typeof window.cbtAdmin.isSuperAdminUser === 'function' && window.cbtAdmin.isSuperAdminUser());
-
-    const cloudRestrictedMsg = (window.supabaseSync && window.supabaseSync.lastCloudRestrictionMessage) || '';
-
-    if (!stats || !stats.supported) {
-      if (warnBanner) {
-        if (isAdmin && cloudRestrictedMsg) {
-          warnBanner.className = 'rounded-2xl border p-3.5 sm:p-4 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 bg-rose-50 border-rose-300 text-rose-900';
-          if (warnIcon) warnIcon.innerText = '🚨';
-          if (warnTitle) warnTitle.innerText = 'Cloud Supabase Terkunci (exceed_egress_quota) — Mode Login Darurat Lokal Aktif';
-          if (warnText) warnText.innerText = 'Database Supabase sedang dibatasi kuota egress. Segera buka menu Manajemen Database untuk beralih ke Cloudflare D1 atau ganti ke project aktif.';
-        } else {
-          warnBanner.classList.add('hidden');
-        }
-      }
-      if (badge) {
-        badge.className = 'px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold';
-        badge.innerText = stats && stats.reason === 'not_proxy' ? 'Non-Worker' : 'Pelacak Belum Aktif';
-      }
-      if (body) {
-        body.innerHTML = stats && stats.reason === 'not_proxy'
-          ? '<p class="text-slate-500">URL Cloud saat ini mengarah langsung ke Supabase (belum lewat Cloudflare Worker).</p>'
-          : '<p class="text-slate-500">Endpoint <code>/__cbt-egress-stats</code> belum tersedia di Worker. Pasang script pelacak egress di Cloudflare Worker Anda lalu klik <strong>🔄 Cek Kuota Egress</strong>.</p>';
-      }
-      return;
-    }
-
-    const pct = Math.max(0, Number(stats.percentUsed || 0));
-    const barPct = Math.min(100, pct);
-    const status = String(stats.status || 'OK').toUpperCase();
-
-    if (warnBanner && isAdmin) {
-      if (status === 'EXCEEDED' || status === 'CRITICAL') {
-        warnBanner.className = 'rounded-2xl border p-3.5 sm:p-4 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 bg-rose-50 border-rose-300 text-rose-900';
-        if (warnIcon) warnIcon.innerText = '🚨';
-        if (warnTitle) warnTitle.innerText = status === 'EXCEEDED' ? 'Kuota Egress Supabase Terlampaui!' : 'Peringatan Kritis Kuota Egress Supabase';
-        if (warnText) warnText.innerText = stats.warningMessage || `Pemakaian mencapai ${pct}% (${stats.egressMB} MB dari ${stats.quotaGB || 5} GB).`;
-      } else if (status === 'WARNING') {
-        warnBanner.className = 'rounded-2xl border p-3.5 sm:p-4 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 bg-amber-50 border-amber-300 text-amber-900';
-        if (warnIcon) warnIcon.innerText = '⚠️';
-        if (warnTitle) warnTitle.innerText = 'Peringatan Dini Kuota Egress Supabase';
-        if (warnText) warnText.innerText = stats.warningMessage || `Pemakaian mencapai ${pct}% (${stats.egressMB} MB dari ${stats.quotaGB || 5} GB).`;
-      } else {
-        warnBanner.classList.add('hidden');
-      }
-    } else if (warnBanner) {
-      warnBanner.classList.add('hidden');
-    }
-
-    if (badge) {
-      if (status === 'EXCEEDED' || status === 'CRITICAL') {
-        badge.className = 'px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold';
-        badge.innerText = `${status === 'EXCEEDED' ? '🚨 Penuh' : '🚨 Kritis'} (${pct}%)`;
-      } else if (status === 'WARNING') {
-        badge.className = 'px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold';
-        badge.innerText = `⚠️ Peringatan (${pct}%)`;
-      } else {
-        badge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold';
-        badge.innerText = `✅ Aman (${pct}%)`;
-      }
-    }
-
-    if (body) {
-      const barColor = (status === 'EXCEEDED' || status === 'CRITICAL')
-        ? 'bg-rose-600'
-        : (status === 'WARNING' ? 'bg-amber-500' : 'bg-emerald-600');
-      const warnBox = stats.warningMessage
-        ? `<div class="p-2.5 rounded-xl border ${status === 'WARNING' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'} font-semibold">${escapeHtmlSafe(stats.warningMessage)}</div>`
-        : '';
-      const epRows = Array.isArray(stats.topEndpoints) && stats.topEndpoints.length > 0
-        ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">${stats.topEndpoints.map(ep => `
-            <div class="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
-              <span class="font-mono text-slate-700 truncate">${escapeHtmlSafe(ep.name)}</span>
-              <span class="font-bold text-slate-900 shrink-0">${ep.egressMB} MB <span class="text-emerald-700 font-semibold">(hemat ${ep.savedMB} MB)</span></span>
-            </div>
-          `).join('')}</div>`
-        : '';
-
-      body.innerHTML = `
-        ${warnBox}
-        <div class="space-y-1.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span class="font-bold text-slate-800">Terpakai: ${stats.egressMB} MB / ${stats.quotaMB} MB (${pct}%)</span>
-            <span class="text-[11px] text-slate-500">Periode: ${escapeHtmlSafe(String(stats.billingWindow || '-').replace('_to_', ' s/d '))}</span>
-          </div>
-          <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
-            <div class="h-full ${barColor} transition-all" style="width:${barPct}%"></div>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-            <p class="text-slate-500">Egress ke Supabase</p>
-            <p class="font-extrabold text-slate-900 text-xs mt-0.5">${stats.egressMB} MB</p>
-          </div>
-          <div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
-            <p class="text-emerald-700">Dihemat Cache CF</p>
-            <p class="font-extrabold text-emerald-900 text-xs mt-0.5">${stats.savedMB} MB</p>
-          </div>
-          <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
-            <p class="text-indigo-700">Rasio Cache Hit</p>
-            <p class="font-extrabold text-indigo-900 text-xs mt-0.5">${stats.cacheHitRatePct || 0}% (${stats.cacheHits || 0} hit)</p>
-          </div>
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-            <p class="text-slate-500">Penyimpanan Counter</p>
-            <p class="font-extrabold text-slate-800 text-xs mt-0.5">${escapeHtmlSafe(stats.persistentBackend || 'worker-memory')}</p>
-          </div>
-        </div>
-        ${epRows}
-      `;
-    }
-  }
-
-  async function refreshWorkerEgressMonitorUI(urlOverride = null) {
-    if (!window.supabaseSync || typeof window.supabaseSync.fetchWorkerEgressStats !== 'function') {
-      return null;
-    }
-    const inputUrl = document.getElementById('cfgSupabaseUrl')?.value?.trim() || '';
-    const inputFbUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
-    const targetUrl = String(urlOverride || inputUrl || window.supabaseSync.config?.supabaseUrl || '').trim();
-    const targetFallbackUrl = String(inputFbUrl || window.supabaseSync.config?.fallbackUrl || '').trim();
-    const stats = await window.supabaseSync.fetchWorkerEgressStats(targetUrl, targetFallbackUrl);
-    renderWorkerEgressStatsUI(stats);
-    return stats;
-  }
-
-  const btnRefreshWorkerEgress = document.getElementById('btnRefreshWorkerEgress');
-  if (btnRefreshWorkerEgress) {
-    btnRefreshWorkerEgress.addEventListener('click', async () => {
-      btnRefreshWorkerEgress.disabled = true;
-      btnRefreshWorkerEgress.innerText = '⏳ Mengecek...';
-      await refreshWorkerEgressMonitorUI();
-      btnRefreshWorkerEgress.disabled = false;
-      btnRefreshWorkerEgress.innerText = '🔄 Cek Kuota Egress';
-    });
-  }
-
-  const btnCalibrateWorkerEgress = document.getElementById('btnCalibrateWorkerEgress');
-  const workerEgressCalibrateBox = document.getElementById('workerEgressCalibrateBox');
-  const inputWorkerEgressInitialMb = document.getElementById('inputWorkerEgressInitialMb');
-  const btnSaveWorkerEgressInitialMb = document.getElementById('btnSaveWorkerEgressInitialMb');
-  const btnCancelWorkerEgressInitialMb = document.getElementById('btnCancelWorkerEgressInitialMb');
-  const workerEgressActionMsg = document.getElementById('workerEgressActionMsg');
-
-  if (btnCalibrateWorkerEgress && workerEgressCalibrateBox) {
-    btnCalibrateWorkerEgress.addEventListener('click', () => {
-      workerEgressCalibrateBox.classList.toggle('hidden');
-      if (!workerEgressCalibrateBox.classList.contains('hidden') && inputWorkerEgressInitialMb) {
-        inputWorkerEgressInitialMb.focus();
-      }
-    });
-  }
-  if (btnCancelWorkerEgressInitialMb && workerEgressCalibrateBox) {
-    btnCancelWorkerEgressInitialMb.addEventListener('click', () => {
-      workerEgressCalibrateBox.classList.add('hidden');
-    });
-  }
-  if (btnSaveWorkerEgressInitialMb) {
-    btnSaveWorkerEgressInitialMb.addEventListener('click', async () => {
-      const mbVal = Math.max(0, Number(inputWorkerEgressInitialMb?.value || 0));
-      const res = await window.supabaseSync.calibrateWorkerEgress('set_initial_mb', mbVal);
-      if (workerEgressCalibrateBox) workerEgressCalibrateBox.classList.add('hidden');
-      if (res && res.supported) {
-        renderWorkerEgressStatsUI(res);
-        if (workerEgressActionMsg) workerEgressActionMsg.innerText = `Kalibrasi tersimpan (${mbVal} MB).`;
-      } else if (workerEgressActionMsg) {
-        workerEgressActionMsg.innerText = 'Pelacak egress belum aktif di Worker.';
-      }
-    });
-  }
-
-  const btnResetWorkerEgress = document.getElementById('btnResetWorkerEgress');
-  if (btnResetWorkerEgress) {
-    btnResetWorkerEgress.addEventListener('click', async () => {
-      const res = await window.supabaseSync.calibrateWorkerEgress('reset', 0);
-      if (res && res.supported) {
-        renderWorkerEgressStatsUI(res);
-        if (workerEgressActionMsg) workerEgressActionMsg.innerText = 'Counter periode ini direset ke 0 MB.';
-      } else if (workerEgressActionMsg) {
-        workerEgressActionMsg.innerText = 'Pelacak egress belum aktif di Worker.';
-      }
-    });
   }
 
   async function loadSupabaseSchemaSqlText() {
@@ -15416,20 +15322,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const urlInputEl = document.getElementById('cfgSupabaseUrl');
       const url = urlInputEl ? urlInputEl.value.trim() : '';
       const key = document.getElementById('cfgSupabaseKey').value.trim();
-      const fallbackUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
 
       if (/^postgres(ql)?:\/\//i.test(url)) {
         alert(
           "Alamat postgresql://... (Connection String VPSMurah) BUKAN dimasukkan ke kolom ini.\n\n" +
-          "Masukkan URI postgresql://... tersebut di Vercel Dashboard → Environment Variables (nama: CBT_DATABASE_URL) lalu Redeploy.\n" +
-          "Untuk kolom ini, klik tombol '🐘 Pakai Jalur Vercel + PostgreSQL' terlebih dahulu."
+          "URI postgresql://... dipasang di file /var/www/cbt/.env (variabel CBT_DATABASE_URL) pada server VPSMurah Anda.\n" +
+          "Untuk kolom ini, klik tombol '🐘 Pakai Jalur Server VPSMurah' terlebih dahulu."
         );
         return;
       }
 
-      const savedOk = window.supabaseSync.saveConfig(url, key, fallbackUrl);
+      const savedOk = window.supabaseSync.saveConfig(url, key, '');
       if (!savedOk) {
-        alert("Format URL Koneksi Utama tidak valid.");
+        alert("Format URL Endpoint Database tidak valid.");
         return;
       }
       const normalizedActiveUrl = window.supabaseSync.getConfig().supabaseUrl;
@@ -15448,20 +15353,20 @@ document.addEventListener('DOMContentLoaded', () => {
       if (res && res.blockedBySafetyGuard) {
         const wantPull = confirm(
           `${res.message}\n\n` +
-          `Konfigurasi URL Cloud sudah disimpan.\n\n` +
-          `Klik OK untuk MENGAMBIL data asli dari Cloud PostgreSQL ke perangkat ini (Disarankan), atau klik Batal jika hanya ingin menyimpan URL tanpa menyentuh data Cloud.`
+          `Konfigurasi URL Server sudah disimpan.\n\n` +
+          `Klik OK untuk MENGAMBIL data asli dari PostgreSQL VPSMurah ke perangkat ini (Disarankan), atau klik Batal jika hanya ingin menyimpan URL tanpa menyentuh data server.`
         );
         if (wantPull) {
           const pulled = await syncFromCloud(true);
           if (pulled) {
-            alert("Berhasil! Data terbaru dari Cloud PostgreSQL sudah ditarik ke perangkat ini.");
+            alert("Berhasil! Data terbaru dari PostgreSQL VPSMurah sudah ditarik ke perangkat ini.");
           }
         }
       } else if (res.success) {
-        alert("Konfigurasi Cloud disimpan & seluruh data sekolah (Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke Database Cloud!");
+        alert("Konfigurasi disimpan & seluruh data sekolah (Token, Jadwal, Kop/Logo, Soal, Siswa, Guru) berhasil disinkronkan ke PostgreSQL VPSMurah!");
       } else {
-        const failReason = res && res.message ? res.message : "Gagal mengirim data ke Cloud. Klik '⚡ Uji Koneksi Cloud' untuk mengecek status koneksi & CBT_DATABASE_URL di Vercel.";
-        alert("Konfigurasi URL disimpan secara lokal, tetapi sinkronisasi ke Cloud belum berhasil:\n\n" + failReason);
+        const failReason = res && res.message ? res.message : "Gagal mengirim data ke server. Klik '⚡ Uji Koneksi Database' untuk mengecek status koneksi PostgreSQL VPSMurah.";
+        alert("Konfigurasi URL disimpan secara lokal, tetapi sinkronisasi ke server belum berhasil:\n\n" + failReason);
       }
     });
   }
@@ -15470,28 +15375,28 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnPullFromCloud) {
     btnPullFromCloud.addEventListener('click', async () => {
       if (!window.supabaseSync || !window.supabaseSync.isCloudConfigured()) {
-        alert("Supabase Cloud belum aktif.");
+        alert("Koneksi database server belum aktif.");
         return;
       }
       btnPullFromCloud.disabled = true;
-      btnPullFromCloud.innerText = "Mengambil dari Cloud...";
+      btnPullFromCloud.innerText = "Mengambil dari Server...";
       const pulled = await syncFromCloud(true);
       btnPullFromCloud.disabled = false;
-      btnPullFromCloud.innerText = "⬇️ Ambil Data dari Cloud";
+      btnPullFromCloud.innerText = "⬇️ Ambil Data dari Server";
       if (pulled) {
-        alert("Sukses! Data terbaru (Pengaturan/Token, Kop/Logo, Jadwal, Soal, Siswa, Guru) berhasil diambil dari Cloud ke perangkat ini.");
+        alert("Sukses! Data terbaru (Pengaturan/Token, Kop/Logo, Jadwal, Soal, Siswa, Guru) berhasil diambil dari server PostgreSQL ke perangkat ini.");
       } else {
-        alert("Belum ada data tersimpan di Cloud atau koneksi gagal. Silakan klik '☁️ Kirim Semua Data ke Cloud' dari laptop utama Anda terlebih dahulu.");
+        alert("Belum ada data tersimpan di server atau koneksi gagal. Silakan klik '☁️ Kirim Semua Data ke Server' dari laptop utama Anda terlebih dahulu.");
       }
     });
   }
 
-  async function runProtectedPushAll(triggerLabel = 'Kirim Semua Data ke Cloud') {
+  async function runProtectedPushAll(triggerLabel = 'Kirim Semua Data ke Server') {
     let res = await window.supabaseSync.pushAllSchoolState();
     if (res && res.blockedBySafetyGuard) {
       const wantPullInstead = confirm(
         `🛡️ ${res.message}\n\n` +
-        `Klik OK untuk AMBIL data dari Cloud PostgreSQL ke browser ini (AMAN, Disarankan),\n` +
+        `Klik OK untuk AMBIL data dari PostgreSQL VPSMurah ke browser ini (AMAN, Disarankan),\n` +
         `atau klik Batal untuk opsi lanjutan.`
       );
       if (wantPullInstead) {
@@ -15500,8 +15405,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const forceOverride = confirm(
         `⚠️ KONFIRMASI TIMPA PAKSA (${triggerLabel}):\n\n` +
-        `Apakah Anda 100% yakin ingin MENIMPA data di Cloud PostgreSQL ` +
-        `(Siswa Cloud: ${res.cloudCounts?.students ?? 0}, Soal Cloud: ${res.cloudCounts?.questions ?? 0}) ` +
+        `Apakah Anda 100% yakin ingin MENIMPA data di PostgreSQL VPSMurah ` +
+        `(Siswa Server: ${res.cloudCounts?.students ?? 0}, Soal Server: ${res.cloudCounts?.questions ?? 0}) ` +
         `dengan data dari browser ini (Siswa Browser: ${res.localCounts?.students ?? 0}, Soal Browser: ${res.localCounts?.questions ?? 0})?\n\n` +
         `Klik Cancel/Batal jika ragu!`
       );
@@ -15517,26 +15422,26 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnPushAllToCloud) {
     btnPushAllToCloud.addEventListener('click', async () => {
       if (!window.supabaseSync || !window.supabaseSync.isCloudConfigured()) {
-        alert("Supabase Cloud belum aktif. Simpan URL dan Anon Key terlebih dahulu.");
+        alert("Koneksi database server belum aktif. Simpan URL Endpoint dan Kunci Gateway terlebih dahulu.");
         return;
       }
       btnPushAllToCloud.disabled = true;
       btnPushAllToCloud.innerText = "Memeriksa & Mengirim...";
-      const res = await runProtectedPushAll('Kirim Semua Data ke Cloud');
+      const res = await runProtectedPushAll('Kirim Semua Data ke Server');
       btnPushAllToCloud.disabled = false;
-      btnPushAllToCloud.innerText = "☁️ Kirim Semua Data ke Cloud";
+      btnPushAllToCloud.innerText = "☁️ Kirim Semua Data ke Server";
       refreshSupabaseTablesHealthUI();
       if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
       if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
       if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
       if (res && res.pulledInstead) {
-        alert(res.pulled ? "Data dari Cloud PostgreSQL berhasil diambil ke browser ini." : "Gagal mengambil data dari Cloud.");
+        alert(res.pulled ? "Data dari PostgreSQL VPSMurah berhasil diambil ke browser ini." : "Gagal mengambil data dari server.");
       } else if (res && res.cancelled) {
         return;
       } else if (res && res.success) {
-        alert(`Sukses! ${res.count} kelompok data (Pengaturan/Token, Identitas/Logo, Jadwal, Bank Soal, Siswa, Guru) telah dikirim ke Cloud dan langsung terbaca di semua HP & Laptop.`);
+        alert(`Sukses! ${res.count} kelompok data (Pengaturan/Token, Identitas/Logo, Jadwal, Bank Soal, Siswa, Guru) telah dikirim ke server PostgreSQL dan langsung terbaca di semua HP & Laptop.`);
       } else {
-        alert("Gagal mengirim data ke Cloud: " + ((res && res.message) || "Periksa koneksi internet Anda."));
+        alert("Gagal mengirim data ke server: " + ((res && res.message) || "Periksa koneksi internet Anda."));
       }
     });
   }
@@ -15547,16 +15452,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const urlEl = document.getElementById('cfgSupabaseUrl');
       const url = urlEl ? urlEl.value.trim() : '';
       const key = document.getElementById('cfgSupabaseKey').value.trim();
-      const fallbackUrl = document.getElementById('cfgSupabaseFallbackUrl')?.value?.trim() || '';
       btnTestSupabase.disabled = true;
       btnTestSupabase.innerText = "Menguji koneksi...";
-      const res = await window.supabaseSync.testConnection(url, key, fallbackUrl);
+      const res = await window.supabaseSync.testConnection(url, key, '');
       if (res && res.normalizedUrl && urlEl) {
         urlEl.value = res.normalizedUrl;
       }
       const effectiveUrl = (res && res.normalizedUrl) ? res.normalizedUrl : url;
       btnTestSupabase.disabled = false;
-      btnTestSupabase.innerText = "⚡ Uji Koneksi Cloud";
+      btnTestSupabase.innerText = "⚡ Uji Koneksi Database";
       await refreshSupabaseTablesHealthUI(effectiveUrl, key);
       updateCloudBadge();
       setTimeout(() => alert(res.message), 30);
@@ -15611,12 +15515,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (copied) {
-          alert("✅ Script SQL Optimal berhasil disalin ke Clipboard!\n\nLangkah selanjutnya:\n1. Buka Dashboard Supabase Anda → menu 'SQL Editor' → '+ New query'\n2. Paste (Ctrl+V) script SQL yang barusan disalin\n3. Klik tombol 'Run'\n4. Kembali ke aplikasi ini, lalu klik '🚀 Pindahkan & Sinkronkan Data ke Tabel Khusus'.");
+          alert("✅ Script SQL PostgreSQL berhasil disalin ke Clipboard!\n\nCatatan: Tabel otomatis terpasang di PostgreSQL VPSMurah pada koneksi pertama. Script ini disediakan jika Anda ingin menjalankannya secara manual di PostgreSQL VPSMurah.");
         } else {
-          alert("Script SQL sudah ditampilkan di kotak di bawah tombol.\nSilakan tekan Ctrl+A lalu Ctrl+C pada kotak teks tersebut, kemudian Paste & Run di SQL Editor Supabase.");
+          alert("Script SQL PostgreSQL sudah ditampilkan di kotak di bawah tombol.\nSilakan tekan Ctrl+A lalu Ctrl+C pada kotak teks tersebut.");
         }
       } catch (err) {
-        alert("Gagal memuat file supabase-schema.sql: " + (err.message || err));
+        alert("Gagal memuat file postgres-schema.sql: " + (err.message || err));
       } finally {
         btnCopySupabaseSchemaSql.disabled = false;
         btnCopySupabaseSchemaSql.innerHTML = origHtml;
@@ -15636,68 +15540,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'supabase-schema.sql';
+        a.download = 'postgres-schema.sql';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       } catch (err) {
-        alert("Gagal mengunduh supabase-schema.sql: " + (err.message || err));
+        alert("Gagal mengunduh postgres-schema.sql: " + (err.message || err));
       } finally {
         btnDownloadSupabaseSchemaSql.disabled = false;
         btnDownloadSupabaseSchemaSql.innerHTML = origHtml;
       }
     });
-  }
-
-  // Helper Salin / Download File Proxy Hugging Face Spaces
-  const hfFilePreviewWrap = document.getElementById('hfFilePreviewWrap');
-  const hfFilePreviewTitle = document.getElementById('hfFilePreviewTitle');
-  const hfFilePreviewTextarea = document.getElementById('hfFilePreviewTextarea');
-  const btnCloseHfPreview = document.getElementById('btnCloseHfPreview');
-
-  if (btnCloseHfPreview && hfFilePreviewWrap) {
-    btnCloseHfPreview.addEventListener('click', () => {
-      hfFilePreviewWrap.classList.add('hidden');
-    });
-  }
-
-  async function copyHfTemplateFile(btnEl, filePath, displayName) {
-    const origHtml = btnEl.innerHTML;
-    btnEl.disabled = true;
-    btnEl.innerHTML = '<span>⏳ Memuat...</span>';
-    try {
-      const resp = await fetch(`${filePath}?v=4.23`, { cache: 'no-store' });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const content = await resp.text();
-      if (hfFilePreviewTitle) hfFilePreviewTitle.innerText = `Isi File: ${displayName} (Tempel ke Space Hugging Face Anda)`;
-      if (hfFilePreviewTextarea) hfFilePreviewTextarea.value = content;
-      if (hfFilePreviewWrap) hfFilePreviewWrap.classList.remove('hidden');
-
-      let copied = false;
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        try {
-          await navigator.clipboard.writeText(content);
-          copied = true;
-        } catch (e) {}
-      }
-      if (!copied && hfFilePreviewTextarea) {
-        hfFilePreviewTextarea.focus();
-        hfFilePreviewTextarea.select();
-        try {
-          copied = document.execCommand('copy');
-        } catch (e) {}
-      }
-      alert(copied
-        ? `✅ File ${displayName} berhasil disalin ke Clipboard!\n\nTempelkan ke file "${displayName}" di tab Files pada Hugging Face Space Anda.`
-        : `File ${displayName} sudah tampil di kotak pratinjau di bawah. Silakan tekan Ctrl+A lalu Ctrl+C.`
-      );
-    } catch (err) {
-      alert(`Gagal memuat ${displayName}: ` + (err?.message || err));
-    } finally {
-      btnEl.disabled = false;
-      btnEl.innerHTML = origHtml;
-    }
   }
 
   const btnFillPrimaryVercelPgUrl = document.getElementById('btnFillPrimaryVercelPgUrl');
@@ -15707,123 +15561,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (urlEl) {
         const origin = (window.location && window.location.origin && /^https?:\/\//i.test(window.location.origin))
           ? window.location.origin.replace(/\/+$/, '')
-          : 'https://cbt-smpnegeri2pacet-seven.vercel.app';
+          : 'https://smpn2pacet.my.id';
         urlEl.value = `${origin}/api/supabase-proxy`;
         urlEl.focus();
-      }
-    });
-  }
-
-  const btnFillVercelProxyUrl = document.getElementById('btnFillVercelProxyUrl');
-  if (btnFillVercelProxyUrl) {
-    btnFillVercelProxyUrl.addEventListener('click', () => {
-      const fbEl = document.getElementById('cfgSupabaseFallbackUrl');
-      if (fbEl) {
-        const origin = (window.location && window.location.origin && /^https?:\/\//i.test(window.location.origin))
-          ? window.location.origin.replace(/\/+$/, '')
-          : 'https://cbt-smpnegeri2pacet-seven.vercel.app';
-        fbEl.value = `${origin}/api/supabase-proxy`;
-        fbEl.focus();
-      }
-    });
-  }
-
-  const btnCopyHfServerMjs = document.getElementById('btnCopyHfServerMjs');
-  if (btnCopyHfServerMjs) {
-    btnCopyHfServerMjs.addEventListener('click', () => copyHfTemplateFile(btnCopyHfServerMjs, '/hf-proxy/server.mjs', 'server.mjs'));
-  }
-  const btnCopyHfDockerfile = document.getElementById('btnCopyHfDockerfile');
-  if (btnCopyHfDockerfile) {
-    btnCopyHfDockerfile.addEventListener('click', () => copyHfTemplateFile(btnCopyHfDockerfile, '/hf-proxy/Dockerfile', 'Dockerfile'));
-  }
-  const btnCopyHfPackageJson = document.getElementById('btnCopyHfPackageJson');
-  if (btnCopyHfPackageJson) {
-    btnCopyHfPackageJson.addEventListener('click', () => copyHfTemplateFile(btnCopyHfPackageJson, '/hf-proxy/package.json', 'package.json'));
-  }
-  const btnDownloadHfReadme = document.getElementById('btnDownloadHfReadme');
-  if (btnDownloadHfReadme) {
-    btnDownloadHfReadme.addEventListener('click', async () => {
-      const origHtml = btnDownloadHfReadme.innerHTML;
-      btnDownloadHfReadme.disabled = true;
-      btnDownloadHfReadme.innerHTML = '<span>⏳ Mengunduh...</span>';
-      try {
-        const resp = await fetch('/hf-proxy/README.md?v=4.24', { cache: 'no-store' });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const text = await resp.text();
-        const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'README-HF-Proxy.md';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      } catch (err) {
-        alert("Gagal mengunduh README panduan: " + (err?.message || err));
-      } finally {
-        btnDownloadHfReadme.disabled = false;
-        btnDownloadHfReadme.innerHTML = origHtml;
-      }
-    });
-  }
-
-  const btnArchiveBackupToHfDataset = document.getElementById('btnArchiveBackupToHfDataset');
-  if (btnArchiveBackupToHfDataset) {
-    btnArchiveBackupToHfDataset.addEventListener('click', async () => {
-      if (!window.cbtAdmin || typeof window.cbtAdmin.isSuperAdminUser !== 'function' || !window.cbtAdmin.isSuperAdminUser()) {
-        alert("Hanya Super Admin yang dapat mengarsipkan backup ke Hugging Face Dataset.");
-        return;
-      }
-      const primaryUrl = (document.getElementById('cfgSupabaseUrl')?.value || window.supabaseSync?.config?.supabaseUrl || '').trim().replace(/\/+$/, '');
-      const fallbackUrl = (document.getElementById('cfgSupabaseFallbackUrl')?.value || window.supabaseSync?.config?.fallbackUrl || '').trim().replace(/\/+$/, '');
-      const hfSpaceUrl = [fallbackUrl, primaryUrl].find(u => u && u.toLowerCase().includes('.hf.space'));
-      const endpointUrl = hfSpaceUrl ? `${hfSpaceUrl}/__cbt-hf-backup` : '/api/hf-backup';
-
-      const creds = typeof window.cbtAdmin.getAuthRpcCredentials === 'function'
-        ? window.cbtAdmin.getAuthRpcCredentials()
-        : null;
-      if (!creds || !creds.identifier || !creds.pin) {
-        alert("Sesi Super Admin belum membawa PIN verifikasi. Silakan login ulang sebagai Admin lalu coba lagi.");
-        return;
-      }
-
-      const built = typeof window.cbtAdmin.buildFullBackupPayload === 'function'
-        ? window.cbtAdmin.buildFullBackupPayload()
-        : { success: false, message: "Helper backup tidak tersedia." };
-      if (!built || !built.success) {
-        alert(built?.message || "Gagal menyiapkan data backup.");
-        return;
-      }
-
-      const origHtml = btnArchiveBackupToHfDataset.innerHTML;
-      btnArchiveBackupToHfDataset.disabled = true;
-      btnArchiveBackupToHfDataset.innerHTML = '<span>⏳ Mengarsipkan ke HF...</span>';
-      try {
-        const anonKey = (document.getElementById('cfgSupabaseKey')?.value || window.supabaseSync?.config?.supabaseKey || '').trim();
-        const resp = await fetch(endpointUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(anonKey ? { apikey: anonKey } : {})
-          },
-          body: JSON.stringify({
-            identifier: creds.identifier,
-            pin: creds.pin,
-            backup: built.backup
-          })
-        });
-        const resData = await resp.json().catch(() => ({}));
-        if (!resp.ok || !resData.ok) {
-          alert("⚠️ " + (resData.message || `Gagal mengunggah ke Hugging Face Dataset (HTTP ${resp.status}). Pastikan sudah di-push ke Vercel & variabel HF_TOKEN diisi di Vercel Dashboard.`));
-          return;
-        }
-        alert(`✅ Backup lengkap (${built.questionsCount} soal + kunci, siswa, jadwal, guru & nilai) berhasil diarsipkan ke Hugging Face Dataset!\n\n• Repo: ${resData.datasetRepo}\n• File: ${resData.path}\n• Tersedia juga di: ${resData.latestPath}`);
-      } catch (err) {
-        alert("Gagal menghubungi jalur arsip Hugging Face Dataset: " + sanitizeUserErrorMessage(err, "Pastikan aplikasi sudah di-push ke Vercel dan variabel HF_TOKEN telah diatur."));
-      } finally {
-        btnArchiveBackupToHfDataset.disabled = false;
-        btnArchiveBackupToHfDataset.innerHTML = origHtml;
       }
     });
   }
@@ -15832,7 +15572,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnMigrateToDedicatedTables) {
     btnMigrateToDedicatedTables.addEventListener('click', async () => {
       if (!window.supabaseSync || !window.supabaseSync.isCloudConfigured()) {
-        alert("Supabase Cloud belum aktif. Simpan Project URL dan Anon Key terlebih dahulu.");
+        alert("Koneksi database server belum aktif. Simpan URL Endpoint dan Kunci Gateway terlebih dahulu.");
         return;
       }
       const origHtml = btnMigrateToDedicatedTables.innerHTML;
@@ -15881,7 +15621,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnSyncCloudResults) {
     btnSyncCloudResults.addEventListener('click', async () => {
       if (!window.supabaseSync.isCloudConfigured()) {
-        alert("Supabase Cloud belum dikonfigurasi. Masukkan Project URL dan Anon Key di menu 'Database'.");
+        alert("Database Server belum terhubung. Periksa pengaturan di menu 'Manajemen Database'.");
         return;
       }
       btnSyncCloudResults.disabled = true;
@@ -16154,9 +15894,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const serverRecovered = serverRes && serverRes.success ? (serverRes.totalRecovered || 0) : 0;
         const localRecovered = localRes && localRes.success ? (localRes.totalRemapped || 0) : 0;
         const serverNote = serverRes && serverRes.success
-          ? `\n• Pemulihan di Server Supabase: ${serverRecovered} kunci (ID: ${serverRes.remappedById || 0}, Teks: ${serverRes.remappedByText || 0}, Opsi: ${serverRes.remappedByOptions || 0}, Geser Indeks: ${serverRes.remappedByIndexShift || 0})`
+          ? `\n• Pemulihan di Server PostgreSQL: ${serverRecovered} kunci (ID: ${serverRes.remappedById || 0}, Teks: ${serverRes.remappedByText || 0}, Opsi: ${serverRes.remappedByOptions || 0}, Geser Indeks: ${serverRes.remappedByIndexShift || 0})`
           : (serverRes && serverRes.rpcUnavailable
-              ? '\n• Server Supabase: Fungsi SQL migrasi belum dijalankan (klik Salin Script SQL Optimal di menu Manajemen Database lalu Run di Supabase SQL Editor).'
+              ? '\n• Server PostgreSQL: Fungsi SQL migrasi belum aktif (klik Uji Koneksi Database di menu Manajemen Database untuk inisialisasi otomatis).'
               : '');
         const pushNote = pushedCount > 0 ? `\n• Disinkronkan ke Cloud: ${pushedCount} soal.` : '';
         const remMissing = localRes && typeof localRes.remainingMissing === 'number'
@@ -16179,48 +15919,23 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // ===================== PUSAT PEMULIHAN DATA DARURAT (BRANKAS BROWSER, POSTGRESQL & HUGGING FACE) =====================
-  function resolveHfBackupEndpointUrl() {
-    const primaryUrl = (document.getElementById('cfgSupabaseUrl')?.value || window.supabaseSync?.config?.supabaseUrl || '').trim().replace(/\/+$/, '');
-    const fallbackUrl = (document.getElementById('cfgSupabaseFallbackUrl')?.value || window.supabaseSync?.config?.fallbackUrl || '').trim().replace(/\/+$/, '');
-    const hfSpaceUrl = [fallbackUrl, primaryUrl].find(u => u && u.toLowerCase().includes('.hf.space'));
-    return hfSpaceUrl ? `${hfSpaceUrl}/__cbt-hf-backup` : '/api/hf-backup';
-  }
-
+  // ===================== PUSAT PEMULIHAN DATA DARURAT (BRANKAS BROWSER & POSTGRESQL VPSMURAH) =====================
   async function inspectAllRecoverySourcesAndRender(options = {}) {
     const summaryEl = document.getElementById('recoveryDiagnosticSummary');
     if (!summaryEl || !window.cbtAdmin) return;
     if (!options.silent) {
-      summaryEl.innerHTML = `<div class="md:col-span-3 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 font-semibold">⏳ Sedang memindai Brankas Browser, Database PostgreSQL, dan Snapshot Hugging Face Dataset...</div>`;
+      summaryEl.innerHTML = `<div class="md:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 font-semibold">⏳ Sedang memindai Brankas Browser dan Database PostgreSQL VPSMurah...</div>`;
     }
 
-    const anonKey = (document.getElementById('cfgSupabaseKey')?.value || window.supabaseSync?.config?.supabaseKey || '').trim();
     const creds = typeof window.cbtAdmin.getAuthRpcCredentials === 'function' ? window.cbtAdmin.getAuthRpcCredentials() : null;
 
-    const [localSnap, pgRes, hfListRes] = await Promise.all([
+    const [localSnap, pgRes] = await Promise.all([
       typeof window.cbtAdmin.readOfflineRecoverySnapshot === 'function'
         ? window.cbtAdmin.readOfflineRecoverySnapshot().catch(() => null)
         : Promise.resolve(null),
       (window.supabaseSync && window.supabaseSync.isCloudConfigured() && typeof window.supabaseSync.callPgRescue === 'function')
         ? window.supabaseSync.callPgRescue('inspect', creds).catch((e) => ({ ok: false, message: e?.message || 'Error' }))
-        : Promise.resolve({ ok: false, message: 'Cloud belum terhubung' }),
-      (creds && creds.identifier && creds.pin)
-        ? fetch(resolveHfBackupEndpointUrl(), {
-            method: 'POST',
-            cache: 'no-store',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(anonKey ? { apikey: anonKey } : {})
-            },
-            body: JSON.stringify({
-              action: 'list',
-              identifier: creds.identifier,
-              pin: creds.pin
-            })
-          })
-            .then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }))
-            .catch((e) => ({ ok: false, message: e?.message || 'Gagal menghubungi HF Endpoint' }))
-        : Promise.resolve({ ok: false, message: 'PIN Admin aktif diperlukan' })
+        : Promise.resolve({ ok: false, message: 'Server database belum terhubung' })
     ]);
 
     const localHasReal = Boolean(
@@ -16257,7 +15972,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pgCardHtml = `
         <div class="p-3.5 rounded-2xl border ${hasPgRecovery ? 'bg-indigo-50/80 border-indigo-300' : 'bg-amber-50/70 border-amber-200'}">
           <div class="flex items-center justify-between gap-2">
-            <p class="font-extrabold text-slate-900">2. PostgreSQL Live</p>
+            <p class="font-extrabold text-slate-900">2. PostgreSQL VPSMurah</p>
             <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${hasPgRecovery ? 'bg-indigo-600 text-white' : 'bg-amber-200 text-amber-950'}">${sm.sampleStudentsLikely ? 'Siswa Contoh' : `${sm.studentsCount} Siswa`}</span>
           </div>
           <ul class="mt-2 space-y-1 text-[11px] text-slate-700">
@@ -16271,51 +15986,13 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       pgCardHtml = `
         <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200">
-          <p class="font-extrabold text-rose-900">2. PostgreSQL Live</p>
-          <p class="text-[11px] text-rose-800 mt-1.5 leading-relaxed">${escapeHtmlSafe(pgRes?.message || 'Belum dapat memeriksa tabel PostgreSQL.')}</p>
+          <p class="font-extrabold text-rose-900">2. PostgreSQL VPSMurah</p>
+          <p class="text-[11px] text-rose-800 mt-1.5 leading-relaxed">${escapeHtmlSafe(pgRes?.message || 'Belum dapat memeriksa tabel PostgreSQL VPSMurah.')}</p>
         </div>
       `;
     }
 
-    const selectHf = document.getElementById('selectHfSnapshotPath');
-    let hfCardHtml = '';
-    if (hfListRes && hfListRes.ok) {
-      const files = Array.isArray(hfListRes.files) ? hfListRes.files : [];
-      if (selectHf) {
-        if (files.length > 0) {
-          selectHf.innerHTML = files.map(f => {
-            const kb = f.size ? ` (${Math.max(1, Math.round(f.size / 1024))} KB)` : '';
-            const label = f.path === 'backups/cbt-backup-latest.json'
-              ? `Terbaru: ${f.path}${kb}`
-              : `${f.path.replace('backups/snapshots/', '')}${kb}`;
-            return `<option value="${escapeHtmlSafe(f.path)}">${escapeHtmlSafe(label)}</option>`;
-          }).join('');
-        } else {
-          selectHf.innerHTML = `<option value="backups/cbt-backup-latest.json">backups/cbt-backup-latest.json (Belum Ada)</option>`;
-        }
-      }
-      hfCardHtml = `
-        <div class="p-3.5 rounded-2xl border ${files.length > 0 ? 'bg-amber-50/80 border-amber-300' : 'bg-slate-50 border-slate-200'}">
-          <div class="flex items-center justify-between gap-2">
-            <p class="font-extrabold text-slate-900">3. Hugging Face Dataset</p>
-            <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${files.length > 0 ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'}">${files.length} File</span>
-          </div>
-          <p class="text-[11px] text-slate-700 mt-2 leading-relaxed">
-            Repo: <code>${escapeHtmlSafe(hfListRes.datasetRepo || '-')}</code><br>
-            ${files.length > 0 ? `Ditemukan <strong>${files.length}</strong> snapshot arsip siap dipulihkan.` : escapeHtmlSafe(hfListRes.message || 'Belum ada snapshot tersimpan di Hugging Face.')}
-          </p>
-        </div>
-      `;
-    } else {
-      hfCardHtml = `
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-          <p class="font-extrabold text-slate-800">3. Hugging Face Dataset</p>
-          <p class="text-[11px] text-slate-600 mt-1.5 leading-relaxed">${escapeHtmlSafe(hfListRes?.message || 'Belum dicek / HF_TOKEN belum aktif.')}</p>
-        </div>
-      `;
-    }
-
-    summaryEl.innerHTML = localCardHtml + pgCardHtml + hfCardHtml;
+    summaryEl.innerHTML = localCardHtml + pgCardHtml;
   }
 
   const btnInspectAllRecoverySources = document.getElementById('btnInspectAllRecoverySources');
@@ -16354,7 +16031,7 @@ document.addEventListener('DOMContentLoaded', () => {
           alert(
             "Brankas darurat (cbt_offline_vault_v1) & IndexedDB di browser ini belum memiliki data asli (Siswa: " +
             snap.students.length + ", Soal: " + snap.questions.length + ", Guru: " + snap.teachers.length + ").\n\n" +
-            "Silakan buka CBT ini di browser/laptop utama yang sebelumnya pernah dipakai login Admin dengan data lengkap, atau gunakan pemulihan dari Hugging Face / file Backup .json."
+            "Silakan buka CBT ini di browser/laptop utama yang sebelumnya pernah dipakai login Admin dengan data lengkap, atau gunakan file Backup .json lokal."
           );
           return;
         }
@@ -16467,155 +16144,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
-
-  async function runRestoreFromHfSnapshot(snapshotPathOverride = null) {
-    if (!window.cbtAdmin || typeof window.cbtAdmin.isSuperAdminUser !== 'function' || !window.cbtAdmin.isSuperAdminUser()) {
-      alert("Hanya Super Admin yang dapat memulihkan snapshot dari Hugging Face Dataset.");
-      return;
-    }
-    const creds = typeof window.cbtAdmin.getAuthRpcCredentials === 'function' ? window.cbtAdmin.getAuthRpcCredentials() : null;
-    if (!creds || !creds.identifier || !creds.pin) {
-      alert("Sesi Super Admin belum membawa PIN verifikasi. Silakan login ulang sebagai Admin lalu coba lagi.");
-      return;
-    }
-    const selectEl = document.getElementById('selectHfSnapshotPath');
-    const targetPath = String(snapshotPathOverride || (selectEl && selectEl.value) || 'backups/cbt-backup-latest.json').trim();
-    const okConfirm = confirm(
-      `Unduh & pulihkan snapshot dari Hugging Face Dataset?\n\n• File: ${targetPath}\n\nData di aplikasi & Cloud akan dipulihkan sesuai isi snapshot tersebut.`
-    );
-    if (!okConfirm) return;
-
-    const anonKey = (document.getElementById('cfgSupabaseKey')?.value || window.supabaseSync?.config?.supabaseKey || '').trim();
-    const resp = await fetch(resolveHfBackupEndpointUrl(), {
-      method: 'POST',
-      cache: 'no-store',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(anonKey ? { apikey: anonKey } : {})
-      },
-      body: JSON.stringify({
-        action: 'restore',
-        snapshotPath: targetPath,
-        identifier: creds.identifier,
-        pin: creds.pin
-      })
-    });
-    const resData = await resp.json().catch(() => ({}));
-    if (!resp.ok || !resData.ok || !resData.backup) {
-      alert("⚠️ " + (resData.message || `Gagal mengunduh snapshot dari Hugging Face Dataset (HTTP ${resp.status}).`));
-      return;
-    }
-
-    const importRes = window.cbtAdmin.importAllAppData(JSON.stringify(resData.backup), { deferCloudSync: true });
-    if (!importRes || !importRes.success) {
-      alert("⚠️ " + (importRes?.message || "Isi snapshot Hugging Face gagal diimpor."));
-      return;
-    }
-
-    let cloudNote = '';
-    if (typeof window.cbtAdmin.syncRestoredBackupToCloud === 'function') {
-      const cloudRes = await window.cbtAdmin.syncRestoredBackupToCloud(window.examEngine ? window.examEngine.questions : null);
-      if (cloudRes && cloudRes.cloudConnected) {
-        cloudNote = cloudRes.questionsSynced
-          ? `\n• Cloud PostgreSQL: ✅ Tersinkron (${cloudRes.syncedQuestionsCount} soal)`
-          : `\n• Cloud PostgreSQL: ⚠️ Sebagian belum terunggah (${cloudRes.syncedQuestionsCount}/${importRes.questionsCount})`;
-      }
-    }
-
-    renderAdminDashboard();
-    renderConfigInfoOnLogin();
-    updateCloudBadge();
-    if (typeof refreshSupabaseTablesHealthUI === 'function') refreshSupabaseTablesHealthUI();
-    if (typeof setupQuestionBankFilters === 'function') setupQuestionBankFilters();
-    if (typeof renderAdminQuestionList === 'function') renderAdminQuestionList();
-    if (typeof renderAdminSchedulesList === 'function') renderAdminSchedulesList();
-    if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
-    await inspectAllRecoverySourcesAndRender({ silent: true });
-
-    alert(
-      `✅ Pemulihan dari Hugging Face Dataset Berhasil!\n` +
-      `• Sumber: ${resData.path}\n` +
-      `• Guru: ${importRes.teachersCount}\n` +
-      `• Siswa: ${importRes.studentsCount}\n` +
-      `• Jadwal: ${importRes.schedulesCount}\n` +
-      `• Soal: ${importRes.questionsCount}` +
-      cloudNote
-    );
-  }
-
-  const btnRestoreFromHfDataset = document.getElementById('btnRestoreFromHfDataset');
-  if (btnRestoreFromHfDataset) {
-    btnRestoreFromHfDataset.addEventListener('click', async () => {
-      const origHtml = btnRestoreFromHfDataset.innerHTML;
-      btnRestoreFromHfDataset.disabled = true;
-      btnRestoreFromHfDataset.innerText = '⏳ Mengunduh dari HF...';
-      try {
-        await runRestoreFromHfSnapshot();
-      } catch (err) {
-        alert("Gagal memulihkan dari Hugging Face: " + sanitizeUserErrorMessage(err, "Periksa HF_TOKEN di Vercel."));
-      } finally {
-        btnRestoreFromHfDataset.disabled = false;
-        btnRestoreFromHfDataset.innerHTML = origHtml;
-      }
-    });
-  }
-
-  const btnRestoreFromHfQuickDb = document.getElementById('btnRestoreFromHfQuickDb');
-  if (btnRestoreFromHfQuickDb) {
-    btnRestoreFromHfQuickDb.addEventListener('click', async () => {
-      const origHtml = btnRestoreFromHfQuickDb.innerHTML;
-      btnRestoreFromHfQuickDb.disabled = true;
-      btnRestoreFromHfQuickDb.innerHTML = '<span>⏳ Mengunduh dari HF...</span>';
-      try {
-        await runRestoreFromHfSnapshot('backups/cbt-backup-latest.json');
-      } catch (err) {
-        alert("Gagal memulihkan dari Hugging Face: " + sanitizeUserErrorMessage(err, "Periksa HF_TOKEN di Vercel."));
-      } finally {
-        btnRestoreFromHfQuickDb.disabled = false;
-        btnRestoreFromHfQuickDb.innerHTML = origHtml;
-      }
-    });
-  }
-
-  const isDevWorkspacePreview = typeof window !== 'undefined' && (
-    window.location.hostname.includes('ais-dev-') ||
-    window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1'
-  );
-  const setupZipDownloadBtn = (btnId, endpoint, filename) => {
-    const btn = document.getElementById(btnId);
-    if (!btn) return;
-    if (!isDevWorkspacePreview) {
-      btn.classList.add('hidden');
-      return;
-    }
-    btn.classList.remove('hidden');
-    btn.addEventListener('click', async () => {
-      const orig = btn.innerText;
-      btn.disabled = true;
-      btn.innerText = '⏳ Menyiapkan ZIP...';
-      try {
-        const res = await fetch(endpoint, { credentials: 'same-origin' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-      } catch (err) {
-        alert('Gagal mengunduh ZIP: ' + (err && err.message ? err.message : err));
-      } finally {
-        btn.disabled = false;
-        btn.innerText = orig;
-      }
-    });
-  };
-  setupZipDownloadBtn('btnDownloadCodeUpdateV337', '/api/download-v337.zip', 'cbt-update-v3.37.zip');
-  setupZipDownloadBtn('btnDownloadProjectZipV337', '/api/download-project.zip', 'cbt-smpn2pacet-v3.37.zip');
 
   // ===================== DASHBOARD QUICK JUMP & CLOUD REFRESH =====================
   document.querySelectorAll('.dash-jump-btn').forEach(btn => {
