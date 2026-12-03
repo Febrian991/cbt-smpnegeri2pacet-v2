@@ -3487,6 +3487,22 @@ class CBTAdmin {
     return str;
   }
 
+  _sanitizeSignatureDataUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    return /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(s) ? s : '';
+  }
+
+  _buildHeadmasterSignatureBoxHtml(cfg, boxHeightCss = '48px', maxImgWidthPx = 135, maxImgHeightPx = 46, align = 'center') {
+    const sigSrc = this._sanitizeSignatureDataUrl(cfg && cfg.headmasterSignature);
+    if (!sigSrc) {
+      return `<div style="height:${boxHeightCss};"></div>`;
+    }
+    const justify = align === 'left' ? 'flex-start' : 'center';
+    const marginCss = align === 'left' ? '0' : '0 auto';
+    return `<div style="height:${boxHeightCss}; display:flex; align-items:center; justify-content:${justify}; text-align:${align}; overflow:hidden;"><img src="${sigSrc}" alt="TTD Kepala Sekolah" data-word-max-w="${maxImgWidthPx}" data-word-max-h="${maxImgHeightPx}" style="max-height:${maxImgHeightPx}px; max-width:${maxImgWidthPx}px; width:auto; height:auto; object-fit:contain; display:inline-block; margin:${marginCss};"></div>`;
+  }
+
   getSchoolConfig() {
     try {
       const saved = localStorage.getItem('cbt_school_config');
@@ -3500,6 +3516,7 @@ class CBTAdmin {
           date: parsed.date || new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
           headmasterName: parsed.headmasterName || "Drs. H. Mulyono, M.Pd.",
           headmasterNip: parsed.headmasterNip || "19680512 199403 1 004",
+          headmasterSignature: this._sanitizeSignatureDataUrl(parsed.headmasterSignature || ""),
           logoLeft: parsed.logoLeft || "",
           logoRight: parsed.logoRight || "",
           logoCbt: parsed.logoCbt || "",
@@ -3538,6 +3555,7 @@ class CBTAdmin {
       date: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
       headmasterName: "Drs. H. Mulyono, M.Pd.",
       headmasterNip: "19680512 199403 1 004",
+      headmasterSignature: "",
       logoLeft: "",
       logoRight: "",
       logoCbt: "",
@@ -3556,6 +3574,9 @@ class CBTAdmin {
       const incoming = (cfg && typeof cfg === 'object') ? cfg : {};
       const normalizedCfg = {
         ...incoming,
+        headmasterSignature: incoming.headmasterSignature !== undefined
+          ? this._sanitizeSignatureDataUrl(incoming.headmasterSignature)
+          : this._sanitizeSignatureDataUrl(existing.headmasterSignature || ""),
         logoLeft: incoming.logoLeft !== undefined ? incoming.logoLeft : existing.logoLeft,
         logoRight: incoming.logoRight !== undefined ? incoming.logoRight : existing.logoRight,
         logoCbt: incoming.logoCbt !== undefined ? incoming.logoCbt : existing.logoCbt,
@@ -4128,7 +4149,7 @@ class CBTAdmin {
               <td style="width:42%; vertical-align:top; font-size:11px; text-align:left; padding-left:20px;">
                 <div>${signCity}, ${signDate}</div>
                 <div>Kepala Sekolah,</div>
-                <div style="height:48px;"></div>
+                ${this._buildHeadmasterSignatureBoxHtml(cfg, '48px', 140, 46, 'left')}
                 <div style="font-weight:700; text-decoration:underline;">${hmName}</div>
                 <div>NIP. ${hmNip}</div>
               </td>
@@ -4254,6 +4275,16 @@ class CBTAdmin {
           const ratio = Math.min(640 / natW, 95 / natH, 1);
           img.setAttribute('width', String(Math.round(natW * ratio)));
           img.setAttribute('height', String(Math.round(natH * ratio)));
+        } else if (alt === 'TTD Kepala Sekolah') {
+          const maxW = parseInt(img.getAttribute('data-word-max-w') || '140', 10) || 140;
+          const maxH = parseInt(img.getAttribute('data-word-max-h') || '46', 10) || 46;
+          const ratio = Math.min(maxW / natW, maxH / natH, 1);
+          const targetW = Math.max(1, Math.round(natW * ratio));
+          const targetH = Math.max(1, Math.round(natH * ratio));
+          img.setAttribute('width', String(targetW));
+          img.setAttribute('height', String(targetH));
+          img.style.width = `${targetW}px`;
+          img.style.height = `${targetH}px`;
         } else {
           img.setAttribute('width', '54');
           img.setAttribute('height', '54');
@@ -8069,6 +8100,10 @@ class CBTAdmin {
     const safeDate = this.escapePrintHtml(cfg.date || '');
     const safeHeadmaster = this.escapePrintHtml(cfg.headmasterName || '');
     const safeHeadmasterNip = this.escapePrintHtml(cfg.headmasterNip || '');
+    const hmSigCardSrc = this._sanitizeSignatureDataUrl(cfg.headmasterSignature);
+    const hmSigTeacherCardHtml = hmSigCardSrc
+      ? `<div style="height:14px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><img src="${hmSigCardSrc}" alt="TTD Kepala Sekolah" style="max-height:14px; max-width:66px; width:auto; height:auto; object-fit:contain; display:block; margin:0 auto;"></div>`
+      : `<div style="height:11px;"></div>`;
 
     return teachersList.map((t, idx) => {
       const isAdmin = t && (t.role === 'admin' || t.id === 'admin');
@@ -8161,7 +8196,7 @@ class CBTAdmin {
             <div style="text-align:center; font-size:5.9px; line-height:1.12; margin-top:2px; width:100%;">
               <div style="color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeCity}, ${safeDate}</div>
               <div style="font-weight:700; color:#0f172a;">Kepala Sekolah,</div>
-              <div style="height:11px;"></div>
+              ${hmSigTeacherCardHtml}
               <div><span style="display:inline-block; font-weight:800; color:#0f172a; border-bottom:0.8px solid #0f172a; padding-bottom:0.5px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:74px;">${safeHeadmaster}</span></div>
               <div style="color:#64748b; font-size:5.1px; margin-top:1.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:74px;">NIP. ${safeHeadmasterNip}</div>
             </div>
@@ -8517,7 +8552,7 @@ class CBTAdmin {
               </td>
               <td style="width:27%; vertical-align:top; text-align:center; padding:0 6px;">
                 <div style="font-weight:600; font-size:10.5px;">Kepala Sekolah</div>
-                <div style="height:44px;"></div>
+                ${this._buildHeadmasterSignatureBoxHtml(cfg, '44px', 120, 42, 'center')}
                 <div style="font-weight:700; font-size:10.5px;">${headmasterDisplay}</div>
                 <div style="font-size:10px; margin-top:2px;">${headmasterNipDisplay}</div>
               </td>
@@ -8815,6 +8850,16 @@ class CBTAdmin {
           img.setAttribute('height', String(targetH));
           img.style.width = `${targetW}px`;
           img.style.height = `${targetH}px`;
+        } else if (alt === 'TTD Kepala Sekolah') {
+          const maxW = parseInt(img.getAttribute('data-word-max-w') || '120', 10) || 120;
+          const maxH = parseInt(img.getAttribute('data-word-max-h') || '42', 10) || 42;
+          const ratio = Math.min(maxW / natW, maxH / natH, 1);
+          const targetW = Math.max(1, Math.round(natW * ratio));
+          const targetH = Math.max(1, Math.round(natH * ratio));
+          img.setAttribute('width', String(targetW));
+          img.setAttribute('height', String(targetH));
+          img.style.width = `${targetW}px`;
+          img.style.height = `${targetH}px`;
         } else {
           img.setAttribute('width', '60');
           img.setAttribute('height', '60');
@@ -9048,7 +9093,7 @@ class CBTAdmin {
                 <td style="width:38%; text-align:left; font-size:10.5px; line-height:1.35;">
                   <div>${this.escapePrintHtml(signLine)}</div>
                   <div style="font-weight:600;">${this.escapePrintHtml(signerRole)}</div>
-                  <div style="height:48px;"></div>
+                  ${this._buildHeadmasterSignatureBoxHtml(cfg, '48px', 135, 46, 'left')}
                   <div><span style="display:inline-block; font-weight:700; color:#0f172a; border-bottom:1px solid #0f172a; padding-bottom:1.5px; line-height:1.25;">${this.escapePrintHtml(headmasterName)}</span></div>
                   <div style="font-size:10px; margin-top:3px;">${headmasterNip ? `NIP. ${this.escapePrintHtml(headmasterNip)}` : ''}</div>
                 </td>
@@ -9458,6 +9503,7 @@ class CBTAdmin {
 
       const valOrNbsp = (v) => (v && String(v).trim() !== '' ? this.escapePrintHtml(v) : '&nbsp;');
       const pageBreakClass = gIdx > 0 ? ' room-doc-page-break' : '';
+      const hmSigBaSrc = this._sanitizeSignatureDataUrl(cfg && cfg.headmasterSignature);
 
       const signRows = [
         { num: '1.', label: role2Label, name: resolvedRole2Name, nip: resolvedRole2Nip },
@@ -9476,7 +9522,10 @@ class CBTAdmin {
               <tbody>
                 <tr>
                   <td style="width:22px; padding:0 4px 1px 0; vertical-align:bottom;">${sr.num}</td>
-                  <td style="border-bottom:1px solid #000000; height:24px;">&nbsp;</td>
+                  ${(sIdx === 1 && hmSigBaSrc)
+                    ? `<td style="border-bottom:1px solid #000000; height:28px; vertical-align:bottom; text-align:center; padding:0 0 2px 0;"><img src="${hmSigBaSrc}" alt="TTD Kepala Sekolah" data-word-max-w="130" data-word-max-h="30" style="max-height:30px; max-width:130px; width:auto; height:auto; object-fit:contain; display:inline-block; vertical-align:bottom;"></td>`
+                    : `<td style="border-bottom:1px solid #000000; height:24px;">&nbsp;</td>`
+                  }
                 </tr>
               </tbody>
             </table>
@@ -9817,6 +9866,16 @@ class CBTAdmin {
         img.style.objectFit = '';
         if (alt === 'Kop Surat Sekolah') {
           const ratio = Math.min(665 / natW, 105 / natH, 1);
+          const targetW = Math.max(1, Math.round(natW * ratio));
+          const targetH = Math.max(1, Math.round(natH * ratio));
+          img.setAttribute('width', String(targetW));
+          img.setAttribute('height', String(targetH));
+          img.style.width = `${targetW}px`;
+          img.style.height = `${targetH}px`;
+        } else if (alt === 'TTD Kepala Sekolah') {
+          const maxW = parseInt(img.getAttribute('data-word-max-w') || '135', 10) || 135;
+          const maxH = parseInt(img.getAttribute('data-word-max-h') || '46', 10) || 46;
+          const ratio = Math.min(maxW / natW, maxH / natH, 1);
           const targetW = Math.max(1, Math.round(natW * ratio));
           const targetH = Math.max(1, Math.round(natH * ratio));
           img.setAttribute('width', String(targetW));

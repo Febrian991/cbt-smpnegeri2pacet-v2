@@ -10890,6 +10890,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     renderCardPreviewContent("ALL");
+    syncAllHeadmasterSignatureUis();
     modalPrintCardsPreview.classList.remove('hidden');
   }
 
@@ -11804,6 +11805,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applyFullCardFormatToInputs();
     renderFullCardDaysEditorList();
     renderFullCardPreviewContent();
+    syncAllHeadmasterSignatureUis();
     modalFullCards16x21Preview.classList.remove('hidden');
   }
 
@@ -12566,6 +12568,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     applyPengawasForSelectedClass(chosenFilter);
     syncAttKopUi();
+    syncAllHeadmasterSignatureUis();
     refreshAttendancePreview();
     modalAttendanceSheet.classList.remove('hidden');
   }
@@ -13099,6 +13102,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnAddStudentFromRoomDocs) {
       btnAddStudentFromRoomDocs.classList.toggle('hidden', activeRoomDocMode === 'berita_acara');
     }
+    const roomDocHmSignWrap = document.getElementById('roomDocHeadmasterSignWrap');
+    if (roomDocHmSignWrap) {
+      roomDocHmSignWrap.classList.toggle('hidden', activeRoomDocMode === 'seating');
+    }
     if (activeRoomDocMode === 'berita_acara') {
       const baSel = document.getElementById('rdBaScheduleSelect');
       const subjEl = document.getElementById('rdBaSubjectName');
@@ -13383,8 +13390,99 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  const HEADMASTER_SIGN_CONTROL_IDS = [
+    { fileId: 'pengawasSchedHeadmasterSignFile', uploadBtnId: 'btnUploadPengawasSchedHeadmasterSign', removeBtnId: 'btnRemovePengawasSchedHeadmasterSign', statusId: 'pengawasSchedHeadmasterSignStatus', emptyLabel: 'TTD Manual' },
+    { fileId: 'studentCardHeadmasterSignFile', uploadBtnId: 'btnUploadStudentCardHeadmasterSign', removeBtnId: 'btnRemoveStudentCardHeadmasterSign', statusId: 'studentCardHeadmasterSignStatus', emptyLabel: 'TTD Manual' },
+    { fileId: 'teacherCardHeadmasterSignFile', uploadBtnId: 'btnUploadTeacherCardHeadmasterSign', removeBtnId: 'btnRemoveTeacherCardHeadmasterSign', statusId: 'teacherCardHeadmasterSignStatus', emptyLabel: 'TTD Manual' },
+    { fileId: 'fullCardHeadmasterSignFile', uploadBtnId: 'btnUploadFullCardHeadmasterSign', removeBtnId: 'btnRemoveFullCardHeadmasterSign', statusId: 'fullCardHeadmasterSignStatus', emptyLabel: 'TTD Kosong (Manual)' },
+    { fileId: 'attHeadmasterSignFile', uploadBtnId: 'btnUploadAttHeadmasterSign', removeBtnId: 'btnRemoveAttHeadmasterSign', statusId: 'attHeadmasterSignStatus', emptyLabel: 'TTD Manual' },
+    { fileId: 'roomDocHeadmasterSignFile', uploadBtnId: 'btnUploadRoomDocHeadmasterSign', removeBtnId: 'btnRemoveRoomDocHeadmasterSign', statusId: 'roomDocHeadmasterSignStatus', emptyLabel: 'TTD Manual' }
+  ];
+
+  function refreshAllOpenHeadmasterSignPreviews() {
+    if (modalAttendanceSheet && !modalAttendanceSheet.classList.contains('hidden')) {
+      refreshAttendancePreview();
+    }
+    if (modalRoomDocsStudio && !modalRoomDocsStudio.classList.contains('hidden')) {
+      refreshRoomDocsPreview();
+    }
+    if (modalPrintCardsPreview && !modalPrintCardsPreview.classList.contains('hidden')) {
+      renderCardPreviewContent(cardPreviewClassFilter ? cardPreviewClassFilter.value : 'ALL');
+    }
+    if (modalPrintTeacherCardsPreview && !modalPrintTeacherCardsPreview.classList.contains('hidden')) {
+      renderTeacherCardPreviewContent();
+    }
+    if (modalFullCards16x21Preview && !modalFullCards16x21Preview.classList.contains('hidden')) {
+      renderFullCardPreviewContent();
+    }
+  }
+
+  function syncAllHeadmasterSignatureUis() {
+    const cfg = window.cbtAdmin ? window.cbtAdmin.getSchoolConfig() : {};
+    const hasSig = Boolean(cfg.headmasterSignature && String(cfg.headmasterSignature).trim() !== '');
+    HEADMASTER_SIGN_CONTROL_IDS.forEach(item => {
+      const statusEl = document.getElementById(item.statusId);
+      const removeBtn = document.getElementById(item.removeBtnId);
+      if (statusEl) {
+        statusEl.innerText = hasSig ? 'TTD Kepsek Aktif' : item.emptyLabel;
+        statusEl.className = hasSig
+          ? 'text-[11px] font-bold text-emerald-700 truncate max-w-[140px]'
+          : 'text-[11px] font-semibold text-slate-500 truncate max-w-[140px]';
+      }
+      if (removeBtn) {
+        removeBtn.classList.toggle('hidden', !hasSig);
+      }
+    });
+  }
+
+  HEADMASTER_SIGN_CONTROL_IDS.forEach(item => {
+    const fileInput = document.getElementById(item.fileId);
+    const uploadBtn = document.getElementById(item.uploadBtnId);
+    const removeBtn = document.getElementById(item.removeBtnId);
+
+    if (uploadBtn && fileInput) {
+      uploadBtn.addEventListener('click', () => {
+        fileInput.value = '';
+        fileInput.click();
+      });
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+          alert('Harap pilih file gambar (PNG, JPG, atau WEBP) untuk tanda tangan Kepala Sekolah.');
+          fileInput.value = '';
+          return;
+        }
+        compressImageFile(file, 420, 0.9, true, (dataUrl) => {
+          if (window.cbtAdmin) {
+            const cfg = window.cbtAdmin.getSchoolConfig();
+            cfg.headmasterSignature = dataUrl;
+            window.cbtAdmin.saveSchoolConfig(cfg);
+          }
+          syncAllHeadmasterSignatureUis();
+          refreshAllOpenHeadmasterSignPreviews();
+        });
+        fileInput.value = '';
+      });
+    }
+
+    if (removeBtn) {
+      removeBtn.addEventListener('click', () => {
+        if (window.cbtAdmin) {
+          const cfg = window.cbtAdmin.getSchoolConfig();
+          cfg.headmasterSignature = '';
+          window.cbtAdmin.saveSchoolConfig(cfg);
+        }
+        if (fileInput) fileInput.value = '';
+        syncAllHeadmasterSignatureUis();
+        refreshAllOpenHeadmasterSignPreviews();
+      });
+    }
+  });
+
   function refreshOpenAdminDocsAfterCloudSync() {
     renderAdministrationSummary();
+    syncAllHeadmasterSignatureUis();
     if (modalRoomDocsStudio && !modalRoomDocsStudio.classList.contains('hidden')) {
       const curVal = roomDocClassFilter ? roomDocClassFilter.value : null;
       populateRoomDocsClassRoomFilterOptions(curVal);
@@ -13401,6 +13499,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (typeof modalPengawasWeekly !== 'undefined' && modalPengawasWeekly && !modalPengawasWeekly.classList.contains('hidden')) {
       if (typeof renderPengawasWeeklyMatrix === 'function') renderPengawasWeeklyMatrix();
+    }
+    if (modalPrintCardsPreview && !modalPrintCardsPreview.classList.contains('hidden')) {
+      renderCardPreviewContent(cardPreviewClassFilter ? cardPreviewClassFilter.value : 'ALL');
+    }
+    if (modalPrintTeacherCardsPreview && !modalPrintTeacherCardsPreview.classList.contains('hidden')) {
+      renderTeacherCardPreviewContent();
+    }
+    if (modalFullCards16x21Preview && !modalFullCards16x21Preview.classList.contains('hidden')) {
+      renderFullCardPreviewContent();
     }
   }
 
@@ -13537,6 +13644,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     syncRoomDocsKopUi();
+    syncAllHeadmasterSignatureUis();
     setRoomDocMode(preferredMode);
     if (roomDocFormatEditorPanel) roomDocFormatEditorPanel.scrollTop = 0;
     const previewContainerEl = document.getElementById('roomDocsPreviewContainer');
@@ -14304,6 +14412,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function openPengawasWeeklyModal() {
     renderPengawasWeeklyMatrix();
+    syncAllHeadmasterSignatureUis();
     if (modalPengawasWeekly) modalPengawasWeekly.classList.remove('hidden');
   }
 
@@ -14540,6 +14649,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     renderTeacherCardPreviewContent();
+    syncAllHeadmasterSignatureUis();
     modalPrintTeacherCardsPreview.classList.remove('hidden');
   }
 

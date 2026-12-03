@@ -1581,6 +1581,12 @@ class StudentManager {
     }
   }
 
+  _sanitizeSignatureDataUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    return /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(s) ? s : '';
+  }
+
   getSchoolConfig() {
     try {
       const saved = localStorage.getItem('cbt_school_config');
@@ -1594,6 +1600,7 @@ class StudentManager {
           date: parsed.date || new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
           headmasterName: parsed.headmasterName || "Drs. H. Mulyono, M.Pd.",
           headmasterNip: parsed.headmasterNip || "19680512 199403 1 004",
+          headmasterSignature: this._sanitizeSignatureDataUrl(parsed.headmasterSignature || ""),
           logoLeft: parsed.logoLeft || "",
           logoRight: parsed.logoRight || "",
           logoCbt: parsed.logoCbt || ""
@@ -1609,6 +1616,7 @@ class StudentManager {
       date: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
       headmasterName: "Drs. H. Mulyono, M.Pd.",
       headmasterNip: "19680512 199403 1 004",
+      headmasterSignature: "",
       logoLeft: "",
       logoRight: "",
       logoCbt: ""
@@ -1644,6 +1652,10 @@ class StudentManager {
     const safeDate = this.escapeHtml(cfg.date || '');
     const safeHeadmaster = this.escapeHtml(cfg.headmasterName || '');
     const safeHeadmasterNip = this.escapeHtml(cfg.headmasterNip || '');
+    const hmSigCardSrc = this._sanitizeSignatureDataUrl(cfg.headmasterSignature);
+    const hmSigStudentCardHtml = hmSigCardSrc
+      ? `<div style="height:14px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><img src="${hmSigCardSrc}" alt="TTD Kepala Sekolah" style="max-height:14px; max-width:64px; width:auto; height:auto; object-fit:contain; display:block; margin:0 auto;"></div>`
+      : `<div style="height:11px;"></div>`;
 
     return list.map((s, idx) => {
       const ttlDisplay = this.escapeHtml(buildBirthPlaceDate(s.birthPlace, s.birthDate, s.birthPlaceDate));
@@ -1724,7 +1736,7 @@ class StudentManager {
             <div style="text-align:center; font-size:5.9px; line-height:1.12; margin-top:2px; width:100%;">
               <div style="color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeCity}, ${safeDate}</div>
               <div style="font-weight:700; color:#0f172a;">Kepala Sekolah,</div>
-              <div style="height:11px;"></div>
+              ${hmSigStudentCardHtml}
               <div><span style="display:inline-block; font-weight:800; color:#0f172a; border-bottom:0.8px solid #0f172a; padding-bottom:0.5px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:72px;">${safeHeadmaster}</span></div>
               <div style="color:#64748b; font-size:5.1px; margin-top:1.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:72px;">NIP. ${safeHeadmasterNip}</div>
             </div>
@@ -3085,6 +3097,12 @@ class StudentManager {
     const rawNip = String(fmt.headmasterNip || '').trim();
     const nipDisplay = rawNip ? (/^NIP\b/i.test(rawNip) ? rawNip : `NIP. ${rawNip}`) : '';
     const signFont = isCompactA4 ? 9.0 : 9.6;
+    const hmSigSrc = this._sanitizeSignatureDataUrl(schoolCfg.headmasterSignature);
+    const sigSpacerPx = parseInt(sigSpacerH, 10) || 34;
+    const sigImgMaxPx = Math.max(20, sigSpacerPx - 2);
+    const hmSignSlotHtml = hmSigSrc
+      ? `<div style="height:${sigSpacerH}; display:flex; align-items:center; justify-content:flex-start; overflow:hidden;"><img src="${hmSigSrc}" alt="TTD Kepala Sekolah" style="max-height:${sigImgMaxPx}px; max-width:130px; width:auto; height:auto; object-fit:contain; display:block;"></div>`
+      : `<div style="height:${sigSpacerH};"></div>`;
 
     const signBlockHtml = `
       <table style="width:100%; border-collapse:collapse; margin-top:${isExtraDense ? 7 : 11}px; background:#ffffff !important;">
@@ -3093,7 +3111,7 @@ class StudentManager {
           <td style="width:46%; border:none !important; text-align:left; vertical-align:top; font-size:${signFont}px; line-height:1.35; color:#000000 !important;">
             <div>${this.escapeHtml(fmt.signCityDate || '')}</div>
             <div>${this.escapeHtml(fmt.signerTitle || 'Kepala Sekolah')}</div>
-            <div style="height:${sigSpacerH};"></div>
+            ${hmSignSlotHtml}
             <div style="font-weight:800;">${this.escapeHtml(fmt.headmasterName || '')}</div>
             ${nipDisplay ? `<div>${this.escapeHtml(nipDisplay)}</div>` : ''}
           </td>
