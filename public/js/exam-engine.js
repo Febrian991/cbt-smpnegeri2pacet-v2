@@ -26,11 +26,25 @@ function _hasStaffSessionToken() {
 
 function _getOrCreateDeviceId() {
   try {
-    let existing = sessionStorage.getItem(_CBT_DEVICE_ID_KEY);
-    if (existing && existing.trim()) return existing.trim();
-    existing = 'DEV_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
-    sessionStorage.setItem(_CBT_DEVICE_ID_KEY, existing);
-    return existing;
+    let existing = '';
+    try {
+      existing = localStorage.getItem(_CBT_DEVICE_ID_KEY) || '';
+    } catch (e) {}
+    if (!existing || !existing.trim()) {
+      try {
+        existing = sessionStorage.getItem(_CBT_DEVICE_ID_KEY) || '';
+      } catch (e) {}
+    }
+    if (existing && existing.trim()) {
+      const cleanId = existing.trim();
+      try { localStorage.setItem(_CBT_DEVICE_ID_KEY, cleanId); } catch (e) {}
+      try { sessionStorage.setItem(_CBT_DEVICE_ID_KEY, cleanId); } catch (e) {}
+      return cleanId;
+    }
+    const created = 'DEV_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    try { localStorage.setItem(_CBT_DEVICE_ID_KEY, created); } catch (e) {}
+    try { sessionStorage.setItem(_CBT_DEVICE_ID_KEY, created); } catch (e) {}
+    return created;
   } catch (e) {
     if (!_fallbackDeviceId) {
       _fallbackDeviceId = 'DEV_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -506,12 +520,61 @@ class ExamEngine {
     }
 
     let cloudResults = [];
+    let cloudAuthoritative = false;
     if (typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
-      cloudResults = await window.supabaseSync.fetchStudentAttemptsFromCloud(targetNisn);
+      if (typeof window.supabaseSync.fetchStudentAttemptsStatusFromCloud === 'function') {
+        const cloudRes = await window.supabaseSync.fetchStudentAttemptsStatusFromCloud(targetNisn);
+        if (cloudRes && cloudRes.success) {
+          cloudAuthoritative = true;
+          cloudResults = Array.isArray(cloudRes.records) ? cloudRes.records : [];
+        }
+      } else {
+        cloudResults = await window.supabaseSync.fetchStudentAttemptsFromCloud(targetNisn);
+      }
     }
 
     const pendingEntries = this.getPendingSubmissions().map(item => item && item.payload).filter(Boolean);
-    const combined = [...cloudResults, ...localResults, ...pendingEntries];
+    const matchingPendingIds = new Set();
+    pendingEntries.forEach(p => {
+      const pNisn = String(p?.student?.nisn || p?.student_nisn || '').trim().toUpperCase();
+      const pSub = String(p?.subject || '').trim().toLowerCase();
+      if (pNisn === targetNisn && (pSub === targetSub || this.matchesSubject(pSub, targetSub))) {
+        if (p.id) matchingPendingIds.add(String(p.id));
+      }
+    });
+
+    // Jika server Cloud merespons sukses, sinkronkan cache lokal HP siswa agar "Izinkan Ulang" dari Pengawas/Admin langsung berlaku
+    if (cloudAuthoritative) {
+      const cloudMatchedIds = new Set();
+      cloudResults.forEach(c => {
+        const cNisn = String(c?.student?.nisn || c?.student_nisn || '').trim().toUpperCase();
+        const cSub = String(c?.subject || '').trim().toLowerCase();
+        if (cNisn === targetNisn && (cSub === targetSub || this.matchesSubject(cSub, targetSub))) {
+          if (c.id) cloudMatchedIds.add(String(c.id));
+          if (c._cloudRowId) cloudMatchedIds.add(String(c._cloudRowId));
+        }
+      });
+
+      const prunedLocal = localResults.filter(r => {
+        if (!r) return false;
+        const rNisn = String(r.student?.nisn || r.student_nisn || '').trim().toUpperCase();
+        const rSub = String(r.subject || '').trim().toLowerCase();
+        if (rNisn !== targetNisn || !(rSub === targetSub || this.matchesSubject(rSub, targetSub))) {
+          return true;
+        }
+        const rid = r.id ? String(r.id) : '';
+        return Boolean(rid && (cloudMatchedIds.has(rid) || matchingPendingIds.has(rid)));
+      });
+
+      if (prunedLocal.length !== localResults.length) {
+        localResults = prunedLocal;
+        try { localStorage.setItem('cbt_exam_results', JSON.stringify(prunedLocal)); } catch (e) {}
+      }
+    }
+
+    const combined = cloudAuthoritative
+      ? [...cloudResults, ...pendingEntries]
+      : [...cloudResults, ...localResults, ...pendingEntries];
     const deduped = new Map();
     combined.forEach(r => {
       if (!r) return;
@@ -1451,7 +1514,7 @@ class ExamEngine {
   }
 
   syncLiveStudentProgress(force = false) {
-    if (!this.isExamActive || !this.student || typeof window === 'undefined' || !window.supabaseSync) return;
+    if (this._isFinishing || !this.isExamActive || !this.student || typeof window === 'undefined' || !window.supabaseSync) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const now = Date.now();
     if (!force && now - this.lastHeartbeatAt < 20000) return;
@@ -2250,7 +2313,8 @@ class ExamEngine {
           student: {
             nisn: studentSnap.nisn,
             name: studentSnap.name,
-            class: studentSnap.class
+            class: studentSnap.class,
+            examRoom: studentSnap.examRoom || ''
           },
           examTitle: activeCfg.examTitle,
           subject: activeCfg.subject,
@@ -2291,6 +2355,29 @@ class ExamEngine {
               remedialStatus: rpcRes.receipt.remedialStatus || (isRem === null ? null : (isRem ? 'Remedial' : 'Tidak Remedial')),
               pendingUpload: false
             };
+
+            const answeredCntRpc = activeQs.filter(q => q && q.type !== 'passage' && answersSnap[q.id] !== undefined && answersSnap[q.id] !== null && answersSnap[q.id] !== '').length;
+            if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === 'function') {
+              window.supabaseSync.saveLocalStudentSession({
+                nisn: studentSnap.nisn,
+                name: studentSnap.name,
+                class: studentSnap.class,
+                examRoom: studentSnap.examRoom || '',
+                subject: activeCfg.subject,
+                status: 'completed',
+                attemptNumber: attemptSnap,
+                answeredCount: answeredCntRpc,
+                totalQuestions: activeQs.length,
+                remainingSeconds: 0,
+                cheatCount: cheatCountSnap,
+                lastViolationReason: this.lastViolationReason || null,
+                finishReason: finishReasonText,
+                deviceId: this.getDeviceId(),
+                startedAt: startedAtIsoSnap,
+                completedAt: completedAtStr,
+                updatedAt: new Date().toISOString()
+              });
+            }
 
             this._saveStudentReceiptLocal(receipt, isStaff);
             this.clearSession();
@@ -2340,6 +2427,29 @@ class ExamEngine {
             remedialStatus: 'Menunggu Sinkron Server',
             pendingUpload: true
           };
+
+          if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === 'function') {
+            const answeredCntPending = activeQs.filter(q => q && q.type !== 'passage' && answersSnap[q.id] !== undefined && answersSnap[q.id] !== null && answersSnap[q.id] !== '').length;
+            window.supabaseSync.saveLocalStudentSession({
+              nisn: studentSnap.nisn,
+              name: studentSnap.name,
+              class: studentSnap.class,
+              examRoom: studentSnap.examRoom || '',
+              subject: activeCfg.subject,
+              status: 'completed',
+              attemptNumber: attemptSnap,
+              answeredCount: answeredCntPending,
+              totalQuestions: activeQs.length,
+              remainingSeconds: 0,
+              cheatCount: cheatCountSnap,
+              lastViolationReason: this.lastViolationReason || null,
+              finishReason: finishReasonText,
+              deviceId: this.getDeviceId(),
+              startedAt: startedAtIsoSnap,
+              completedAt: completedAtStr,
+              updatedAt: new Date().toISOString()
+            });
+          }
 
           this._saveStudentReceiptLocal(pendingReceipt, isStaff);
           this.clearSession();
@@ -2509,7 +2619,7 @@ class ExamEngine {
           attemptNumber: attemptSnap,
           answeredCount: activeQs.length - unattemptedCount,
           totalQuestions: activeQs.length,
-          remainingSeconds: remainingSnap,
+          remainingSeconds: 0,
           cheatCount: cheatCountSnap,
           lastViolationReason: this.lastViolationReason || null,
           finishReason: finishReasonText,
@@ -2521,6 +2631,28 @@ class ExamEngine {
         });
       } else {
         _appendOfflineResultToVault(resultRecord);
+        if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === 'function') {
+          window.supabaseSync.saveLocalStudentSession({
+            nisn: studentSnap.nisn,
+            name: studentSnap.name,
+            class: studentSnap.class,
+            examRoom: studentSnap.examRoom || '',
+            subject: activeCfg.subject,
+            status: 'completed',
+            attemptNumber: attemptSnap,
+            answeredCount: activeQs.length - unattemptedCount,
+            totalQuestions: activeQs.length,
+            remainingSeconds: 0,
+            cheatCount: cheatCountSnap,
+            lastViolationReason: this.lastViolationReason || null,
+            finishReason: finishReasonText,
+            finalScore,
+            deviceId: this.getDeviceId(),
+            startedAt: startedAtIsoSnap,
+            completedAt: completedAtStr,
+            updatedAt: new Date().toISOString()
+          });
+        }
       }
 
       const publicViewRecord = isStaff ? resultRecord : this._buildRedactedReceipt(resultRecord);

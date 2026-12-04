@@ -172,10 +172,15 @@ function resolveInitialSslConfig(dbUrl) {
 }
 
 function createPgPool(dbUrl, sslOpt) {
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const envMax = parseInt(process.env.PG_POOL_MAX || "", 10);
+  const maxConnections = Number.isFinite(envMax) && envMax > 0
+    ? Math.min(30, envMax)
+    : (isServerless ? 4 : 15);
   const pool = new Pool({
     connectionString: dbUrl,
     ssl: sslOpt,
-    max: 4,
+    max: maxConnections,
     idleTimeoutMillis: 15000,
     connectionTimeoutMillis: 10000,
   });
@@ -242,6 +247,8 @@ async function runWithPool(fn) {
   }
 }
 
+const CBT_PG_SCHEMA_VERSION = "v4.45";
+
 function loadPostgresSchemaSql() {
   return POSTGRES_SCHEMA_SQL;
 }
@@ -274,8 +281,13 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
         row.fn_tok &&
         row.fn_mig
       ) {
-        globalCache.schemaReady = true;
-        return { ok: true, alreadyReady: true };
+        const verRes = await pool
+          .query(`SELECT value->>'version' AS ver FROM public.cbt_school_state WHERE key = '__cbt_schema_version' LIMIT 1`)
+          .catch(() => null);
+        if (verRes?.rows?.[0]?.ver === CBT_PG_SCHEMA_VERSION) {
+          globalCache.schemaReady = true;
+          return { ok: true, alreadyReady: true };
+        }
       }
     }
 
@@ -1097,7 +1109,11 @@ export async function handlePgRestRequest({
               const conflictTargets = conflictCols.map((c) => `"${c}"`).join(", ");
               if (updateCols.length > 0) {
                 const setExpr = updateCols.map((c) => `"${c}" = EXCLUDED."${c}"`).join(", ");
-                conflictSql = ` ON CONFLICT (${conflictTargets}) DO UPDATE SET ${setExpr}`;
+                const sessionGuardSql =
+                  table === "cbt_student_sessions"
+                    ? ` WHERE COALESCE(public."cbt_student_sessions"."status", '') <> 'completed' OR COALESCE(EXCLUDED."status", '') = 'completed' OR COALESCE(EXCLUDED."attempt_number", 1) > COALESCE(public."cbt_student_sessions"."attempt_number", 1)`
+                    : "";
+                conflictSql = ` ON CONFLICT (${conflictTargets}) DO UPDATE SET ${setExpr}${sessionGuardSql}`;
               } else {
                 conflictSql = ` ON CONFLICT (${conflictTargets}) DO NOTHING`;
               }

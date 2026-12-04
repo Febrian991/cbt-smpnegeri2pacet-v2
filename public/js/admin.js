@@ -2661,7 +2661,9 @@ class CBTAdmin {
     const isMatch = (r) => {
       const rNisn = String(r?.student?.nisn || r?.student_nisn || '').trim().toUpperCase();
       const rSub = String(r?.subject || '').trim().toLowerCase();
-      return rNisn === cleanNisn && (!cleanSub || rSub === cleanSub);
+      if (rNisn !== cleanNisn) return false;
+      if (!cleanSub) return true;
+      return rSub === cleanSub || Boolean(typeof window !== 'undefined' && window.examEngine && typeof window.examEngine.matchesSubject === 'function' && window.examEngine.matchesSubject(rSub, cleanSub));
     };
 
     try {
@@ -2672,6 +2674,9 @@ class CBTAdmin {
     this._removeResultsFromOfflineVault(isMatch);
 
     if (typeof window !== 'undefined' && window.supabaseSync) {
+      if (typeof window.supabaseSync.removeLocalStudentSession === 'function') {
+        window.supabaseSync.removeLocalStudentSession(nisn, subject);
+      }
       await window.supabaseSync.deleteStudentResultsFromCloud(nisn, subject);
       await window.supabaseSync.removeStudentSession(nisn, subject);
     }

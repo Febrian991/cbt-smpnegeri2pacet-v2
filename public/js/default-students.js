@@ -274,10 +274,21 @@ class StudentManager {
     return this.students.length;
   }
 
+  _findStudentByNormalizedNisn(pool, nisn) {
+    const cleanNisn = String(nisn || '').replace(/\s+/g, '');
+    if (!cleanNisn || !Array.isArray(pool) || pool.length === 0) return null;
+    const upperNisn = cleanNisn.toUpperCase();
+    const exactMatch = pool.find(s => String(s?.nisn || '').replace(/\s+/g, '').toUpperCase() === upperNisn);
+    if (exactMatch) return exactMatch;
+
+    const strippedNisn = upperNisn.replace(/^0+/, '');
+    if (!strippedNisn) return null;
+    const fuzzyMatches = pool.filter(s => String(s?.nisn || '').replace(/\s+/g, '').toUpperCase().replace(/^0+/, '') === strippedNisn);
+    return fuzzyMatches.length === 1 ? fuzzyMatches[0] : null;
+  }
+
   getStudentByNisn(nisn) {
-    const cleanNisn = String(nisn || "").trim();
-    if (!cleanNisn) return null;
-    return this.students.find(s => String(s.nisn).trim() === cleanNisn) || null;
+    return this._findStudentByNormalizedNisn(this.students, nisn);
   }
 
   compareClassNames(a, b) {
@@ -372,14 +383,14 @@ class StudentManager {
   }
 
   authenticateStudent(nisn, password, directoryOverride = null) {
-    const cleanNisn = String(nisn || "").trim();
+    const cleanNisn = String(nisn || "").replace(/\s+/g, '');
     const cleanPass = String(password || "").trim();
 
     const pool = (Array.isArray(directoryOverride) && directoryOverride.length > 0)
       ? directoryOverride
       : (this.students && this.students.length > 0 ? this.students : this._getOfflineCandidateStudents());
 
-    const student = pool.find(s => String(s.nisn || '').trim() === cleanNisn);
+    const student = this._findStudentByNormalizedNisn(pool, cleanNisn);
     if (!student) {
       return { success: false, message: "NISN tidak terdaftar di pangkalan data SMP NEGERI 2 PACET!" };
     }
@@ -401,7 +412,7 @@ class StudentManager {
   }
 
   async authenticateStudentWithCloud(nisn, password) {
-    const cleanNisn = String(nisn || "").trim();
+    const cleanNisn = String(nisn || "").replace(/\s+/g, '');
     const cleanPass = String(password || "").trim();
     if (!cleanNisn || !cleanPass) {
       return { success: false, message: "Harap lengkapi NISN dan kata sandi!" };

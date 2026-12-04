@@ -495,10 +495,12 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_nisn TEXT := BTRIM(COALESCE(p_nisn, ''));
+  v_nisn TEXT := regexp_replace(BTRIM(COALESCE(p_nisn, '')), '\s+', '', 'g');
+  v_nisn_nozero TEXT := NULLIF(LTRIM(v_nisn, '0'), '');
   v_pass TEXT := BTRIM(COALESCE(p_password, ''));
   v_students JSONB;
   v_stu JSONB;
+  v_nozero_cnt INTEGER := 0;
 BEGIN
   IF v_nisn = '' OR v_pass = '' THEN
     RETURN jsonb_build_object('success', false, 'message', 'Harap lengkapi NISN dan kata sandi!');
@@ -518,8 +520,21 @@ BEGIN
 
   SELECT s INTO v_stu
   FROM jsonb_array_elements(v_students) s
-  WHERE BTRIM(COALESCE(s->>'nisn', '')) = v_nisn
+  WHERE UPPER(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g')) = UPPER(v_nisn)
   LIMIT 1;
+
+  IF v_stu IS NULL AND v_nisn_nozero IS NOT NULL THEN
+    SELECT COUNT(*)::integer INTO v_nozero_cnt
+    FROM jsonb_array_elements(v_students) s
+    WHERE UPPER(NULLIF(LTRIM(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g'), '0'), '')) = UPPER(v_nisn_nozero);
+
+    IF v_nozero_cnt = 1 THEN
+      SELECT s INTO v_stu
+      FROM jsonb_array_elements(v_students) s
+      WHERE UPPER(NULLIF(LTRIM(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g'), '0'), '')) = UPPER(v_nisn_nozero)
+      LIMIT 1;
+    END IF;
+  END IF;
 
   IF v_stu IS NULL THEN
     RETURN jsonb_build_object('success', false, 'message', 'NISN tidak terdaftar di pangkalan data SMP NEGERI 2 PACET!');
@@ -549,9 +564,11 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_nisn TEXT := BTRIM(COALESCE(p_nisn, ''));
+  v_nisn TEXT := regexp_replace(BTRIM(COALESCE(p_nisn, '')), '\s+', '', 'g');
+  v_nisn_nozero TEXT := NULLIF(LTRIM(v_nisn, '0'), '');
   v_students JSONB;
   v_stu JSONB;
+  v_nozero_cnt INTEGER := 0;
 BEGIN
   IF LENGTH(v_nisn) < 4 THEN
     RETURN jsonb_build_object('found', false);
@@ -571,8 +588,21 @@ BEGIN
 
   SELECT s INTO v_stu
   FROM jsonb_array_elements(v_students) s
-  WHERE BTRIM(COALESCE(s->>'nisn', '')) = v_nisn
+  WHERE UPPER(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g')) = UPPER(v_nisn)
   LIMIT 1;
+
+  IF v_stu IS NULL AND v_nisn_nozero IS NOT NULL AND LENGTH(v_nisn_nozero) >= 4 THEN
+    SELECT COUNT(*)::integer INTO v_nozero_cnt
+    FROM jsonb_array_elements(v_students) s
+    WHERE UPPER(NULLIF(LTRIM(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g'), '0'), '')) = UPPER(v_nisn_nozero);
+
+    IF v_nozero_cnt = 1 THEN
+      SELECT s INTO v_stu
+      FROM jsonb_array_elements(v_students) s
+      WHERE UPPER(NULLIF(LTRIM(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g'), '0'), '')) = UPPER(v_nisn_nozero)
+      LIMIT 1;
+    END IF;
+  END IF;
 
   IF v_stu IS NULL THEN
     RETURN jsonb_build_object('found', false);
@@ -1192,6 +1222,7 @@ BEGIN
       'nisn', v_nisn,
       'name', COALESCE(v_student->>'name', '-'),
       'class', COALESCE(v_student->>'class', 'Umum'),
+      'examRoom', COALESCE(NULLIF(BTRIM(COALESCE(v_student->>'examRoom', v_student->>'room', '')), ''), ''),
       'subject', v_subject,
       'status', 'completed',
       'attemptNumber', v_attempt,
@@ -2102,3 +2133,9 @@ BEGIN
   BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_expand_class_tokens(TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
   BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_migrate_and_remap_question_keys(TEXT, TEXT, BOOLEAN) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
 END $$;
+
+INSERT INTO cbt_school_state (key, value, updated_at)
+VALUES ('__cbt_schema_version', '{"version":"v4.45"}'::jsonb, NOW())
+ON CONFLICT (key) DO UPDATE SET
+  value = EXCLUDED.value,
+  updated_at = NOW();

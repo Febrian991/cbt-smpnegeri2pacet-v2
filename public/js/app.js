@@ -460,7 +460,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (viewAdmin && !viewAdmin.classList.contains('hidden')) {
       const isPengawas = Boolean(window.cbtAdmin && typeof window.cbtAdmin.isPengawasUser === 'function' && window.cbtAdmin.isPengawasUser());
       if (isPengawas) {
-        syncFromCloud(true, { publicOnly: true, includeQuestions: false });
+        syncFromCloud(true, { publicOnly: false, includeQuestions: false });
       } else {
         syncQuestionsFromCloud(true);
       }
@@ -2360,11 +2360,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (document.hidden) return;
       const tabMonitoringPane = document.getElementById('tabMonitoring');
       if (viewAdmin && !viewAdmin.classList.contains('hidden') && tabMonitoringPane && !tabMonitoringPane.classList.contains('hidden')) {
-        renderMonitoringDashboard(true, false);
+        renderMonitoringDashboard(true, true);
       } else {
         stopMonitoringAutoRefresh();
       }
-    }, 25000);
+    }, 5000);
   }
 
   let pendingLogoutAction = null;
@@ -2679,7 +2679,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } else if (targetTab === 'tabMonitoring') {
         setupMonitoringControls();
-        renderMonitoringDashboard(true);
+        renderMonitoringDashboard(true, true);
         startMonitoringAutoRefresh();
       } else if (targetTab === 'tabSchedules' && isAdmin) {
         renderAdminSchedulesList();
@@ -4550,7 +4550,7 @@ document.addEventListener('DOMContentLoaded', () => {
         opt.innerText = s;
         monSubjEl.appendChild(opt);
       });
-      if (prevMonSub && Array.from(monSubjEl.options).some(o => o.value === prevMonSub)) {
+      if (prevMonSub && prevMonSub !== '__NO_SUBJECT__' && Array.from(monSubjEl.options).some(o => o.value === prevMonSub)) {
         monSubjEl.value = prevMonSub;
       } else if (!isAdmin && ownedSubjects.length === 1) {
         monSubjEl.value = ownedSubjects[0];
@@ -4608,7 +4608,7 @@ document.addEventListener('DOMContentLoaded', () => {
             monClassEl.appendChild(opt);
           });
         }
-        if (prevMonCls && Array.from(monClassEl.options).some(o => o.value === prevMonCls)) {
+        if (prevMonCls && prevMonCls !== '__NO_ROOM__' && Array.from(monClassEl.options).some(o => o.value === prevMonCls)) {
           monClassEl.value = prevMonCls;
         } else if (effectiveClasses.length === 0) {
           monClassEl.value = '__NO_ROOM__';
@@ -4769,21 +4769,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (pullCloud && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
       const now = Date.now();
+      const curRoster = window.studentManager ? window.studentManager.getAllStudents() : [];
+      const rosterMissingOrSample = !Array.isArray(curRoster) || curRoster.length === 0 || Boolean(typeof window.isSampleStudentRoster === 'function' && window.isSampleStudentRoster(curRoster));
+      const shouldPullPengawasState = isPengawas && typeof window.supabaseSync.pullAllSchoolState === 'function' && (forcePull || rosterMissingOrSample || now - lastPengawasStatePullAt >= 45000);
       const sessTask = window.supabaseSync.fetchStudentSessions({ force: forcePull });
       const resTask = isPengawas
         ? Promise.resolve(null)
         : window.supabaseSync.fetchCloudResults({ skipIfUnchanged: !forcePull });
-      const stateTask = (isPengawas && typeof window.supabaseSync.pullAllSchoolState === 'function' && (forcePull || now - lastPengawasStatePullAt >= 300000))
-        ? (() => {
-            lastPengawasStatePullAt = now;
-            return window.supabaseSync.pullAllSchoolState({ publicOnly: false, includeQuestions: false });
-          })()
+      const stateTask = shouldPullPengawasState
+        ? window.supabaseSync.pullAllSchoolState({ publicOnly: false, includeQuestions: false })
         : Promise.resolve(null);
       const [sessRes, , stateRes] = await Promise.all([sessTask, resTask, stateTask]);
       if (sessRes && Array.isArray(sessRes.data)) {
         cachedMonitoringSessions = sessRes.data;
       }
       if (stateRes && stateRes.success && stateRes.state) {
+        lastPengawasStatePullAt = Date.now();
         applyCloudState(stateRes.state);
         if (isPengawas) {
           updateStaffHeaderAndPengawasBanner(currentTeacher);
@@ -4868,22 +4869,28 @@ document.addEventListener('DOMContentLoaded', () => {
       const existing = rowMap.get(key);
       const attCount = attemptsMap.get(key) || 1;
       const rNisn = String(r.student?.nisn || r.student_nisn || '').trim().toUpperCase();
-      if (!existing || (existing.status !== 'logged_in' && existing.status !== 'in_progress')) {
+      const isActiveRetake = Boolean(
+        existing &&
+        (existing.status === 'logged_in' || existing.status === 'in_progress') &&
+        Number(existing.attemptNumber || 1) > attCount
+      );
+      if (!existing || !isActiveRetake) {
+        const resultAnswered = (r.totalQuestions || 0) - (r.unattemptedCount || 0);
         rowMap.set(key, {
           nisn: rNisn,
-          name: r.student?.name || '-',
-          class: r.student?.class || '-',
-          examRoom: r.student?.examRoom || studentRoomByNisn.get(rNisn) || '',
-          subject: r.subject || '-',
+          name: r.student?.name || existing?.name || '-',
+          class: r.student?.class || existing?.class || '-',
+          examRoom: r.student?.examRoom || existing?.examRoom || studentRoomByNisn.get(rNisn) || '',
+          subject: r.subject || existing?.subject || '-',
           status: 'completed',
           attemptNumber: attCount,
           attemptsCompleted: attCount,
-          answeredCount: (r.totalQuestions || 0) - (r.unattemptedCount || 0),
-          totalQuestions: r.totalQuestions || 0,
+          answeredCount: Math.max(resultAnswered, Number(existing?.answeredCount || 0)),
+          totalQuestions: r.totalQuestions || existing?.totalQuestions || 0,
           remainingSeconds: 0,
-          cheatCount: r.cheatCount || 0,
+          cheatCount: Math.max(Number(r.cheatCount || 0), Number(existing?.cheatCount || 0)),
           finalScore: r.finalScore,
-          updatedAt: r.completedAt || ''
+          updatedAt: r.completedAt || existing?.updatedAt || ''
         });
       } else {
         existing.attemptsCompleted = attCount;
@@ -5028,7 +5035,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (r.status === 'logged_in') {
         badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px]">🔑 Sedang Login</span>`;
       } else if (r.status === 'in_progress') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10px] inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-ping"></span>✍️ Sedang Mengerjakan</span>`;
+        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10px] inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600"></span>✍️ Sedang Mengerjakan</span>`;
       } else if (r.status === 'completed') {
         badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px]">✅ Sudah Selesai</span>`;
       }
@@ -5089,7 +5096,11 @@ document.addEventListener('DOMContentLoaded', () => {
             cachedMonitoringSessions = cachedMonitoringSessions.filter(s =>
               !(String(s.nisn || '').trim().toUpperCase() === r.nisn && window.examEngine.matchesSubject(s.subject, r.subject))
             );
-            await renderMonitoringDashboard(false);
+            const snapKey = window.supabaseSync
+              ? window.supabaseSync.buildSessionKey(r.nisn, r.subject)
+              : `${String(r.nisn || '').trim().toUpperCase()}__${String(r.subject || '').trim().toLowerCase()}`;
+            realtimeSessionSnapshot.delete(snapKey);
+            await renderMonitoringDashboard(true, true);
             renderAdminAnalyticsAndResults();
           }
         });
@@ -14951,8 +14962,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const activeRoleItems = isAdmin ? (catalog.admin || []) : (catalog.guru || []);
+    const pengawasProtectedKeys = new Set([
+      'guru_tab_monitoring',
+      'guru_btn_reset_student_attempt',
+      'guru_btn_refresh_monitoring'
+    ]);
     activeRoleItems.forEach(item => {
-      if (isPengawas && item && item.key === 'guru_tab_monitoring') return;
+      if (isPengawas && item && pengawasProtectedKeys.has(item.key)) return;
       if (item && item.selector && disabledMap[item.key] === true) {
         selectorLockStatus.set(item.selector, true);
       }
@@ -16271,7 +16287,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateRealtimeBadgeAndSoundUi();
   }
 
-  function isRecordInCurrentAdminScope(subject, className) {
+  function isRecordInCurrentAdminScope(subject, className, examRoom = '', nisn = '') {
     if (!window.cbtAdmin) return true;
     const currentTeacher = window.cbtAdmin.getCurrentTeacher();
     if (!currentTeacher) return false;
@@ -16279,9 +16295,49 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAdmin) return true;
 
     const isPengawas = typeof window.cbtAdmin.isPengawasUser === 'function' && window.cbtAdmin.isPengawasUser(currentTeacher);
+    if (isPengawas) {
+      const scope = typeof window.cbtAdmin.getPengawasScope === 'function'
+        ? window.cbtAdmin.getPengawasScope(currentTeacher)
+        : { classes: [], assignedRooms: [], assignedClassTokens: [], isRoomScoped: false, subjects: [] };
+      if (!scope || (scope.classes || []).length === 0) return false;
+
+      let resolvedRoom = String(examRoom || '').trim();
+      if (!resolvedRoom && nisn && window.studentManager && typeof window.studentManager.getStudentByNisn === 'function') {
+        const stu = window.studentManager.getStudentByNisn(nisn);
+        if (stu && (stu.examRoom || stu.room)) resolvedRoom = String(stu.examRoom || stu.room).trim();
+      }
+
+      if (scope.isRoomScoped) {
+        const roomOk = (scope.assignedRooms || []).some(rm =>
+          window.studentManager && typeof window.studentManager.matchesRoom === 'function'
+            ? window.studentManager.matchesRoom(resolvedRoom, rm)
+            : resolvedRoom.toUpperCase() === String(rm || '').trim().toUpperCase()
+        );
+        const clsTokOk = (scope.assignedClassTokens || []).length > 0 && window.examEngine && typeof window.examEngine.matchesClassLevel === 'function'
+          ? window.examEngine.matchesClassLevel(scope.assignedClassTokens.join(', '), className || '')
+          : false;
+        if (!roomOk && !clsTokOk) return false;
+      } else {
+        const clsOk = (window.examEngine && typeof window.examEngine.matchesClassLevel === 'function')
+          ? window.examEngine.matchesClassLevel((scope.classes || []).join(', '), className || '')
+          : false;
+        if (!clsOk) return false;
+      }
+
+      if ((scope.subjects || []).length > 0 && subject) {
+        const subOk = scope.subjects.some(ps =>
+          window.examEngine && typeof window.examEngine.matchesSubject === 'function'
+            ? window.examEngine.matchesSubject(subject, ps)
+            : String(subject).trim().toLowerCase() === String(ps).trim().toLowerCase()
+        );
+        if (!subOk) return false;
+      }
+      return true;
+    }
+
     const teacherSubjects = window.cbtAdmin.getTeacherSubjectsList(currentTeacher).map(s => s.toLowerCase());
     const subLower = String(subject || '').trim().toLowerCase();
-    const subOk = isPengawas || teacherSubjects.length === 0 || teacherSubjects.some(ts => subLower === ts || subLower.includes(ts) || ts.includes(subLower));
+    const subOk = teacherSubjects.length === 0 || teacherSubjects.some(ts => subLower === ts || subLower.includes(ts) || ts.includes(subLower));
 
     const assignedClasses = currentTeacher.classes ? window.cbtAdmin.parseTeacherClasses(currentTeacher.classes) : [];
     const clsUpper = String(className || '').trim().toUpperCase();
@@ -16524,6 +16580,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }).catch(() => {});
   }
 
+  let activeAdminViewRefreshTimer = null;
+  function scheduleActiveAdminViewsRefresh() {
+    if (activeAdminViewRefreshTimer) return;
+    activeAdminViewRefreshTimer = setTimeout(() => {
+      activeAdminViewRefreshTimer = null;
+      refreshActiveAdminViewsOnAlert();
+    }, 120);
+  }
+
   function pushRealtimeAlert(eventKey, alertObj) {
     if (!eventKey || realtimeEmittedEventKeys.has(eventKey)) return;
     realtimeEmittedEventKeys.add(eventKey);
@@ -16532,7 +16597,7 @@ document.addEventListener('DOMContentLoaded', () => {
       realtimeEmittedEventKeys.delete(firstKey);
     }
 
-    if (!isRecordInCurrentAdminScope(alertObj.subject, alertObj.studentClass)) return;
+    if (!isRecordInCurrentAdminScope(alertObj.subject, alertObj.studentClass, alertObj.examRoom || '', alertObj.nisn || '')) return;
 
     const item = {
       id: eventKey,
@@ -16557,27 +16622,35 @@ document.addEventListener('DOMContentLoaded', () => {
     renderRealtimeNotifList();
     playRealtimeNotifSound(item.type);
     showRealtimeToast(item);
-    refreshActiveAdminViewsOnAlert();
+    scheduleActiveAdminViewsRefresh();
   }
 
   function processSessionDelta(sess, emitAlerts) {
-    if (!sess || !sess.nisn) return;
+    if (!sess || !sess.nisn) return false;
     const nisn = String(sess.nisn).trim();
     const subject = String(sess.subject || 'Umum').trim();
     const studentName = String(sess.name || sess.student_name || 'Siswa').trim();
     const studentClass = String(sess.class || sess.class_name || sess.student_class || '-').trim();
+    const examRoom = String(sess.examRoom || sess.exam_room || '').trim();
     const key = window.supabaseSync
       ? window.supabaseSync.buildSessionKey(nisn, subject)
       : `${nisn.toUpperCase()}__${subject.toLowerCase()}`;
 
     const cheatCount = Number(sess.cheatCount || 0);
     const status = String(sess.status || '').trim();
+    const answeredCount = Number(sess.answeredCount || 0);
     const attemptNumber = Number(sess.attemptNumber || 1);
     const completedAt = String(sess.completedAt || '').trim();
 
     mergeSessionIntoMonitoringCache(sess);
 
     const prev = realtimeSessionSnapshot.get(key);
+    const changed = !prev ||
+      prev.status !== status ||
+      prev.answeredCount !== answeredCount ||
+      prev.cheatCount !== cheatCount ||
+      prev.attemptNumber !== attemptNumber ||
+      prev.completedAt !== completedAt;
     const cfg = window.cbtAdmin && typeof window.cbtAdmin.getConfig === 'function' ? window.cbtAdmin.getConfig() : { maxCheatViolations: 3 };
     const maxViolations = Number(cfg.maxCheatViolations || 3);
 
@@ -16593,6 +16666,7 @@ document.addEventListener('DOMContentLoaded', () => {
           nisn,
           studentName,
           studentClass,
+          examRoom,
           subject,
           detail,
           timestamp: sess.lastViolationAt || sess.updatedAt
@@ -16614,21 +16688,26 @@ document.addEventListener('DOMContentLoaded', () => {
             nisn,
             studentName,
             studentClass,
+            examRoom,
             subject,
             detail: `${scoreTxt} • ${reasonLabel}`,
             timestamp: completedAt || sess.updatedAt
           });
         }
         triggerThrottledCloudResultsRefresh();
+      } else if (changed) {
+        scheduleActiveAdminViewsRefresh();
       }
     }
 
     realtimeSessionSnapshot.set(key, {
       cheatCount,
       status,
+      answeredCount,
       attemptNumber,
       completedAt
     });
+    return changed;
   }
 
   function processResultInsertDelta(resObj) {
@@ -16638,6 +16717,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const studentName = String(resObj.student?.name || resObj.student_name || 'Siswa').trim();
     const studentClass = String(resObj.student?.class || resObj.student_class || '-').trim();
+    const examRoom = String(resObj.student?.examRoom || resObj.student_exam_room || '').trim();
     const subject = String(resObj.subject || 'Umum').trim();
     const key = window.supabaseSync
       ? window.supabaseSync.buildSessionKey(nisn, subject)
@@ -16663,6 +16743,7 @@ document.addEventListener('DOMContentLoaded', () => {
       nisn,
       studentName,
       studentClass,
+      examRoom,
       subject,
       detail: `${scoreTxt} • ${reasonLabel}${cheatInfo}`,
       timestamp: completedAt
@@ -16673,11 +16754,39 @@ document.addEventListener('DOMContentLoaded', () => {
   async function pollRealtimeStudentEvents(isBaseline = false) {
     if (!window.supabaseSync || !viewAdmin || viewAdmin.classList.contains('hidden')) return;
     try {
-      const res = await window.supabaseSync.fetchStudentSessions();
+      const res = await window.supabaseSync.fetchStudentSessions({ force: true });
       const sessions = res && Array.isArray(res.data) ? res.data : [];
-      sessions.forEach(sess => processSessionDelta(sess, !isBaseline && realtimeBaselineReady));
+      const liveKeys = new Set();
+      let anyChanged = false;
+      sessions.forEach(sess => {
+        if (sess && sess.nisn) {
+          const k = window.supabaseSync.buildSessionKey(sess.nisn, sess.subject);
+          liveKeys.add(k);
+        }
+        if (processSessionDelta(sess, !isBaseline && realtimeBaselineReady)) {
+          anyChanged = true;
+        }
+      });
+      if (res && res.success) {
+        for (const existingKey of Array.from(realtimeSessionSnapshot.keys())) {
+          if (!liveKeys.has(existingKey)) {
+            realtimeSessionSnapshot.delete(existingKey);
+            anyChanged = true;
+          }
+        }
+        const filteredCache = cachedMonitoringSessions.filter(s =>
+          liveKeys.has(window.supabaseSync.buildSessionKey(s.nisn, s.subject))
+        );
+        if (filteredCache.length !== cachedMonitoringSessions.length) {
+          cachedMonitoringSessions = filteredCache;
+          anyChanged = true;
+        }
+      }
       if (isBaseline) {
         realtimeBaselineReady = true;
+        if (sessions.length > 0) scheduleActiveAdminViewsRefresh();
+      } else if (anyChanged) {
+        scheduleActiveAdminViewsRefresh();
       }
     } catch (e) {
       if (isBaseline) realtimeBaselineReady = true;
@@ -16711,14 +16820,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (document.hidden) return;
       pollRealtimeStudentEvents(false);
 
-      // Cadangan polling bank soal hemat kuota (cek watermark ~120 byte tiap ~75 detik di Bank Soal / ~150 detik di tab lain)
+      // Cadangan polling bank soal hemat kuota (cek watermark ~120 byte tiap ~80 detik di Bank Soal / ~150 detik di tab lain)
       realtimeQuestionPollTick += 1;
       const tabQ = document.getElementById('tabQuestions');
       const isQuestionsTabOpen = Boolean(tabQ && !tabQ.classList.contains('hidden'));
-      if ((isQuestionsTabOpen && realtimeQuestionPollTick % 3 === 0) || realtimeQuestionPollTick % 6 === 0) {
+      if ((isQuestionsTabOpen && realtimeQuestionPollTick % 8 === 0) || realtimeQuestionPollTick % 15 === 0) {
         syncQuestionsFromCloud(true);
       }
-    }, 25000);
+    }, 10000);
   }
 
   function stopAdminRealtimeNotifications() {

@@ -42,7 +42,9 @@ class SupabaseSyncManager {
     this._lastQuestionsRemoteStamp = '';
     this._lastCloudResultsStamp = '';
     this._lastSessionsCache = { at: 0, res: null };
-    this._inflightSessionHeartbeats = new Set();
+    this._fetchSessionsPromise = null;
+    this._inflightSessionHeartbeats = new Map();
+    this._recentlyRemovedSessionKeys = new Map();
     this._proxyBypassUntil = 0;
     this._failoverRoute = null;
     this.initClient();
@@ -3098,22 +3100,88 @@ class SupabaseSyncManager {
     return `${n}__${s}`;
   }
 
+  _getSessionStatusRank(status) {
+    const st = String(status || '').trim().toLowerCase();
+    if (st === 'completed') return 3;
+    if (st === 'in_progress') return 2;
+    if (st === 'logged_in') return 1;
+    return 0;
+  }
+
+  _parseSessionTimeMs(rawTs) {
+    if (!rawTs) return 0;
+    if (typeof rawTs === 'number' && Number.isFinite(rawTs)) return rawTs;
+    const s = String(rawTs).trim();
+    if (!s) return 0;
+    const direct = Date.parse(s);
+    if (Number.isFinite(direct)) return direct;
+    // Format lokal Indonesia: DD/MM/YYYY, HH.MM.SS atau DD/MM/YYYY HH:MM:SS
+    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[,\s]+(\d{1,2})[\.:](\d{1,2})(?:[\.:](\d{1,2}))?)?/);
+    if (m) {
+      const dt = new Date(
+        parseInt(m[3], 10),
+        parseInt(m[2], 10) - 1,
+        parseInt(m[1], 10),
+        parseInt(m[4] || '0', 10),
+        parseInt(m[5] || '0', 10),
+        parseInt(m[6] || '0', 10)
+      );
+      if (!isNaN(dt.getTime())) return dt.getTime();
+    }
+    return 0;
+  }
+
+  _shouldSessionOverride(prev, next) {
+    if (!prev) return true;
+    const prevAtt = Math.max(1, parseInt(prev.attemptNumber, 10) || 1);
+    const nextAtt = Math.max(1, parseInt(next.attemptNumber, 10) || 1);
+    if (nextAtt !== prevAtt) return nextAtt > prevAtt;
+
+    const prevRank = this._getSessionStatusRank(prev.status);
+    const nextRank = this._getSessionStatusRank(next.status);
+    if (prevRank === 3 && nextRank < 3) return false;
+    if (nextRank === 3 && prevRank < 3) return true;
+    if (nextRank !== prevRank) return nextRank > prevRank;
+
+    const prevMs = this._parseSessionTimeMs(prev.updatedAt || prev.completedAt || prev.startedAt || prev.loginAt);
+    const nextMs = this._parseSessionTimeMs(next.updatedAt || next.completedAt || next.startedAt || next.loginAt);
+    if (nextMs && prevMs && nextMs !== prevMs) return nextMs > prevMs;
+    return String(next.updatedAt || '') >= String(prev.updatedAt || '');
+  }
+
   saveLocalStudentSession(sessionObj) {
     if (!sessionObj || !sessionObj.nisn) return;
     try {
       const key = this.buildSessionKey(sessionObj.nisn, sessionObj.subject);
+      this._recentlyRemovedSessionKeys.delete(key);
       const list = JSON.parse(localStorage.getItem('cbt_local_student_sessions') || '[]');
-      const filtered = Array.isArray(list) ? list.filter(x => this.buildSessionKey(x.nisn, x.subject) !== key) : [];
-      filtered.unshift({ ...sessionObj, sessionKey: key });
+      const arr = Array.isArray(list) ? list : [];
+      const prev = arr.find(x => this.buildSessionKey(x.nisn, x.subject) === key);
+      const nextItem = { ...sessionObj, sessionKey: key };
+      if (prev && !this._shouldSessionOverride(prev, nextItem)) {
+        return;
+      }
+      const filtered = arr.filter(x => this.buildSessionKey(x.nisn, x.subject) !== key);
+      filtered.unshift(nextItem);
       localStorage.setItem('cbt_local_student_sessions', JSON.stringify(filtered.slice(0, 500)));
     } catch (e) {}
   }
 
   removeLocalStudentSession(nisn, subject) {
     try {
+      const cleanNisn = String(nisn || '').trim().toUpperCase();
+      const cleanSub = String(subject || '').trim().toLowerCase();
       const key = this.buildSessionKey(nisn, subject);
+      this._recentlyRemovedSessionKeys.set(key, Date.now());
       const list = JSON.parse(localStorage.getItem('cbt_local_student_sessions') || '[]');
-      const filtered = Array.isArray(list) ? list.filter(x => this.buildSessionKey(x.nisn, x.subject) !== key) : [];
+      const filtered = Array.isArray(list)
+        ? list.filter(x => {
+            const xNisn = String(x?.nisn || '').trim().toUpperCase();
+            if (xNisn !== cleanNisn) return true;
+            if (!cleanSub) return false;
+            return !this._defaultMatchesSubject(x?.subject, cleanSub) && String(x?.subject || '').trim().toLowerCase() !== cleanSub;
+          })
+        : [];
       localStorage.setItem('cbt_local_student_sessions', JSON.stringify(filtered));
     } catch (e) {}
   }
@@ -3141,15 +3209,18 @@ class SupabaseSyncManager {
       updatedAt: sessionObj.updatedAt || new Date().toISOString()
     };
     this.saveLocalStudentSession(enriched);
+    this._lastSessionsCache = { at: 0, res: null };
 
     if (!this.client || !this.isConnected) return { success: true, localOnly: true };
 
-    const isFinalStatus = String(enriched.status || '') === 'completed';
-    if (!isFinalStatus && this._inflightSessionHeartbeats.has(sessionKey)) {
+    const statusRank = this._getSessionStatusRank(enriched.status);
+    const isFinalStatus = statusRank >= 3;
+    const inflightRank = this._inflightSessionHeartbeats.get(sessionKey) || 0;
+    if (!isFinalStatus && inflightRank >= statusRank) {
       return { success: true, deduplicated: true };
     }
 
-    this._inflightSessionHeartbeats.add(sessionKey);
+    this._inflightSessionHeartbeats.set(sessionKey, Math.max(inflightRank, statusRank));
     try {
       if (!this.sessionTableMissing) {
         const { error } = await this.client
@@ -3211,29 +3282,57 @@ class SupabaseSyncManager {
     } catch (err) {
       return { success: false, message: err.message };
     } finally {
-      this._inflightSessionHeartbeats.delete(sessionKey);
+      if ((this._inflightSessionHeartbeats.get(sessionKey) || 0) <= statusRank) {
+        this._inflightSessionHeartbeats.delete(sessionKey);
+      }
     }
   }
 
   async removeStudentSession(nisn, subject) {
     if (!nisn) return { success: false };
     this.removeLocalStudentSession(nisn, subject);
+    this._lastSessionsCache = { at: 0, res: null };
     if (!this.client || !this.isConnected) return { success: true, localOnly: true };
 
-    const sessionKey = this.buildSessionKey(nisn, subject);
+    const cleanNisn = String(nisn || '').trim();
+    const cleanSub = String(subject || '').trim();
+    const sessionKey = this.buildSessionKey(cleanNisn, cleanSub);
+    this._recentlyRemovedSessionKeys.set(sessionKey, Date.now());
     try {
       if (!this.sessionTableMissing) {
-        await this.client
-          .from('cbt_student_sessions')
-          .delete()
-          .eq('session_key', sessionKey);
+        if (cleanSub) {
+          await this.client
+            .from('cbt_student_sessions')
+            .delete()
+            .eq('session_key', sessionKey);
+          const { data: extraSess } = await this.client
+            .from('cbt_student_sessions')
+            .select('session_key, subject')
+            .eq('student_nisn', cleanNisn);
+          if (Array.isArray(extraSess) && extraSess.length > 0) {
+            const extraKeys = extraSess
+              .filter(r => this._defaultMatchesSubject(r.subject, cleanSub) || String(r.subject || '').trim().toLowerCase() === cleanSub.toLowerCase())
+              .map(r => r.session_key)
+              .filter(Boolean);
+            if (extraKeys.length > 0) {
+              extraKeys.forEach(k => this._recentlyRemovedSessionKeys.set(k, Date.now()));
+              await this.client.from('cbt_student_sessions').delete().in('session_key', extraKeys);
+            }
+          }
+        } else {
+          await this.client
+            .from('cbt_student_sessions')
+            .delete()
+            .eq('student_nisn', cleanNisn);
+        }
       }
-      await this.client
+      let fbDel = this.client
         .from('cbt_exam_results')
         .delete()
         .eq('exam_title', '__CBT_LIVE_SESSION__')
-        .eq('student_nisn', String(nisn).trim())
-        .eq('subject', String(subject || '').trim());
+        .eq('student_nisn', cleanNisn);
+      if (cleanSub) fbDel = fbDel.eq('subject', cleanSub);
+      await fbDel;
       return { success: true };
     } catch (err) {
       return { success: false, message: err.message };
@@ -3247,99 +3346,147 @@ class SupabaseSyncManager {
     }
 
     const forceFresh = Boolean(options && options.force);
-    const cacheMaxAgeMs = 4000;
+    const cacheMaxAgeMs = 3500;
     if (!forceFresh && this._lastSessionsCache.res && (Date.now() - this._lastSessionsCache.at) < cacheMaxAgeMs) {
       return this._lastSessionsCache.res;
     }
 
-    const sessionMap = new Map();
-    const putSession = (item) => {
-      if (!item || !item.nisn) return;
-      const k = this.buildSessionKey(item.nisn, item.subject);
-      const prev = sessionMap.get(k);
-      if (!prev || String(item.updatedAt || '') >= String(prev.updatedAt || '')) {
-        sessionMap.set(k, { ...item, sessionKey: k });
-      }
-    };
+    if (this._fetchSessionsPromise) {
+      return this._fetchSessionsPromise;
+    }
 
-    try {
-      let fetchedFromPrimary = false;
-      if (!this.sessionTableMissing) {
-        let queryRes = await this.client
-          .from('cbt_student_sessions')
-          .select('session_key, student_nisn, student_name, student_class, subject, status, attempt_number, answered_count, total_questions, remaining_seconds, cheat_count, final_score, login_at, started_at, completed_at, updated_at, last_violation_reason:raw_data->>lastViolationReason, last_violation_at:raw_data->>lastViolationAt, finish_reason:raw_data->>finishReason')
-          .order('updated_at', { ascending: false });
+    const myPromise = (async () => {
+      const sessionMap = new Map();
+      const putSession = (item) => {
+        if (!item || !item.nisn) return;
+        const k = this.buildSessionKey(item.nisn, item.subject);
+        const prev = sessionMap.get(k);
+        if (this._shouldSessionOverride(prev, item)) {
+          sessionMap.set(k, { ...item, sessionKey: k });
+        }
+      };
 
-        if (queryRes.error && !this.isMissingSessionTableError(queryRes.error)) {
-          // Fallback ke select('*') bila versi PostgREST menolak path JSON
-          queryRes = await this.client
+      try {
+        let fetchedFromPrimary = false;
+        if (!this.sessionTableMissing) {
+          let queryRes = await this.client
             .from('cbt_student_sessions')
-            .select('*')
+            .select('session_key, student_nisn, student_name, student_class, subject, status, attempt_number, answered_count, total_questions, remaining_seconds, cheat_count, final_score, login_at, started_at, completed_at, updated_at, exam_room:raw_data->>examRoom, last_violation_reason:raw_data->>lastViolationReason, last_violation_at:raw_data->>lastViolationAt, finish_reason:raw_data->>finishReason')
             .order('updated_at', { ascending: false });
-        }
 
-        const { data, error } = queryRes;
-        if (!error && Array.isArray(data)) {
-          fetchedFromPrimary = true;
-          data.forEach(row => {
-            const obj = row.raw_data && typeof row.raw_data === 'object' ? row.raw_data : {
-              nisn: row.student_nisn,
-              name: row.student_name,
-              class: row.student_class,
-              subject: row.subject,
-              status: row.status,
-              attemptNumber: row.attempt_number,
-              answeredCount: row.answered_count,
-              totalQuestions: row.total_questions,
-              remainingSeconds: row.remaining_seconds,
-              cheatCount: row.cheat_count,
-              finalScore: row.final_score,
-              lastViolationReason: row.last_violation_reason || '',
-              lastViolationAt: row.last_violation_at || '',
-              finishReason: row.finish_reason || '',
-              loginAt: row.login_at,
-              startedAt: row.started_at,
-              completedAt: row.completed_at,
-              updatedAt: row.updated_at
-            };
-            putSession(obj);
-          });
-        } else if (this.isMissingSessionTableError(error)) {
-          this.sessionTableMissing = true;
-        }
-      }
+          if (queryRes.error && !this.isMissingSessionTableError(queryRes.error)) {
+            queryRes = await this.client
+              .from('cbt_student_sessions')
+              .select('*')
+              .order('updated_at', { ascending: false });
+          }
 
-      if (!fetchedFromPrimary) {
-        const { data: fbData, error: fbErr } = await this.client
-          .from('cbt_exam_results')
-          .select('student_nisn, student_name, student_class, subject, finish_reason, correct_count, total_questions, cheat_count, final_score, completed_at')
-          .eq('exam_title', '__CBT_LIVE_SESSION__')
-          .order('id', { ascending: false });
-
-        if (!fbErr && Array.isArray(fbData)) {
-          fbData.forEach(row => {
-            putSession({
-              nisn: row.student_nisn,
-              name: row.student_name,
-              class: row.student_class,
-              subject: row.subject,
-              status: row.finish_reason || 'logged_in',
-              answeredCount: row.correct_count || 0,
-              totalQuestions: row.total_questions || 0,
-              cheatCount: row.cheat_count || 0,
-              finalScore: row.final_score,
-              updatedAt: row.completed_at
+          const { data, error } = queryRes;
+          if (!error && Array.isArray(data)) {
+            fetchedFromPrimary = true;
+            data.forEach(row => {
+              const rawObj = row.raw_data && typeof row.raw_data === 'object' ? row.raw_data : null;
+              const obj = rawObj ? {
+                ...rawObj,
+                nisn: rawObj.nisn || row.student_nisn,
+                name: rawObj.name || row.student_name,
+                class: rawObj.class || row.student_class,
+                examRoom: rawObj.examRoom || row.exam_room || '',
+                subject: rawObj.subject || row.subject,
+                status: row.status || rawObj.status,
+                attemptNumber: row.attempt_number || rawObj.attemptNumber || 1,
+                answeredCount: row.answered_count ?? rawObj.answeredCount ?? 0,
+                totalQuestions: row.total_questions ?? rawObj.totalQuestions ?? 0,
+                remainingSeconds: row.remaining_seconds ?? rawObj.remainingSeconds ?? 0,
+                cheatCount: row.cheat_count ?? rawObj.cheatCount ?? 0,
+                finalScore: row.final_score ?? rawObj.finalScore,
+                completedAt: row.completed_at || rawObj.completedAt || '',
+                updatedAt: row.updated_at || rawObj.updatedAt || ''
+              } : {
+                nisn: row.student_nisn,
+                name: row.student_name,
+                class: row.student_class,
+                examRoom: row.exam_room || '',
+                subject: row.subject,
+                status: row.status,
+                attemptNumber: row.attempt_number,
+                answeredCount: row.answered_count,
+                totalQuestions: row.total_questions,
+                remainingSeconds: row.remaining_seconds,
+                cheatCount: row.cheat_count,
+                finalScore: row.final_score,
+                lastViolationReason: row.last_violation_reason || '',
+                lastViolationAt: row.last_violation_at || '',
+                finishReason: row.finish_reason || '',
+                loginAt: row.login_at,
+                startedAt: row.started_at,
+                completedAt: row.completed_at,
+                updatedAt: row.updated_at
+              };
+              putSession(obj);
             });
-          });
+          } else if (this.isMissingSessionTableError(error)) {
+            this.sessionTableMissing = true;
+          }
         }
-      }
 
-      localList.forEach(putSession);
-      const outRes = { success: true, data: Array.from(sessionMap.values()) };
-      this._lastSessionsCache = { at: Date.now(), res: outRes };
-      return outRes;
-    } catch (err) {
-      return { success: false, data: localList, message: err.message };
+        if (!fetchedFromPrimary) {
+          const { data: fbData, error: fbErr } = await this.client
+            .from('cbt_exam_results')
+            .select('student_nisn, student_name, student_class, subject, finish_reason, correct_count, total_questions, cheat_count, final_score, completed_at, raw_data')
+            .eq('exam_title', '__CBT_LIVE_SESSION__')
+            .order('id', { ascending: false });
+
+          if (!fbErr && Array.isArray(fbData)) {
+            fbData.forEach(row => {
+              const rawObj = row.raw_data && typeof row.raw_data === 'object' ? row.raw_data : {};
+              putSession({
+                ...rawObj,
+                nisn: row.student_nisn,
+                name: row.student_name,
+                class: row.student_class,
+                examRoom: rawObj.examRoom || '',
+                subject: row.subject,
+                status: row.finish_reason || rawObj.status || 'logged_in',
+                answeredCount: row.correct_count || 0,
+                totalQuestions: row.total_questions || 0,
+                cheatCount: row.cheat_count || 0,
+                finalScore: row.final_score,
+                updatedAt: row.completed_at
+              });
+            });
+          }
+        }
+
+        const nowMs = Date.now();
+        localList.forEach(loc => {
+          if (!loc || !loc.nisn) return;
+          const k = this.buildSessionKey(loc.nisn, loc.subject);
+          const removedAt = this._recentlyRemovedSessionKeys.get(k);
+          if (removedAt && (nowMs - removedAt) < 120000) return;
+          if (fetchedFromPrimary) {
+            // Saat server berhasil dibaca, hanya izinkan cache lokal menyempurnakan sesi yang sangat baru (< 60 detik) atau status completed
+            const locMs = this._parseSessionTimeMs(loc.updatedAt || loc.completedAt || loc.loginAt);
+            const isFreshLocal = locMs > 0 && (nowMs - locMs) < 60000;
+            if (!sessionMap.has(k) && !isFreshLocal) return;
+          }
+          putSession(loc);
+        });
+        const outRes = { success: true, data: Array.from(sessionMap.values()) };
+        this._lastSessionsCache = { at: Date.now(), res: outRes };
+        return outRes;
+      } catch (err) {
+        return { success: false, data: localList, message: err.message };
+      }
+    })();
+
+    this._fetchSessionsPromise = myPromise;
+    try {
+      return await myPromise;
+    } finally {
+      if (this._fetchSessionsPromise === myPromise) {
+        this._fetchSessionsPromise = null;
+      }
     }
   }
 
@@ -3494,8 +3641,8 @@ class SupabaseSyncManager {
     }
   }
 
-  async fetchStudentAttemptsFromCloud(nisn) {
-    if (!this.client || !this.isConnected || !nisn) return [];
+  async fetchStudentAttemptsStatusFromCloud(nisn) {
+    if (!this.client || !this.isConnected || !nisn) return { success: false, records: [] };
     try {
       const { data, error } = await this.client
         .from('cbt_exam_results')
@@ -3503,9 +3650,9 @@ class SupabaseSyncManager {
         .eq('student_nisn', String(nisn).trim())
         .neq('exam_title', '__CBT_LIVE_SESSION__');
 
-      if (error || !Array.isArray(data)) return [];
+      if (error || !Array.isArray(data)) return { success: false, records: [] };
       const deletedSigs = this._getDeletedResultSignatures();
-      return data
+      const records = data
         .filter(row => row.student_nisn !== '__CBT_STATE__' && row.student_nisn !== '__CBT_QUESTION_ROW__' && row.exam_title !== '__CBT_LIVE_SESSION__')
         .filter(row => !deletedSigs.has(`ROW:${row.id}`))
         .map(row => ({
@@ -3515,23 +3662,49 @@ class SupabaseSyncManager {
           subject: row.subject,
           completedAt: row.completed_at
         }));
+      return { success: true, records };
     } catch (e) {
-      return [];
+      return { success: false, records: [] };
     }
+  }
+
+  async fetchStudentAttemptsFromCloud(nisn) {
+    const res = await this.fetchStudentAttemptsStatusFromCloud(nisn);
+    return Array.isArray(res?.records) ? res.records : [];
   }
 
   async deleteStudentResultsFromCloud(nisn, subject = null) {
     if (!this.client || !this.isConnected || !nisn) return { success: false };
+    const cleanNisn = String(nisn).trim();
+    const cleanSub = subject ? String(subject).trim() : '';
     try {
+      const existing = await this.fetchStudentAttemptsFromCloud(cleanNisn);
+      const matched = (Array.isArray(existing) ? existing : []).filter(rec => {
+        if (!cleanSub) return true;
+        return this._defaultMatchesSubject(rec.subject, cleanSub) || String(rec.subject || '').trim().toLowerCase() === cleanSub.toLowerCase();
+      });
+      if (matched.length > 0) {
+        const sigs = matched.map(r => this._buildResultSignature(r)).filter(Boolean);
+        this._addDeletedResultSignatures(sigs);
+        const ids = matched.map(r => r._cloudRowId).filter(id => id !== undefined && id !== null && id !== '');
+        if (ids.length > 0) {
+          for (let i = 0; i < ids.length; i += 100) {
+            await this.client.from('cbt_exam_results').delete().in('id', ids.slice(i, i + 100));
+          }
+        }
+      }
+
       let query = this.client
         .from('cbt_exam_results')
         .delete()
-        .eq('student_nisn', String(nisn).trim())
+        .eq('student_nisn', cleanNisn)
         .neq('exam_title', '__CBT_LIVE_SESSION__');
-      if (subject) {
-        query = query.eq('subject', String(subject).trim());
+      if (cleanSub) {
+        query = query.eq('subject', cleanSub);
       }
       await query;
+      this._lastCloudResultsStamp = '';
+      this._lastSessionsCache = { at: 0, res: null };
       return { success: true };
     } catch (err) {
       return { success: false, message: err.message };
