@@ -1,5 +1,5 @@
 /* Custom CSS for CBT Application: Optimized for Laptop, Chromebook, Tab, & Smartphone */
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+/* Google Fonts loaded non-blocking via index.html <link> */
 
 :root {
   --font-scale: 1rem;
@@ -877,8 +877,7 @@ html.dark .cbt-wacana-card {
   html.dark.theme-horizon .bg-white:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
   html.dark.theme-horizon .dark\:bg-slate-900:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
   html.dark.theme-horizon .dark\:bg-slate-900\/95:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
-    background-color: rgba(10, 13, 20, 0.90) !important;
-    backdrop-filter: blur(12px);
+    background-color: rgba(10, 13, 20, 0.94) !important;
   }
 
   /* Deep Ocean Navy Elevated Inner Surfaces */
@@ -1877,6 +1876,39 @@ html.dark .cbt-wacana-card {
 
   #studentConsultationPanel.cbt-consult-reveal:not(.hidden) {
     animation: cbtCardStagger 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes cbtTabFadeMobile {
+    from { opacity: 0.45; }
+    to { opacity: 1; }
+  }
+
+  /* Optimasi GPU & Scroll Ringan untuk HP / Perangkat Layar Sentuh */
+  @media (max-width: 767px), (hover: none) and (pointer: coarse) {
+    html.dark.theme-horizon body {
+      background-attachment: scroll !important;
+    }
+
+    #appTopHeader,
+    [class*="backdrop-blur"],
+    html.dark.theme-horizon [class*="backdrop-blur"] {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
+    .admin-tab-pane.cbt-tab-entering,
+    .admin-tab-pane.cbt-tab-entering.cbt-tab-dir-forward,
+    .admin-tab-pane.cbt-tab-entering.cbt-tab-dir-backward {
+      animation: cbtTabFadeMobile 140ms ease-out both !important;
+      will-change: auto !important;
+    }
+
+    .admin-tab-pane.cbt-tab-entering > *,
+    .admin-tab-pane.cbt-tab-entering > .grid > *,
+    #adminResultsTbody tr.cbt-result-row-in,
+    .cbt-kpi-pop {
+      animation: none !important;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

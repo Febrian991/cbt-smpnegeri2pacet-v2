@@ -1903,6 +1903,10 @@ class StudentManager {
       return;
     }
 
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
+
     if (typeof html2pdf === 'undefined') {
       this.printExamCards(list, examTitle, options);
       return;
@@ -2435,6 +2439,10 @@ class StudentManager {
     if (list.length === 0) {
       alert("Belum ada data siswa untuk di-download kartu tempel mejanya.");
       return;
+    }
+
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
     }
 
     if (typeof html2pdf === 'undefined') {
@@ -3328,6 +3336,10 @@ class StudentManager {
     const layoutMode = ['2up_f4_land', '1up_16x21', '2up_a4_land'].includes(options.layoutMode || fmt.layoutMode)
       ? (options.layoutMode || fmt.layoutMode)
       : '2up_f4_land';
+
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
 
     if (typeof html2pdf === 'undefined') {
       this.printParticipantCards16x21(list, fmt, { ...options, layoutMode });

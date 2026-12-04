@@ -1186,6 +1186,13 @@ document.addEventListener('DOMContentLoaded', () => {
       viewResult.classList.remove('hidden');
     } else if (viewName === 'admin') {
       viewAdmin.classList.remove('hidden');
+      if (typeof window.cbtEnsureLib === 'function' && typeof d3 === 'undefined') {
+        window.cbtEnsureLib('d3')
+          .then(() => {
+            if (typeof refreshVisibleD3Charts === 'function') refreshVisibleD3Charts();
+          })
+          .catch(() => {});
+      }
       renderAdminDashboard();
       startAdminRealtimeNotifications();
       syncQuestionsFromCloud(true);
@@ -3115,6 +3122,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (typeof d3 === 'undefined') {
       container.innerHTML = `<div class="text-xs text-slate-500 p-4">Library visualisasi D3.js sedang dimuat...</div>`;
+      if (typeof window.cbtEnsureLib === 'function') {
+        window.cbtEnsureLib('d3').then(() => renderDashboardScoreDistChart(lastDashboardResultsCache)).catch(() => {});
+      }
       return;
     }
 
@@ -4289,6 +4299,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (emptyRow) emptyRow.classList.add('hidden');
+    const resultsFrag = document.createDocumentFragment();
 
     rankedResults.forEach(({ r, rank }, rowIdx) => {
       let rankBadge = `<span class="w-6 h-6 rounded-full bg-slate-100 text-slate-700 font-black text-xs inline-flex items-center justify-center">${rank}</span>`;
@@ -4401,12 +4412,18 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
       }
-      tbody.appendChild(tr);
+      resultsFrag.appendChild(tr);
     });
+    tbody.appendChild(resultsFrag);
   }
 
   const btnExportExcel = document.getElementById('btnExportExcel');
-  if (btnExportExcel) btnExportExcel.addEventListener('click', () => window.cbtAdmin.exportResultsExcel());
+  if (btnExportExcel) {
+    btnExportExcel.addEventListener('click', async () => {
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
+      window.cbtAdmin.exportResultsExcel();
+    });
+  }
 
   const btnExportPDF = document.getElementById('btnExportPDF');
   if (btnExportPDF) btnExportPDF.addEventListener('click', () => window.cbtAdmin.exportResultsPDF());
@@ -5479,6 +5496,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const loadingHtml = `<div class="text-xs text-slate-500 p-4">Library D3.js sedang dimuat...</div>`;
       scatterEl.innerHTML = loadingHtml;
       barEl.innerHTML = loadingHtml;
+      if (typeof window.cbtEnsureLib === 'function') {
+        window.cbtEnsureLib('d3').then(() => {
+          if (typeof refreshVisibleD3Charts === 'function') refreshVisibleD3Charts();
+        }).catch(() => {});
+      }
       return;
     }
 
@@ -6301,6 +6323,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let scorableIdxCounter = 0;
     const seenCardPassages = new Set();
+    const qListFrag = document.createDocumentFragment();
 
     questions.forEach((q, index) => {
       const type = q.type || 'single';
@@ -6405,7 +6428,7 @@ document.addEventListener('DOMContentLoaded', () => {
             renderAdminSchedulesList();
           }
         });
-        listContainer.appendChild(card);
+        qListFrag.appendChild(card);
         return;
       }
 
@@ -6637,8 +6660,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
 
-      listContainer.appendChild(card);
+      qListFrag.appendChild(card);
     });
+    listContainer.appendChild(qListFrag);
     syncBulkSelectionUI(questions);
     applyRoleButtonPermissions();
   }
@@ -9003,8 +9027,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (btnExportPreExamAuditExcel) {
-    btnExportPreExamAuditExcel.addEventListener('click', () => {
+    btnExportPreExamAuditExcel.addEventListener('click', async () => {
       if (!window.cbtAdmin) return;
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
       const subjFilter = document.getElementById('filterQuestionsSubject')?.value || 'ALL';
       const classFilter = document.getElementById('filterQuestionsClass')?.value || 'ALL';
       const catFilter = document.getElementById('filterQuestionsCategory')?.value || 'ALL';
@@ -9054,8 +9079,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (btnExportItemAnalysisExcel) {
-    btnExportItemAnalysisExcel.addEventListener('click', () => {
+    btnExportItemAnalysisExcel.addEventListener('click', async () => {
       if (!window.cbtAdmin) return;
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
       const subjFilter = document.getElementById('filterQuestionsSubject')?.value || 'ALL';
       const classFilter = document.getElementById('filterQuestionsClass')?.value || 'ALL';
       const catFilter = document.getElementById('filterQuestionsCategory')?.value || 'ALL';
@@ -9981,6 +10007,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const studentsFrag = document.createDocumentFragment();
     students.forEach((s, idx) => {
       const tr = document.createElement('tr');
       tr.className = "border-b border-slate-100 hover:bg-slate-50 transition";
@@ -10012,8 +10039,9 @@ document.addEventListener('DOMContentLoaded', () => {
           setupSubjectAndClassFilters();
         }
       });
-      tbody.appendChild(tr);
+      studentsFrag.appendChild(tr);
     });
+    tbody.appendChild(studentsFrag);
     applyRoleButtonPermissions();
   }
 
@@ -10677,8 +10705,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (btnDownloadRoomTemplate) {
-    btnDownloadRoomTemplate.addEventListener('click', () => {
+    btnDownloadRoomTemplate.addEventListener('click', async () => {
       if (!window.studentManager || typeof window.studentManager.downloadRoomExcelTemplate !== 'function') return;
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
       const res = window.studentManager.downloadRoomExcelTemplate({ preShuffleRandom: false });
       if (res && res.success) {
         showAssignRoomExcelFeedback(
@@ -10690,8 +10719,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (btnDownloadShuffledRoomTemplate) {
-    btnDownloadShuffledRoomTemplate.addEventListener('click', () => {
+    btnDownloadShuffledRoomTemplate.addEventListener('click', async () => {
       if (!window.studentManager || typeof window.studentManager.downloadRoomExcelTemplate !== 'function') return;
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
       const roomCount = assignExcelRoomCount
         ? parseInt(assignExcelRoomCount.value, 10)
         : (assignRoomCount ? parseInt(assignRoomCount.value, 10) : 7);
@@ -10720,7 +10750,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const file = e.target.files[0];
       if (!file || !window.studentManager || typeof window.studentManager.importRoomAssignmentsFromExcel !== 'function') return;
       const reader = new FileReader();
-      reader.onload = (evt) => {
+      reader.onload = async (evt) => {
+        if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
         const res = window.studentManager.importRoomAssignmentsFromExcel(evt.target.result);
         if (!res || !res.success) {
           showAssignRoomExcelFeedback(`❌ <strong>Gagal Impor Ruang:</strong> ${escapeHtmlSafe((res && res.message) || 'Format Excel tidak sesuai.')}`, false);
@@ -10818,7 +10849,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnDownloadStudentTemplate = document.getElementById('btnDownloadStudentTemplate');
   if (btnDownloadStudentTemplate) {
-    btnDownloadStudentTemplate.addEventListener('click', () => window.studentManager.downloadExcelTemplate());
+    btnDownloadStudentTemplate.addEventListener('click', async () => {
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
+      window.studentManager.downloadExcelTemplate();
+    });
   }
 
   const btnTriggerImportStudents = document.getElementById('btnTriggerImportStudents');
@@ -10829,7 +10863,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = (evt) => {
+      reader.onload = async (evt) => {
+        if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
         const result = window.studentManager.importFromExcel(evt.target.result);
         if (result.success) {
           alert(`Sukses! Berhasil mengimpor ${result.count} data siswa dari file Excel.`);
@@ -14026,14 +14061,16 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===================== TAB 4: MANAJEMEN GURU & PENGAWAS + EXCEL TEMPLATE & IMPORT =====================
   const btnDownloadTeacherTemplate = document.getElementById('btnDownloadTeacherTemplate');
   if (btnDownloadTeacherTemplate) {
-    btnDownloadTeacherTemplate.addEventListener('click', () => {
+    btnDownloadTeacherTemplate.addEventListener('click', async () => {
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
       window.cbtAdmin.downloadTeacherExcelTemplate();
     });
   }
 
   const btnDownloadPengawasTemplate = document.getElementById('btnDownloadPengawasTemplate');
   if (btnDownloadPengawasTemplate) {
-    btnDownloadPengawasTemplate.addEventListener('click', () => {
+    btnDownloadPengawasTemplate.addEventListener('click', async () => {
+      if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
       window.cbtAdmin.downloadPengawasExcelTemplate();
     });
   }
@@ -14046,7 +14083,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = (evt) => {
+      reader.onload = async (evt) => {
+        if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
         const result = window.cbtAdmin.importTeachersFromExcel(evt.target.result);
         if (result.success) {
           const parts = [];
@@ -14538,16 +14576,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnPrintPengawasSchedule = document.getElementById('btnPrintPengawasSchedule');
 
   if (btnDownloadPengawasScheduleTemplate) {
-    btnDownloadPengawasScheduleTemplate.addEventListener('click', () => {
+    btnDownloadPengawasScheduleTemplate.addEventListener('click', async () => {
       if (window.cbtAdmin && typeof window.cbtAdmin.downloadPengawasScheduleTemplateExcel === 'function') {
+        if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
         window.cbtAdmin.downloadPengawasScheduleTemplateExcel();
       }
     });
   }
 
   if (btnExportPengawasScheduleExcel) {
-    btnExportPengawasScheduleExcel.addEventListener('click', () => {
+    btnExportPengawasScheduleExcel.addEventListener('click', async () => {
       if (window.cbtAdmin && typeof window.cbtAdmin.exportPengawasScheduleExcel === 'function') {
+        if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
         window.cbtAdmin.exportPengawasScheduleExcel(readPengawasMatrixRowsFromDom());
       }
     });
@@ -14590,6 +14630,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const file = e.target.files && e.target.files[0];
       if (!file || !window.cbtAdmin || typeof window.cbtAdmin.importPengawasScheduleFromExcel !== 'function') return;
       try {
+        if (typeof window.cbtEnsureLib === 'function') await window.cbtEnsureLib('xlsx').catch(() => null);
         const buf = await file.arrayBuffer();
         const res = window.cbtAdmin.importPengawasScheduleFromExcel(buf);
         if (!res || !res.success) {

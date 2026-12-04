@@ -2820,6 +2820,10 @@ class CBTAdmin {
       this.populateReportHTML(reportElement, results, subjectFilter, classFilter);
     }
 
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
+
     if (typeof html2pdf === 'undefined') {
       if (reportElement) reportElement.classList.remove('hidden');
       document.body.classList.add('printing-report');
@@ -4178,6 +4182,9 @@ class CBTAdmin {
 
   async downloadPengawasSchedulePdf(overrideRows = null) {
     const html = this.buildPengawasScheduleDocumentHtml(overrideRows);
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
     if (typeof html2pdf === 'undefined') {
       this.printPengawasSchedule(overrideRows);
       return;
@@ -7058,6 +7065,10 @@ class CBTAdmin {
       return;
     }
 
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
+
     if (typeof html2pdf === 'undefined') {
       alert("Library pembuat PDF belum termuat. Silakan muat ulang halaman dan coba lagi.");
       return;
@@ -8305,6 +8316,10 @@ class CBTAdmin {
       return;
     }
 
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
+
     if (typeof html2pdf === 'undefined') {
       this.printTeacherCards(list, examTitle);
       return;
@@ -8689,6 +8704,9 @@ class CBTAdmin {
     if (!studentsList || studentsList.length === 0) {
       alert("Tidak ada data peserta untuk di-download daftar hadirnya.");
       return;
+    }
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
     }
     if (typeof html2pdf === 'undefined') {
       alert("Library pembuat PDF belum termuat. Silakan muat ulang halaman dan coba lagi.");
@@ -9721,6 +9739,9 @@ class CBTAdmin {
       alert("Tidak ada dokumen untuk di-download.");
       return;
     }
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
     if (typeof html2pdf === 'undefined') {
       alert("Library pembuat PDF belum termuat. Silakan muat ulang halaman dan coba lagi.");
       return;
@@ -10366,6 +10387,10 @@ class CBTAdmin {
       ...snapshot,
       distData
     }, chartDataUrl);
+
+    if (typeof html2pdf === 'undefined' && typeof window !== 'undefined' && typeof window.cbtEnsureLib === 'function') {
+      await window.cbtEnsureLib('html2pdf').catch(() => null);
+    }
 
     if (typeof html2pdf === 'undefined') {
       const printArea = document.getElementById('printableAttendanceArea');

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createClient } from '@supabase/supabase-js';
 import supabaseProxyHandler from './api/supabase-proxy.js';
 import hfBackupHandler from './api/hf-backup.js';
@@ -314,8 +315,64 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    const gzipCache = new Map<string, { mtimeMs: number; gz: Buffer; mime: string }>();
+    const mimeByExt: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.txt': 'text/plain; charset=utf-8',
+    };
+
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/')) return next();
+      const acceptEnc = String(req.headers['accept-encoding'] || '');
+      if (!/\bgzip\b/i.test(acceptEnc)) return next();
+
+      const relPath = req.path === '/' ? 'index.html' : req.path.replace(/^\/+/, '');
+      const safePath = path.resolve(distDir, relPath);
+      if (!safePath.startsWith(distDir + path.sep) && safePath !== distDir) return next();
+
+      const ext = path.extname(safePath).toLowerCase();
+      const mime = mimeByExt[ext];
+      if (!mime) return next();
+
+      try {
+        const stat = await fs.stat(safePath);
+        if (!stat.isFile() || stat.size < 1024) return next();
+        let entry = gzipCache.get(safePath);
+        if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+          const raw = await fs.readFile(safePath);
+          const gz = zlib.gzipSync(raw, { level: 6 });
+          entry = { mtimeMs: stat.mtimeMs, gz, mime };
+          gzipCache.set(safePath, entry);
+        }
+        const isNoCache = relPath === 'index.html' || relPath === 'sw.js' || relPath === 'manifest.json';
+        res.setHeader('Content-Type', entry.mime);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', isNoCache ? 'no-cache' : 'public, max-age=604800');
+        res.send(entry.gz);
+        return;
+      } catch {
+        return next();
+      }
+    });
+
+    app.use(express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        const base = path.basename(filePath);
+        if (base === 'index.html' || base === 'sw.js' || base === 'manifest.json') {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=604800');
+        }
+      },
+    }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
