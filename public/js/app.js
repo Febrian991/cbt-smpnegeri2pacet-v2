@@ -1073,8 +1073,8 @@ document.addEventListener('DOMContentLoaded', () => {
     showLoginRejection('');
     showInlineAdminBanner('');
 
-    const activeCls = 'py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer bg-[#0066eb] text-white shadow-md shadow-blue-600/20';
-    const inactiveCls = 'py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
+    const activeCls = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer bg-[#0066eb] text-white shadow-md';
+    const inactiveCls = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white';
 
     if (role === 'admin') {
       if (tabAdmin) tabAdmin.className = activeCls;

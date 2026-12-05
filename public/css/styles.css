@@ -154,9 +154,13 @@ body.exam-locked img {
    ========================================================================== */
 @media screen {
   html:not(.dark) body {
-    background: #f3f5f8 !important;
-    background-color: #f3f5f8 !important;
+    background: #eef2f6 !important;
+    background-color: #eef2f6 !important;
     color: #0f172a;
+  }
+
+  html:not(.dark) #viewLogin .lg\:col-span-6.bg-gradient-to-br {
+    background: linear-gradient(155deg, #0b1f3a 0%, #102d54 55%, #163b6d 100%) !important;
   }
 
   html:not(.dark) .bg-white:not([class*="bg-gradient-"]):not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
@@ -168,8 +172,27 @@ body.exam-locked img {
   }
 
   html:not(.dark) .border-slate-200:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
+  html:not(.dark) .border-slate-200\/80:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper),
   html:not(.dark) .border-slate-100:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
-    border-color: #e2e8f0 !important;
+    border-color: #d5dde8 !important;
+  }
+
+  /* Elevated Text Contrast in Light Mode (WCAG AA readability across labels, subtitles & tables) */
+  html:not(.dark) .text-slate-600:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
+    color: #334155 !important;
+  }
+
+  html:not(.dark) .text-slate-500:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
+    color: #475569 !important;
+  }
+
+  html:not(.dark) .text-slate-400:not(.naskah-paper-sheet):not(.attendance-paper-sheet):not(.room-doc-paper-sheet):not(.cbt-light-paper) {
+    color: #64748b !important;
+  }
+
+  html:not(.dark) table:not(.naskah-clean-table):not(.cbt-light-paper):not(.cbt-question-table) thead th {
+    color: #1e293b;
+    border-bottom-color: #cbd5e1;
   }
 
   html:not(.dark) table:not(.naskah-clean-table):not(.cbt-light-paper):not(.cbt-question-table) tbody tr:nth-child(even) {
@@ -181,21 +204,34 @@ body.exam-locked img {
   html:not(.dark) textarea:not([class*="bg-slate-"]) {
     background-color: #ffffff !important;
     border-color: #cbd5e1 !important;
+    color: #0f172a;
   }
 
-  /* Architectural White KPI Cards in Light Mode (No rainbow gradient blocks) */
+  html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):focus,
+  html:not(.dark) select:focus,
+  html:not(.dark) textarea:focus {
+    border-color: #163b6d !important;
+    box-shadow: 0 0 0 3px rgba(15, 45, 94, 0.14) !important;
+  }
+
+  html:not(.dark) input::placeholder,
+  html:not(.dark) textarea::placeholder {
+    color: #64748b;
+  }
+
+  /* Architectural White KPI Cards in Light Mode (Calm Navy & Slate Icon Accents) */
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div,
   html:not(.dark) #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div {
     background: #ffffff !important;
     background-image: none !important;
-    border: 1px solid #e2e8f0 !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    border: 1px solid #d5dde8 !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05) !important;
     color: #0f172a !important;
   }
 
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div p,
   html:not(.dark) #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div p {
-    color: #64748b !important;
+    color: #475569 !important;
   }
 
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div .text-white,
@@ -205,32 +241,32 @@ body.exam-locked img {
 
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(1) > div:first-child,
   html:not(.dark) #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(1) > div:first-child {
-    background: #eff6ff !important;
-    color: #1d4ed8 !important;
-    border: 1px solid #dbeafe !important;
+    background: #eef2f7 !important;
+    color: #0f2d5e !important;
+    border: 1px solid #cbd5e1 !important;
     box-shadow: none !important;
   }
 
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(2) > div:first-child,
   html:not(.dark) #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(2) > div:first-child {
     background: #f1f5f9 !important;
-    color: #334155 !important;
-    border: 1px solid #e2e8f0 !important;
+    color: #1e293b !important;
+    border: 1px solid #cbd5e1 !important;
     box-shadow: none !important;
   }
 
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(3) > div:first-child,
   html:not(.dark) #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(3) > div:first-child {
     background: #ecfdf5 !important;
-    color: #047857 !important;
-    border: 1px solid #d1fae5 !important;
+    color: #065f46 !important;
+    border: 1px solid #a7f3d0 !important;
     box-shadow: none !important;
   }
 
   html:not(.dark) #tabDashboard > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(4) > div:first-child,
   html:not(.dark) #tabResults > .grid.grid-cols-2.lg\:grid-cols-4 > div:nth-child(4) > div:first-child {
     background: #fffbeb !important;
-    color: #b45309 !important;
+    color: #92400e !important;
     border: 1px solid #fde68a !important;
     box-shadow: none !important;
   }
@@ -2156,30 +2192,50 @@ html.dark .dark\:hover\:text-slate-200:hover {
   color: #e2e8f0;
 }
 
-/* Crisp Institutional Header & Sidebar Active Refinement */
+/* Crisp Institutional Header, Sidebar & Elegant Primary Buttons (Light Mode) */
 @media screen {
   html:not(.dark) #appTopHeader {
-    background: #0f2d5e !important;
-    background-image: none !important;
-    border-bottom: 1px solid #1e3a8a !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14) !important;
+    background: linear-gradient(90deg, #0b1f3a 0%, #123361 100%) !important;
+    border-bottom: 1px solid #1e4075 !important;
+    box-shadow: 0 2px 8px rgba(11, 31, 58, 0.16) !important;
   }
 
-  html:not(.dark) #adminTabsBar .admin-tab-btn.from-\[\#124196\] {
-    background: #0f3a7d !important;
-    background-image: none !important;
-    box-shadow: 0 1px 3px rgba(15, 58, 125, 0.28) !important;
+  html:not(.dark) #tabLoginStudent.bg-\[\#0066eb\],
+  html:not(.dark) #tabLoginAdmin.bg-\[\#0066eb\],
+  html:not(.dark) button.bg-\[\#0066eb\],
+  html:not(.dark) button.bg-blue-600,
+  html:not(.dark) button.bg-\[\#0f3a7d\],
+  html:not(.dark) #adminTabsBar .admin-tab-btn.from-\[\#124196\],
+  html:not(.dark) .dash-jump-btn.from-\[\#124196\] {
+    background: linear-gradient(180deg, #173f73 0%, #0d274b 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid #091d38 !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px -2px rgba(13, 39, 75, 0.28) !important;
+  }
+
+  html:not(.dark) #tabLoginStudent.bg-\[\#0066eb\]:hover,
+  html:not(.dark) #tabLoginAdmin.bg-\[\#0066eb\]:hover,
+  html:not(.dark) button.bg-\[\#0066eb\]:hover,
+  html:not(.dark) button.bg-blue-600:hover,
+  html:not(.dark) button.bg-\[\#0f3a7d\]:hover,
+  html:not(.dark) .dash-jump-btn.from-\[\#124196\]:hover {
+    background: linear-gradient(180deg, #1d4d8c 0%, #11325f 100%) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px -3px rgba(13, 39, 75, 0.36) !important;
+  }
+
+  html:not(.dark) #adminTabsBar .admin-tab-btn.from-\[\#124196\]::after {
+    background: #93c5fd !important;
   }
 
   html:not(.dark) #adminTabsBar .admin-tab-btn:not(.from-\[\#124196\]) {
     background-color: transparent !important;
     border-color: transparent !important;
-    color: #334155 !important;
+    color: #1e293b !important;
   }
 
   html:not(.dark) #adminTabsBar .admin-tab-btn:not(.from-\[\#124196\]):hover {
-    background-color: #f1f5f9 !important;
-    color: #0f172a !important;
+    background-color: #eef2f7 !important;
+    color: #0b1f3a !important;
   }
 }
 
