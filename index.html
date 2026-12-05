@@ -39,7 +39,7 @@
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"></noscript>
 
   <!-- Static Pre-Built Tailwind CSS (Ringan & Cepat di HP tanpa JIT Runtime) -->
-  <link rel="stylesheet" href="css/tailwind-built.css?v=4.53">
+  <link rel="stylesheet" href="css/tailwind-built.css?v=4.54">
 
   <!-- On-Demand Lazy Loader untuk Library Berat (XLSX, html2pdf, D3) agar HP Ringan & Cepat -->
   <script>
@@ -77,22 +77,22 @@
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=4.53">
+  <link rel="stylesheet" href="css/styles.css?v=4.54">
 </head>
 <body class="bg-gradient-to-br from-[#b8c7dc] via-[#c6d3e6] to-[#aec0d8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col antialiased select-none pb-safe transition-colors duration-200">
 
   <!-- ======================== TOP NAVBAR (Tampil Saat Ujian & Panel Admin) ======================== -->
-  <header id="appTopHeader" class="hidden bg-gradient-to-r from-[#0c2e6e] via-[#124196] to-[#1a56c4] dark:from-slate-900/95 dark:via-slate-900/95 dark:to-slate-900/95 backdrop-blur-md border-b border-blue-900/50 dark:border-slate-800 sticky top-0 z-30 shadow-md no-print transition-colors">
+  <header id="appTopHeader" class="hidden bg-[#0f2d5e] dark:from-slate-900/95 dark:via-slate-900/95 dark:to-slate-900/95 backdrop-blur-md border-b border-blue-900/50 dark:border-slate-800 sticky top-0 z-30 shadow-xs no-print transition-colors">
     <div class="w-full px-3 sm:px-5 lg:px-7 h-16 flex items-center justify-between">
 
       <!-- Brand Logo & Title -->
       <div class="flex items-center gap-2.5 sm:gap-3">
-        <div id="headerLogoBox" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md flex-shrink-0 overflow-hidden">
+        <div id="headerLogoBox" class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center text-white font-bold text-sm sm:text-base flex-shrink-0 overflow-hidden">
           CBT
         </div>
         <div>
-          <h1 class="text-sm sm:text-base font-bold text-white dark:text-slate-100 tracking-tight leading-tight">CBT Computer Based Test</h1>
-          <p id="headerSchoolName" class="text-[11px] sm:text-xs font-extrabold text-sky-200 dark:text-sky-400 tracking-wide leading-tight">SMP NEGERI 2 PACET</p>
+          <h1 class="text-sm sm:text-base font-bold text-white dark:text-slate-100 tracking-tight leading-tight">Portal Ujian Sekolah</h1>
+          <p id="headerSchoolName" class="text-[11px] sm:text-xs font-semibold text-sky-200 dark:text-sky-400 tracking-wide leading-tight">SMP NEGERI 2 PACET</p>
         </div>
       </div>
 
@@ -100,33 +100,33 @@
       <div class="flex items-center gap-2">
         <!-- Lonceng Notifikasi Real-Time (Khusus Admin & Guru) -->
         <div id="realtimeNotifContainer" class="hidden relative">
-          <button id="btnRealtimeNotifBell" type="button" title="Notifikasi Real-Time (Pelanggaran &amp; Selesai Ujian)" aria-label="Notifikasi Real-Time" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-700 transition cursor-pointer">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+          <button id="btnRealtimeNotifBell" type="button" title="Notifikasi Aktivitas &amp; Pelanggaran" aria-label="Notifikasi Real-Time" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-700 transition cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
             <span class="hidden md:inline">Notifikasi</span>
-            <span id="realtimeNotifBadge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black inline-flex items-center justify-center shadow-sm">0</span>
+            <span id="realtimeNotifBadge" class="hidden min-w-[18px] h-[18px] px-1 rounded-md bg-rose-500 text-white text-[10px] font-bold inline-flex items-center justify-center">0</span>
           </button>
 
           <!-- Dropdown Riwayat Notifikasi Real-Time -->
-          <div id="realtimeNotifDropdown" class="hidden absolute right-0 mt-2 w-[330px] sm:w-[390px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden z-50 text-slate-800 dark:text-slate-100">
+          <div id="realtimeNotifDropdown" class="hidden absolute right-0 mt-2 w-[330px] sm:w-[390px] bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden z-50 text-slate-800 dark:text-slate-100">
             <div class="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">🔔 Notifikasi Real-Time</span>
-                <span id="realtimeNotifLiveTag" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-black uppercase">Live</span>
+                <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Notifikasi Pengawasan</span>
+                <span id="realtimeNotifLiveTag" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-bold uppercase">Aktif</span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button id="btnToggleNotifSound" type="button" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer transition" title="Aktifkan/Matikan Bunyi Peringatan">
-                  🔊 Suara: ON
+                <button id="btnToggleNotifSound" type="button" class="px-2 py-1 rounded-md text-[10px] font-semibold bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer transition" title="Aktifkan/Matikan Bunyi Peringatan">
+                  Suara: ON
                 </button>
-                <button id="btnClearRealtimeNotifs" type="button" class="px-2 py-1 rounded-lg text-[10px] font-bold text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition">
+                <button id="btnClearRealtimeNotifs" type="button" class="px-2 py-1 rounded-md text-[10px] font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition">
                   Bersihkan
                 </button>
               </div>
             </div>
 
-            <div class="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-1.5 text-[11px] font-bold">
-              <button type="button" data-notif-filter="ALL" class="notif-filter-btn px-2.5 py-1 rounded-lg bg-blue-600 text-white cursor-pointer transition">Semua</button>
-              <button type="button" data-notif-filter="cheat" class="notif-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer transition">⚠️ Curang</button>
-              <button type="button" data-notif-filter="completed" class="notif-filter-btn px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer transition">✅ Selesai</button>
+            <div class="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-1.5 text-[11px] font-semibold">
+              <button type="button" data-notif-filter="ALL" class="notif-filter-btn px-2.5 py-1 rounded-md bg-blue-600 text-white cursor-pointer transition">Semua</button>
+              <button type="button" data-notif-filter="cheat" class="notif-filter-btn px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer transition">Pelanggaran</button>
+              <button type="button" data-notif-filter="completed" class="notif-filter-btn px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer transition">Selesai</button>
             </div>
 
             <div id="realtimeNotifList" class="max-h-[340px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
@@ -137,14 +137,14 @@
           </div>
         </div>
 
-        <button id="btnDarkModeHeader" type="button" title="Ganti Warna Tampilan: Terang / Gelap / Horizon" aria-label="Ganti Warna Tampilan" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer">
+        <button id="btnDarkModeHeader" type="button" title="Ganti Warna Tampilan: Terang / Gelap / Horizon" aria-label="Ganti Warna Tampilan" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer">
           <span id="darkModeIconHeader" class="flex items-center">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
           </span>
           <span id="darkModeLabelHeader" class="hidden xs:inline">Mode Gelap</span>
         </button>
 
-        <div id="cloudStatusBadge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+        <div id="cloudStatusBadge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
           <span class="w-2 h-2 rounded-full bg-slate-400" id="cloudStatusDot"></span>
           <span id="cloudStatusText">Mode Lokal</span>
         </div>
@@ -158,50 +158,47 @@
 
     <!-- VIEW 1: PORTAL LOGIN CBT (2 KOLOM: INFO SEKOLAH + LOGIN SISWA / ADMIN & GURU) -->
     <section id="viewLogin" class="w-full max-w-[960px] mx-auto my-auto">
-      <div class="bg-white dark:bg-slate-900 rounded-[28px] shadow-[0_24px_60px_-15px_rgba(15,43,107,0.18)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.6)] border border-slate-200/70 dark:border-slate-800 overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-[0_14px_38px_-14px_rgba(15,23,42,0.14)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.6)] border border-slate-200 dark:border-slate-800 overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
 
-        <!-- Kolom Kiri: Panel Informasi Sekolah & Ilustrasi CBT -->
-        <div class="lg:col-span-6 bg-gradient-to-br from-[#00349a] via-[#0052cc] to-[#0073e6] text-white p-6 sm:p-8 lg:p-10 flex flex-col justify-between relative overflow-hidden">
-          <!-- Soft Ambient Glow -->
-          <div class="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-sky-400/20 blur-3xl"></div>
-          <div class="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-blue-950/40 blur-3xl"></div>
+        <!-- Kolom Kiri: Panel Informasi Sekolah & Tata Tertib -->
+        <div class="lg:col-span-6 bg-gradient-to-br from-[#0c2754] via-[#123878] to-[#174694] text-white p-6 sm:p-8 lg:p-9 flex flex-col justify-between relative overflow-hidden">
 
           <div class="relative z-10">
             <!-- Brand Sekolah & Logo CBT -->
-            <div class="flex items-center gap-3.5 mb-5 sm:mb-7">
-              <div id="loginLogoBox" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-white flex-shrink-0 overflow-hidden shadow-inner">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 14l9-5-9-5-9 5 9 5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg>
+            <div class="flex items-center gap-3.5 mb-5 sm:mb-6">
+              <div id="loginLogoBox" class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-white flex-shrink-0 overflow-hidden">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg>
               </div>
               <div class="min-w-0">
-                <p id="loginSchoolName" class="text-base sm:text-lg font-extrabold text-white tracking-tight leading-tight uppercase truncate">SMP NEGERI 2 PACET</p>
-                <p class="text-xs font-medium text-blue-100/90 leading-snug truncate">Computer Based Test</p>
+                <p id="loginSchoolName" class="text-base sm:text-lg font-bold text-white tracking-tight leading-tight uppercase truncate">SMP NEGERI 2 PACET</p>
+                <p class="text-xs font-medium text-blue-100/85 leading-snug truncate">Portal Ujian Berbasis Komputer</p>
               </div>
             </div>
 
-            <!-- Judul Ujian (1 Baris) & Jadwal Aktif -->
-            <div class="space-y-2.5">
-              <h2 id="loginExamTitle" class="text-[clamp(13.5px,3.8vw,18.5px)] lg:text-[clamp(16px,1.45vw,19px)] font-extrabold text-white tracking-tight leading-tight whitespace-nowrap">
+            <!-- Judul Ujian & Jadwal Aktif -->
+            <div class="space-y-2">
+              <h2 id="loginExamTitle" class="text-[clamp(14px,3.6vw,18.5px)] lg:text-[clamp(16px,1.4vw,19px)] font-bold text-white tracking-tight leading-snug">
                 Asesmen Sumatif Akhir Semester I
               </h2>
-              <p class="text-xs sm:text-sm text-blue-100/90 leading-relaxed max-w-md">
-                Sistem <strong>Computer Based Test</strong> untuk mendukung proses evaluasi pembelajaran secara digital.
+              <p class="text-xs sm:text-[13px] text-blue-100/85 leading-relaxed max-w-md">
+                Masuk menggunakan NISN, kata sandi, serta token sesi yang dibagikan pengawas ruang.
               </p>
-              <div id="loginScheduleBadge" class="hidden inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-white/15 border border-white/20 text-[11px] font-semibold text-white mt-1">
-                <span>📅</span>
+              <div id="loginScheduleBadge" class="hidden inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 border border-white/20 text-[11px] font-semibold text-white mt-1">
+                <svg class="w-3.5 h-3.5 text-sky-200 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                 <span id="loginScheduleText">-</span>
               </div>
             </div>
           </div>
 
           <!-- Ilustrasi Laptop CBT (Tampil & diunduh hanya di Tablet/Desktop agar hemat kuota HP) -->
-          <div class="hidden sm:flex relative z-10 my-4 items-center justify-center">
+          <div class="hidden sm:flex relative z-10 my-5 items-center justify-center">
             <img
               id="loginIllustrationImg"
               data-desktop-src="/assets/cbt-login-illustration.jpg"
-              alt="Ilustrasi Laptop CBT"
+              alt="Ilustrasi Portal Ujian Sekolah"
               loading="lazy"
               decoding="async"
-              class="w-full max-w-[330px] aspect-[4/3] object-cover rounded-2xl ring-1 ring-white/20 shadow-[0_18px_36px_rgba(0,18,65,0.38)]"
+              class="w-full max-w-[320px] aspect-[4/3] object-cover rounded-xl ring-1 ring-white/20 shadow-[0_14px_30px_rgba(7,22,58,0.4)]"
             />
           </div>
           <script>
@@ -218,37 +215,31 @@
             })();
           </script>
 
-          <!-- 3 Keunggulan Sistem di Bagian Bawah Panel Biru -->
-          <div class="relative z-10 hidden sm:grid grid-cols-3 gap-3 pt-4 border-t border-white/15 text-[11px] font-semibold text-blue-50">
-            <div class="flex items-center gap-2">
-              <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sky-300 flex-shrink-0">
-                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>
-              </span>
-              <span class="leading-tight">Akses<br>Cepat</span>
+          <!-- Ketentuan Singkat Peserta -->
+          <div class="relative z-10 hidden sm:grid grid-cols-3 gap-3 pt-4 border-t border-white/15 text-[11px] font-medium text-blue-100/90">
+            <div>
+              <span class="block text-[10px] uppercase tracking-wider text-sky-300 font-bold mb-0.5">01. Akun Resmi</span>
+              <span class="leading-snug">Login sesuai kartu peserta</span>
             </div>
-            <div class="flex items-center gap-2 border-l border-white/15 pl-3">
-              <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sky-300 flex-shrink-0">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-              </span>
-              <span class="leading-tight">Aman &amp;<br>Terpercaya</span>
+            <div class="border-l border-white/15 pl-3">
+              <span class="block text-[10px] uppercase tracking-wider text-sky-300 font-bold mb-0.5">02. Token Sesi</span>
+              <span class="leading-snug">Diterima dari pengawas</span>
             </div>
-            <div class="flex items-center gap-2 border-l border-white/15 pl-3">
-              <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sky-300 flex-shrink-0">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-              </span>
-              <span class="leading-tight">Hasil<br>Real-Time</span>
+            <div class="border-l border-white/15 pl-3">
+              <span class="block text-[10px] uppercase tracking-wider text-sky-300 font-bold mb-0.5">03. Tata Tertib</span>
+              <span class="leading-snug">Dilarang keluar halaman</span>
             </div>
           </div>
         </div>
 
         <!-- Kolom Kanan: Formulir Login Putih (Siswa | Admin / Guru) -->
-        <div class="lg:col-span-6 p-6 sm:p-8 lg:p-10 flex flex-col justify-center bg-white dark:bg-slate-900 transition-colors">
+        <div class="lg:col-span-6 p-6 sm:p-8 lg:p-9 flex flex-col justify-center bg-white dark:bg-slate-900 transition-colors">
           <div class="flex items-start justify-between gap-2 mb-5">
             <div>
-              <h2 class="text-2xl sm:text-[26px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">Selamat Datang 👋</h2>
-              <p id="loginRoleSubtitle" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Masuk ke akun Anda untuk melanjutkan ujian</p>
+              <h2 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">Masuk Portal Ujian</h2>
+              <p id="loginRoleSubtitle" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Silakan isi data peserta untuk memulai sesi ujian</p>
             </div>
-            <button id="btnDarkModeLogin" type="button" title="Ganti Warna Tampilan: Terang / Gelap / Horizon" aria-label="Ganti Warna Tampilan" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer flex-shrink-0">
+            <button id="btnDarkModeLogin" type="button" title="Ganti Warna Tampilan: Terang / Gelap / Horizon" aria-label="Ganti Warna Tampilan" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-slate-700 transition cursor-pointer flex-shrink-0">
               <span id="darkModeIconLogin" class="flex items-center">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
               </span>
@@ -378,30 +369,26 @@
             </button>
           </form>
 
-          <!-- Footer Keamanan -->
-          <div class="mt-5 pt-4 border-t border-slate-100 flex items-center gap-2 text-slate-500 text-[11px] font-medium">
-            <svg class="w-4 h-4 text-[#0052cc] flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-            <span>Sistem CBT ini aman dan dilindungi dengan protokol keamanan.</span>
+          <!-- Footer Bantuan Login -->
+          <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 text-slate-500 text-[11px] font-medium">
+            <svg class="w-4 h-4 text-[#0f3a7d] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span>Mengalami kendala akun atau token? Hubungi pengawas ruang.</span>
           </div>
         </div>
 
       </div>
 
-      <!-- Credit Footer (Tanpa Garis / Border) di Bawah Halaman Login -->
+      <!-- Footer Resmi di Bawah Halaman Login -->
       <div class="mt-5 sm:mt-6 text-center select-none">
-        <div class="inline-flex items-center justify-center gap-1.5 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-300 leading-tight">
-          <span>Designed &amp; Developed with</span>
-          <span class="text-rose-500 text-sm leading-none" aria-hidden="true">❤️</span>
-          <span>by</span>
+        <div class="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 leading-tight">
+          <span>&copy; 2026 SMP Negeri 2 Pacet · Portal Ujian Berbasis Komputer</span>
+          <span aria-hidden="true" class="text-slate-400">·</span>
           <img
             src="/assets/dev-emblem-mf.png"
             alt="MF"
-            class="h-6 sm:h-7 w-auto object-contain brightness-[0.28] contrast-150 dark:brightness-110 dark:contrast-105 pointer-events-none"
+            class="h-5 sm:h-6 w-auto object-contain brightness-[0.28] contrast-150 dark:brightness-110 dark:contrast-105 pointer-events-none"
           />
         </div>
-        <p class="text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
-          &copy; 2026. All Rights Reserved.
-        </p>
       </div>
     </section>
 
@@ -526,15 +513,15 @@
         <div class="lg:col-span-8 bg-white rounded-3xl border border-slate-200 p-4 sm:p-7 shadow-sm flex flex-col min-h-[460px]">
 
           <div class="flex flex-wrap items-center justify-between pb-3 sm:pb-4 border-b border-slate-100 mb-4 sm:mb-5 gap-2">
-            <div class="flex items-center gap-1.5 sm:gap-2">
-              <span id="currentQuestionNumberBadge" class="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-blue-100 text-blue-700 font-bold text-xs sm:text-sm">
+            <div class="flex items-center gap-2">
+              <span id="currentQuestionNumberBadge" class="px-2.5 sm:px-3 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200 font-bold text-xs sm:text-sm tabular-nums">
                 Soal No. 1 dari 8
               </span>
-              <span id="questionTypeBadge" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[10px] sm:text-xs font-bold bg-slate-100 text-slate-700">
+              <span id="questionTypeBadge" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                 Pilihan Ganda
               </span>
             </div>
-            <button id="btnTriggerFinish" type="button" class="text-xs font-bold text-slate-500 hover:text-red-600 px-2 sm:px-3 py-1 rounded-lg hover:bg-red-50 transition cursor-pointer">
+            <button id="btnTriggerFinish" type="button" class="text-xs font-bold text-slate-600 hover:text-red-600 px-2.5 sm:px-3 py-1 rounded-md border border-slate-200 hover:border-red-200 hover:bg-red-50 transition cursor-pointer">
               Selesai Ujian
             </button>
           </div>
@@ -672,17 +659,17 @@
           </div>
           <div class="flex justify-between items-center border-t border-slate-200 pt-2">
             <span class="text-slate-500 font-medium">Status Ketuntasan:</span>
-            <span id="resRemedialStatus" class="font-bold bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full text-[11px]">-</span>
+            <span id="resRemedialStatus" class="font-bold bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-md text-[11px]">-</span>
           </div>
           <div class="flex justify-between items-center border-t border-slate-200 pt-2">
             <span class="text-slate-500 font-medium">Status Verifikasi:</span>
-            <span id="resVerificationBadge" class="text-emerald-700 font-bold bg-emerald-100 px-2.5 py-0.5 rounded-full text-[11px]">Terverifikasi Masuk Server</span>
+            <span id="resVerificationBadge" class="text-emerald-700 font-bold bg-emerald-100 px-2.5 py-0.5 rounded-md text-[11px]">Terverifikasi Masuk Server</span>
           </div>
         </div>
 
-        <div id="resPendingSyncBanner" class="hidden mb-3 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-900 no-print">
+        <div id="resPendingSyncBanner" class="hidden mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-900 no-print">
           <div class="font-bold flex items-center gap-1.5 mb-1">
-            <span>⏳ Jawaban Tersimpan Aman (Menunggu Kirim ke Server)</span>
+            <span>Jawaban Tersimpan (Menunggu Kirim ke Server)</span>
           </div>
           <p id="resPendingSyncDesc" class="text-[11px] leading-relaxed text-amber-800 mb-2">
             Koneksi server sedang sibuk atau terputus sementara. Jangan tutup halaman ini — sistem akan otomatis mengirim ulang jawaban Anda begitu sinyal kembali stabil.
@@ -711,14 +698,14 @@
     <section id="viewAdmin" class="hidden w-full flex flex-col gap-4 sm:gap-6">
 
       <!-- Admin Top Banner -->
-      <div class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3.5">
-          <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-indigo-50 text-blue-600 flex items-center justify-center flex-shrink-0">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M4 21V10l8-6 8 6v11M9 21v-5a3 3 0 016 0v5M12 10.5a1.25 1.25 0 100-2.5 1.25 1.25 0 000 2.5z"/></svg>
+          <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-slate-100 text-[#0f3a7d] border border-slate-200 flex items-center justify-center flex-shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 21h18M4 21V10l8-6 8 6v11M9 21v-5a3 3 0 016 0v5M12 10.5a1.25 1.25 0 100-2.5 1.25 1.25 0 000 2.5z"/></svg>
           </div>
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <h2 id="adminTeacherNameDisplay" class="text-base sm:text-lg font-extrabold text-slate-900">Selamat Datang, Admin!</h2>
+              <h2 id="adminTeacherNameDisplay" class="text-base sm:text-lg font-bold text-slate-900">Panel Administrator</h2>
               <span id="adminRoleBadge" class="hidden"></span>
             </div>
             <p id="adminSubjectDisplay" class="text-xs text-slate-500 font-medium">Administrator Sistem</p>
@@ -749,49 +736,60 @@
 
       <!-- Workspace 2 Kolom: Sidebar Menu Kiri + Konten Utama Kanan -->
       <div id="adminWorkspaceLayout" class="flex flex-col lg:flex-row items-start gap-4 sm:gap-5">
-        <!-- Sidebar Menu Kiri (Berjajar ke Bawah di Desktop, Scroll Horizontal di HP) -->
+      <!-- Sidebar Menu Kiri (Berjajar ke Bawah di Desktop, Scroll Horizontal di HP) -->
         <aside class="w-full lg:w-64 xl:w-[272px] shrink-0 lg:sticky lg:top-20">
-          <div id="adminTabsBar" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3.5 shadow-xs flex lg:flex-col lg:justify-between lg:min-h-[calc(100vh-11rem)] gap-2 overflow-x-auto lg:overflow-x-visible">
-            <div class="flex lg:flex-col gap-1.5 sm:gap-2 w-full">
-              <div class="hidden lg:flex items-center justify-between px-2.5 pt-1 pb-2.5 mb-1 border-b border-slate-200/80 dark:border-slate-800">
-                <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Menu</span>
+          <div id="adminTabsBar" class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3 shadow-xs flex lg:flex-col lg:justify-between lg:min-h-[calc(100vh-11rem)] gap-2 overflow-x-auto lg:overflow-x-visible">
+            <div class="flex lg:flex-col gap-1 sm:gap-1.5 w-full">
+              <div class="hidden lg:flex items-center justify-between px-2.5 pt-1 pb-2 mb-1 border-b border-slate-200/80 dark:border-slate-800">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">Navigasi Panel</span>
               </div>
-              <button id="adminTabBtnDashboard" type="button" data-tab="tabDashboard" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-gradient-to-r from-[#124196] to-[#1a56c4] text-white border-transparent shadow-md shadow-blue-900/20 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>🏠 Dashboard</span>
+              <button id="adminTabBtnDashboard" type="button" data-tab="tabDashboard" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-gradient-to-r from-[#124196] to-[#1a56c4] text-white border-transparent shadow-xs flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+                <span>Dashboard</span>
               </button>
-              <button id="adminTabBtnResults" type="button" data-tab="tabResults" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>📊 Rekap Nilai &amp; Peringkat</span>
+              <button id="adminTabBtnResults" type="button" data-tab="tabResults" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                <span>Rekap Nilai &amp; Peringkat</span>
               </button>
-              <button id="adminTabBtnMonitoring" type="button" data-tab="tabMonitoring" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>📡 Monitoring Login Siswa</span>
+              <button id="adminTabBtnMonitoring" type="button" data-tab="tabMonitoring" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                <span>Monitoring Login Siswa</span>
               </button>
-              <button id="adminTabBtnSchedules" type="button" data-tab="tabSchedules" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>📅 Jadwal &amp; Mata Pelajaran</span>
+              <button id="adminTabBtnSchedules" type="button" data-tab="tabSchedules" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>Jadwal &amp; Mata Pelajaran</span>
               </button>
-              <button id="adminTabBtnQuestions" type="button" data-tab="tabQuestions" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>📝 Bank Soal</span>
+              <button id="adminTabBtnQuestions" type="button" data-tab="tabQuestions" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                <span>Bank Soal</span>
               </button>
-              <button id="adminTabBtnStudents" type="button" data-tab="tabStudents" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>👥 Data Siswa</span>
+              <button id="adminTabBtnStudents" type="button" data-tab="tabStudents" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                <span>Data Siswa</span>
               </button>
-              <button id="adminTabBtnTeachers" type="button" data-tab="tabTeachers" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>👨‍🏫 Data Guru</span>
+              <button id="adminTabBtnTeachers" type="button" data-tab="tabTeachers" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                <span>Data Guru</span>
               </button>
-              <button id="adminTabBtnAdministration" type="button" data-tab="tabAdministration" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>🗂️ Administrasi</span>
+              <button id="adminTabBtnAdministration" type="button" data-tab="tabAdministration" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+                <span>Administrasi</span>
               </button>
-              <button id="adminTabBtnSettings" type="button" data-tab="tabSettings" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>⚙️ Pengaturan &amp; Identitas Sekolah</span>
+              <button id="adminTabBtnSettings" type="button" data-tab="tabSettings" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                <span>Pengaturan &amp; Identitas Sekolah</span>
               </button>
-              <button id="adminTabBtnDatabase" type="button" data-tab="tabDatabase" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>🗄️ Manajemen Database</span>
+              <button id="adminTabBtnDatabase" type="button" data-tab="tabDatabase" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+                <span>Manajemen Database</span>
               </button>
-              <button id="adminTabBtnBackup" type="button" data-tab="tabBackup" class="admin-tab-btn lg:w-full justify-start text-left px-3.5 py-2.5 lg:py-3 rounded-xl text-xs sm:text-[13px] font-bold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
-                <span>💾 Backup &amp; Restore</span>
+              <button id="adminTabBtnBackup" type="button" data-tab="tabBackup" class="admin-tab-btn lg:w-full justify-start text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] font-semibold border bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/75 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700 flex items-center gap-2.5 cursor-pointer transition whitespace-nowrap lg:whitespace-normal lg:leading-snug">
+                <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                <span>Backup &amp; Restore</span>
               </button>
             </div>
             <div class="hidden lg:block pt-3 mt-4 border-t border-slate-200/80 dark:border-slate-800 px-2.5">
-              <p class="text-[11px] font-bold text-slate-600 dark:text-slate-300">🏫 SMP Negeri 2 Pacet</p>
+              <p class="text-[11px] font-bold text-slate-700 dark:text-slate-300">SMP Negeri 2 Pacet</p>
               <p class="text-[10px] text-slate-400 mt-0.5">Ujian Berbasis Komputer</p>
             </div>
           </div>
@@ -819,91 +817,103 @@
           </button>
         </div>
 
-        <!-- Bar Selamat Datang & Aksi Cepat -->
-        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <!-- Bar Ringkasan & Aksi Cepat -->
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">Ringkasan Penyelenggaraan Ujian</h3>
+            <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">Ringkasan Penyelenggaraan Ujian</h3>
             <p id="dashOverviewSubtitle" class="text-xs text-slate-500 mt-0.5">Pantau kesiapan bank soal, jadwal aktif, dan perkembangan nilai siswa dalam satu layar.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btnRefreshDashboardOverview" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer flex items-center gap-1.5">
-              <span>🔄 Segarkan Data</span>
+            <button id="btnRefreshDashboardOverview" type="button" class="px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Segarkan Data</span>
             </button>
-            <button id="btnDownloadDashboardPdf" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1.5" title="Unduh Laporan Ringkasan Dashboard (Statistik Utama &amp; Grafik Distribusi Nilai) dalam Format PDF">
-              <span>📄 Download PDF</span>
+            <button id="btnDownloadDashboardPdf" type="button" class="px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap" title="Unduh Laporan Ringkasan Dashboard (Statistik Utama &amp; Grafik Distribusi Nilai) dalam Format PDF">
+              <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+              <span>Unduh PDF</span>
             </button>
-            <button type="button" data-jump-tab="tabMonitoring" class="dash-jump-btn px-3.5 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
-              📡 Pantau Live
+            <button type="button" data-jump-tab="tabMonitoring" class="dash-jump-btn px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+              <span>Pantau Ujian</span>
             </button>
-            <button type="button" data-jump-tab="tabResults" class="dash-jump-btn px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#124196] to-[#1a56c4] hover:opacity-95 shadow-xs transition cursor-pointer">
-              📊 Buka Rekap Nilai
+            <button type="button" data-jump-tab="tabResults" class="dash-jump-btn px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-[#124196] to-[#1a56c4] hover:opacity-95 shadow-xs transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+              <span>Rekap Nilai</span>
             </button>
           </div>
         </div>
 
         <!-- 4 KPI Utama Dashboard -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div class="bg-gradient-to-br from-blue-600 via-blue-500 to-cyan-500 dark:from-blue-700 dark:via-blue-600 dark:to-cyan-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-blue-400/40 shadow-lg shadow-blue-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">📝</div>
+          <div class="bg-gradient-to-br from-blue-600 via-blue-500 to-cyan-500 dark:from-blue-700 dark:via-blue-600 dark:to-cyan-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-blue-100 uppercase tracking-wider">Bank Soal</p>
-              <div id="dashKpiQuestions" class="text-lg sm:text-2xl font-black text-white">0 Soal</div>
-              <p id="dashKpiQuestionsSub" class="text-[10px] text-blue-50/90 font-medium truncate">0% lolos pra-ujian</p>
+              <div id="dashKpiQuestions" class="text-lg sm:text-2xl font-extrabold text-white">0 Soal</div>
+              <p id="dashKpiQuestionsSub" class="text-[11px] text-blue-50/90 font-medium truncate">0% lolos pra-ujian</p>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-violet-600 via-purple-500 to-indigo-500 dark:from-violet-700 dark:via-purple-600 dark:to-indigo-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-purple-400/40 shadow-lg shadow-purple-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">👥</div>
+          <div class="bg-gradient-to-br from-violet-600 via-purple-500 to-indigo-500 dark:from-violet-700 dark:via-purple-600 dark:to-indigo-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-purple-100 uppercase tracking-wider">Peserta</p>
-              <div id="dashKpiStudents" class="text-lg sm:text-2xl font-black text-white">0 Siswa</div>
-              <p id="dashKpiStudentsSub" class="text-[10px] text-purple-50/90 font-medium truncate">0 rombel terdaftar</p>
+              <div id="dashKpiStudents" class="text-lg sm:text-2xl font-extrabold text-white">0 Siswa</div>
+              <p id="dashKpiStudentsSub" class="text-[11px] text-purple-50/90 font-medium truncate">0 rombel terdaftar</p>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 dark:from-emerald-700 dark:via-emerald-600 dark:to-teal-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-emerald-400/40 shadow-lg shadow-emerald-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">✅</div>
+          <div class="bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 dark:from-emerald-700 dark:via-emerald-600 dark:to-teal-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-emerald-100 uppercase tracking-wider">Nilai Masuk</p>
-              <div id="dashKpiResultsCount" class="text-lg sm:text-2xl font-black text-white">0 Hasil</div>
-              <p id="dashKpiResultsSub" class="text-[10px] text-emerald-50/95 font-medium truncate">0 siswa aktif ujian</p>
+              <div id="dashKpiResultsCount" class="text-lg sm:text-2xl font-extrabold text-white">0 Hasil</div>
+              <p id="dashKpiResultsSub" class="text-[11px] text-emerald-50/95 font-medium truncate">0 siswa aktif ujian</p>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 dark:from-amber-600 dark:via-orange-600 dark:to-rose-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-amber-400/40 shadow-lg shadow-orange-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">🏆</div>
+          <div class="bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 dark:from-amber-600 dark:via-orange-600 dark:to-rose-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-amber-100 uppercase tracking-wider">Rata-Rata Nilai</p>
-              <div id="dashKpiAvgScore" class="text-lg sm:text-2xl font-black text-white">0.0</div>
-              <p id="dashKpiPassRate" class="text-[10px] text-amber-50/95 font-medium truncate">Ketuntasan (≥75): 0%</p>
+              <div id="dashKpiAvgScore" class="text-lg sm:text-2xl font-extrabold text-white">0.0</div>
+              <p id="dashKpiPassRate" class="text-[11px] text-amber-50/95 font-medium truncate">Ketuntasan (≥75): 0%</p>
             </div>
           </div>
         </div>
 
-        <!-- Grid Grafik Distribusi Nilai (D3.js) + Kesiapan & Jadwal Aktif -->
+        <!-- Grid Grafik Distribusi Nilai + Kesiapan & Jadwal Aktif -->
         <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <!-- Kiri: Grafik Distribusi Nilai Siswa (D3.js) -->
-          <div class="xl:col-span-7 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3">
+          <!-- Kiri: Grafik Distribusi Nilai Siswa -->
+          <div class="xl:col-span-7 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 class="text-sm font-extrabold text-slate-900 dark:text-slate-100">Distribusi Nilai Siswa</h4>
+                <h4 class="text-sm font-bold text-slate-900 dark:text-slate-100">Distribusi Nilai Siswa</h4>
                 <p class="text-[11px] text-slate-500">Sebaran nilai akhir ujian per rentang skor (batas ketuntasan minimal 75).</p>
               </div>
-              <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">Grafik D3.js</span>
+              <span class="text-[11px] text-slate-400 font-medium">KKM: 75</span>
             </div>
             <div id="dashboardScoreDistChart" class="relative w-full min-h-[250px] flex items-center justify-center"></div>
             <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs">
-              <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <div class="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60">
                 <p class="text-[10px] text-slate-500 font-bold uppercase">Tertinggi</p>
-                <p id="dashDistHighest" class="font-black text-emerald-600 text-sm sm:text-base mt-0.5">-</p>
+                <p id="dashDistHighest" class="font-bold text-emerald-600 text-sm sm:text-base mt-0.5">-</p>
               </div>
-              <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <div class="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60">
                 <p class="text-[10px] text-slate-500 font-bold uppercase">Terendah</p>
-                <p id="dashDistLowest" class="font-black text-rose-600 text-sm sm:text-base mt-0.5">-</p>
+                <p id="dashDistLowest" class="font-bold text-rose-600 text-sm sm:text-base mt-0.5">-</p>
               </div>
-              <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <div class="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60">
                 <p class="text-[10px] text-slate-500 font-bold uppercase">Tuntas (≥75)</p>
-                <p id="dashDistPassCount" class="font-black text-blue-700 text-sm sm:text-base mt-0.5">0 Siswa</p>
+                <p id="dashDistPassCount" class="font-bold text-blue-700 text-sm sm:text-base mt-0.5">0 Siswa</p>
               </div>
             </div>
           </div>
@@ -911,28 +921,28 @@
           <!-- Kanan: Kesiapan Bank Soal & Jadwal Ujian Aktif -->
           <div class="xl:col-span-5 flex flex-col gap-4">
             <!-- Status Kelayakan Teknis Bank Soal -->
-            <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3">
+            <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3">
               <div class="flex items-center justify-between gap-2">
                 <div>
-                  <h4 class="text-sm font-extrabold text-slate-900 dark:text-slate-100">Kesiapan Teknis Bank Soal</h4>
+                  <h4 class="text-sm font-bold text-slate-900 dark:text-slate-100">Kesiapan Teknis Bank Soal</h4>
                   <p class="text-[11px] text-slate-500">Audit otomatis kunci, opsi, bobot, dan duplikat soal.</p>
                 </div>
-                <button id="btnDashOpenPreExam" type="button" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition cursor-pointer whitespace-nowrap">
-                  🛡️ Detail Cek →
+                <button id="btnDashOpenPreExam" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition cursor-pointer whitespace-nowrap">
+                  Detail Cek
                 </button>
               </div>
               <div id="dashboardReadinessBox" class="space-y-2.5"></div>
             </div>
 
             <!-- Jadwal & Token Ujian Aktif -->
-            <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3 flex-1">
+            <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3 flex-1">
               <div class="flex items-center justify-between gap-2">
                 <div>
-                  <h4 class="text-sm font-extrabold text-slate-900 dark:text-slate-100">Jadwal &amp; Token Ujian Aktif</h4>
+                  <h4 class="text-sm font-bold text-slate-900 dark:text-slate-100">Jadwal &amp; Token Ujian Aktif</h4>
                   <p class="text-[11px] text-slate-500">Mata pelajaran yang sedang dibuka untuk peserta.</p>
                 </div>
-                <button id="btnDashOpenSchedules" type="button" data-jump-tab="tabSchedules" class="dash-jump-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer whitespace-nowrap">
-                  📅 Atur Jadwal
+                <button id="btnDashOpenSchedules" type="button" data-jump-tab="tabSchedules" class="dash-jump-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer whitespace-nowrap">
+                  Atur Jadwal
                 </button>
               </div>
               <div id="dashboardActiveSchedulesList" class="space-y-2"></div>
@@ -941,14 +951,14 @@
         </div>
 
         <!-- Ringkasan Peringkat / Hasil Terbaru -->
-        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3">
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="text-sm font-extrabold text-slate-900 dark:text-slate-100">5 Nilai Teratas / Terbaru Masuk</h4>
+              <h4 class="text-sm font-bold text-slate-900 dark:text-slate-100">5 Nilai Teratas / Terbaru Masuk</h4>
               <p class="text-[11px] text-slate-500">Cuplikan capaian siswa sesuai cakupan mata pelajaran &amp; kelas Anda.</p>
             </div>
-            <button type="button" data-jump-tab="tabResults" class="dash-jump-btn text-xs font-bold text-blue-700 hover:underline cursor-pointer">
-              Lihat Semua di Rekap Nilai →
+            <button type="button" data-jump-tab="tabResults" class="dash-jump-btn text-xs font-semibold text-blue-700 hover:underline cursor-pointer">
+              Lihat Semua di Rekap Nilai
             </button>
           </div>
           <div id="dashboardRecentResultsList" class="overflow-x-auto"></div>
@@ -976,55 +986,56 @@
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
-            <button id="btnSyncCloudResults" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer flex items-center gap-1 whitespace-nowrap" title="Tarik data terbaru yang disubmit 250 siswa">
-              <span>🔄 Sinkron Cloud</span>
+            <button id="btnSyncCloudResults" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap" title="Tarik data terbaru dari server">
+              <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Sinkron Server</span>
             </button>
           </div>
         </div>
 
         <!-- Panel Konsultasi Riwayat Jawaban Lengkap 1 Siswa -->
-        <div id="studentConsultationPanel" class="hidden bg-white dark:bg-slate-900 rounded-3xl border-2 border-indigo-200 dark:border-indigo-800 p-4 sm:p-5 flex flex-col gap-4 shadow-sm">
+        <div id="studentConsultationPanel" class="hidden bg-white dark:bg-slate-900 rounded-xl border border-indigo-200 dark:border-indigo-800 p-4 sm:p-5 flex flex-col gap-4 shadow-xs">
           <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
-              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold text-[10px] uppercase tracking-wider mb-1">
-                💬 Mode Konsultasi Hasil Nilai Siswa
+              <span class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider block mb-0.5">
+                Mode Konsultasi Hasil Nilai Siswa
               </span>
-              <h3 id="consultStudentTitle" class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">-</h3>
+              <h3 id="consultStudentTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">-</h3>
               <p id="consultStudentMeta" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">-</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <select id="consultAttemptSelect" class="hidden px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 outline-none"></select>
-              <button id="btnResetConsultStudent" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
-                ✕ Tutup Konsultasi
+              <select id="consultAttemptSelect" class="hidden px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 outline-none"></select>
+              <button id="btnResetConsultStudent" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+                Tutup Konsultasi
               </button>
             </div>
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
-            <div class="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200">
+            <div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200">
               <div class="text-[10px] font-bold text-indigo-700 uppercase">Nilai Akhir</div>
-              <div id="consultScoreVal" class="text-lg font-black text-indigo-900 mt-0.5">0</div>
+              <div id="consultScoreVal" class="text-lg font-extrabold text-indigo-900 mt-0.5">0</div>
               <div id="consultScorePoints" class="hidden text-[10px] font-bold text-indigo-700/80 mt-0.5">-</div>
             </div>
-            <div class="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+            <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
               <div class="text-[10px] font-bold text-emerald-700 uppercase">Benar</div>
-              <div id="consultCorrectVal" class="text-lg font-black text-emerald-700 mt-0.5">0</div>
+              <div id="consultCorrectVal" class="text-lg font-extrabold text-emerald-700 mt-0.5">0</div>
             </div>
-            <div class="p-2.5 rounded-2xl bg-rose-50 border border-rose-200">
+            <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200">
               <div class="text-[10px] font-bold text-rose-700 uppercase">Salah</div>
-              <div id="consultWrongVal" class="text-lg font-black text-rose-700 mt-0.5">0</div>
+              <div id="consultWrongVal" class="text-lg font-extrabold text-rose-700 mt-0.5">0</div>
             </div>
-            <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
               <div class="text-[10px] font-bold text-slate-600 uppercase">Kosong</div>
-              <div id="consultEmptyVal" class="text-lg font-black text-slate-700 mt-0.5">0</div>
+              <div id="consultEmptyVal" class="text-lg font-extrabold text-slate-700 mt-0.5">0</div>
             </div>
-            <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 col-span-2 sm:col-span-1">
+            <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 col-span-2 sm:col-span-1">
               <div class="text-[10px] font-bold text-amber-800 uppercase">Pindah Tab</div>
-              <div id="consultCheatVal" class="text-sm font-black text-amber-800 mt-1">-</div>
+              <div id="consultCheatVal" class="text-sm font-extrabold text-amber-800 mt-1">-</div>
             </div>
           </div>
 
-          <div class="overflow-x-auto max-h-[360px] rounded-2xl border border-slate-200 dark:border-slate-700">
+          <div class="overflow-x-auto max-h-[360px] rounded-lg border border-slate-200 dark:border-slate-700">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="sticky top-0 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[10px]">
                 <tr>
@@ -1040,65 +1051,74 @@
           </div>
         </div>
 
-        <!-- 4 KPI Summary Cards (Gradasi Cerah Elegan & Nyaman di Mata) -->
+        <!-- 4 KPI Summary Cards -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div class="bg-gradient-to-br from-blue-600 via-blue-500 to-cyan-500 dark:from-blue-700 dark:via-blue-600 dark:to-cyan-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-blue-400/40 dark:border-blue-400/20 shadow-lg shadow-blue-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 backdrop-blur-xs text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">📊</div>
+          <div class="bg-gradient-to-br from-blue-600 via-blue-500 to-cyan-500 dark:from-blue-700 dark:via-blue-600 dark:to-cyan-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-blue-100 uppercase tracking-wider">Rata-Rata</p>
-              <div id="kpiAvgScore" class="text-lg sm:text-2xl font-black text-white">0.0</div>
-              <p class="text-[10px] text-blue-50/90 font-medium">Skala 0-100</p>
+              <div id="kpiAvgScore" class="text-lg sm:text-2xl font-extrabold text-white">0.0</div>
+              <p class="text-[11px] text-blue-50/90 font-medium">Skala 0-100</p>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 dark:from-emerald-700 dark:via-emerald-600 dark:to-teal-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-emerald-400/40 dark:border-emerald-400/20 shadow-lg shadow-emerald-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 backdrop-blur-xs text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">🏆</div>
+          <div class="bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 dark:from-emerald-700 dark:via-emerald-600 dark:to-teal-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-emerald-100 uppercase tracking-wider">Tertinggi</p>
-              <div id="kpiHighestScore" class="text-lg sm:text-2xl font-black text-white">0</div>
-              <p id="kpiHighestStudent" class="text-[10px] text-emerald-50/95 font-medium truncate">-</p>
+              <div id="kpiHighestScore" class="text-lg sm:text-2xl font-extrabold text-white">0</div>
+              <p id="kpiHighestStudent" class="text-[11px] text-emerald-50/95 font-medium truncate">-</p>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 dark:from-amber-600 dark:via-orange-600 dark:to-rose-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-orange-400/40 dark:border-orange-400/20 shadow-lg shadow-orange-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 backdrop-blur-xs text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">📉</div>
+          <div class="bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 dark:from-amber-600 dark:via-orange-600 dark:to-rose-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-amber-50 uppercase tracking-wider">Terendah</p>
-              <div id="kpiLowestScore" class="text-lg sm:text-2xl font-black text-white">0</div>
-              <p id="kpiLowestStudent" class="text-[10px] text-amber-50/95 font-medium truncate">-</p>
+              <div id="kpiLowestScore" class="text-lg sm:text-2xl font-extrabold text-white">0</div>
+              <p id="kpiLowestStudent" class="text-[11px] text-amber-50/95 font-medium truncate">-</p>
             </div>
           </div>
 
-          <div class="bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-500 dark:from-indigo-700 dark:via-violet-700 dark:to-purple-600 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-violet-400/40 dark:border-violet-400/20 shadow-lg shadow-violet-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/20 backdrop-blur-xs text-white flex items-center justify-center font-black text-lg sm:text-xl flex-shrink-0 shadow-inner">👥</div>
+          <div class="bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-500 dark:from-indigo-700 dark:via-violet-700 dark:to-purple-600 text-white p-4 sm:p-5 rounded-xl border border-slate-200 flex items-center gap-3.5">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            </div>
             <div class="min-w-0">
               <p class="text-[10px] font-bold text-indigo-100 uppercase tracking-wider">Total Peserta</p>
-              <div id="kpiTotalStudents" class="text-lg sm:text-2xl font-black text-white">0 Siswa</div>
-              <p id="kpiPassRate" class="text-[10px] text-indigo-50/95 font-semibold truncate">Ketuntasan: 0%</p>
+              <div id="kpiTotalStudents" class="text-lg sm:text-2xl font-extrabold text-white">0 Siswa</div>
+              <p id="kpiPassRate" class="text-[11px] text-indigo-50/95 font-semibold truncate">Ketuntasan: 0%</p>
             </div>
           </div>
         </div>
 
         <!-- Action Header: DUA TOMBOL DOWNLOAD (EXCEL & PDF) -->
-        <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200">
           <div>
             <h3 class="font-bold text-slate-900 text-xs sm:text-sm">Peringkat &amp; Evaluasi Jawaban Siswa per Nomor Soal</h3>
             <p class="text-[11px] text-slate-500">Menampilkan jawaban benar &amp; salah tiap nomor beserta kunci jawabannya untuk evaluasi guru mapel.</p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btnClearAllResults" type="button" class="px-2.5 py-2 rounded-xl text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition cursor-pointer">
-              🗑️ Hapus Rekap
+            <button id="btnClearAllResults" type="button" class="px-3 py-2 rounded-lg text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition cursor-pointer flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              <span>Hapus Rekap</span>
             </button>
 
-            <button id="btnExportExcel" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer flex items-center gap-1.5">
+            <button id="btnExportExcel" type="button" class="px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-xs cursor-pointer flex items-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              <span>Download Excel (.xlsx)</span>
+              <span>Unduh Excel (.xlsx)</span>
             </button>
 
-            <button id="btnExportPDF" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition shadow-sm cursor-pointer flex items-center gap-1.5">
+            <button id="btnExportPDF" type="button" class="px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition shadow-xs cursor-pointer flex items-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-              <span>Download PDF (.pdf)</span>
+              <span>Unduh PDF (.pdf)</span>
             </button>
           </div>
         </div>
@@ -1136,24 +1156,24 @@
       <div id="tabMonitoring" class="admin-tab-pane hidden flex flex-col gap-4">
 
         <!-- Banner Info Khusus Pengawas Ruang -->
-        <div id="monitoringPengawasBanner" class="hidden bg-teal-50/80 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800 rounded-3xl p-4 sm:p-5 flex flex-col gap-3">
+        <div id="monitoringPengawasBanner" class="hidden bg-teal-50/80 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800 rounded-xl p-4 sm:p-5 flex flex-col gap-3">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 class="text-xs sm:text-sm font-extrabold text-teal-950 dark:text-teal-200">👀 Mode Pengawas Ruang Aktif</h3>
+              <h3 class="text-xs sm:text-sm font-bold text-teal-950 dark:text-teal-200">Mode Pengawas Ruang Aktif</h3>
               <p id="monitoringPengawasBannerDesc" class="text-[11px] text-teal-800 dark:text-teal-300 mt-0.5 leading-relaxed">
-                Anda dapat memantau mata pelajaran yang sedang diujikan di ruang/kelas pengawasan Anda, melihat pelanggaran pindah tab, dan menekan <strong>🔄 Izinkan Ulang</strong> jika HP siswa bermasalah. Akses Bank Soal, Kunci Jawaban, dan Rekap Nilai terkunci aman.
+                Anda dapat memantau mata pelajaran yang sedang diujikan di ruang/kelas pengawasan Anda, melihat pelanggaran pindah tab, dan menekan <strong>Izinkan Ulang</strong> jika HP siswa bermasalah. Akses Bank Soal, Kunci Jawaban, dan Rekap Nilai terkunci aman.
               </p>
             </div>
           </div>
           <div id="pengawasRoomPickerWrap" class="hidden pt-2.5 border-t border-teal-200/80 dark:border-teal-800/80 flex flex-wrap items-center gap-2.5">
-            <label for="pengawasRoomPickerSelect" class="text-[11px] font-extrabold text-teal-950 dark:text-teal-200">🏫 Pilih Ruang / Kelas Ujian Anda Hari Ini:</label>
-            <select id="pengawasRoomPickerSelect" class="px-3 py-1.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 text-xs font-bold text-teal-900 dark:text-teal-100 outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"></select>
+            <label for="pengawasRoomPickerSelect" class="text-[11px] font-bold text-teal-950 dark:text-teal-200">Pilih Ruang / Kelas Ujian Anda Hari Ini:</label>
+            <select id="pengawasRoomPickerSelect" class="px-3 py-1.5 rounded-lg border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 text-xs font-semibold text-teal-900 dark:text-teal-100 outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"></select>
             <span id="pengawasRoomPickerHint" class="text-[10px] font-semibold text-teal-700 dark:text-teal-300">Akun pengawas ini tidak dikunci 1 kelas, silakan pilih ruang yang sedang Anda awasi hari ini.</span>
           </div>
           <div id="pengawasActiveTokensWrap" class="pt-3 border-t border-teal-200/80 dark:border-teal-800/80 flex flex-col gap-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[11px] font-extrabold text-teal-950 dark:text-teal-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span>🔑 Token Masuk Ujian Hari Ini (Khusus Dibacakan Pengawas ke Siswa)</span>
+              <span class="text-[11px] font-bold text-teal-950 dark:text-teal-200 uppercase tracking-wider flex items-center gap-1.5">
+                <span>Token Masuk Ujian Hari Ini (Khusus Dibacakan Pengawas ke Siswa)</span>
               </span>
               <span class="text-[10px] font-semibold text-teal-700 dark:text-teal-300">Hanya tampil di layar Pengawas / Admin</span>
             </div>
@@ -1162,100 +1182,111 @@
         </div>
 
         <!-- Pengaturan Batas Percobaan Ujian (Admin & Guru Mapel) -->
-        <div id="monitoringAttemptRuleCard" class="bg-indigo-50/70 border border-indigo-200 rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div id="monitoringAttemptRuleCard" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-xs sm:text-sm font-bold text-indigo-950">🛡️ Batas Percobaan &amp; Penolakan Ujian Ulang</h3>
-            <p class="text-[11px] text-indigo-700">Atur berapa kali siswa diperbolehkan mengikuti ujian mapel yang sama (misal: 1x agar langsung ditolak jika sudah selesai, atau 2x jika boleh mengulang).</p>
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">Batas Percobaan &amp; Penolakan Ujian Ulang</h3>
+            <p class="text-[11px] text-slate-500">Atur berapa kali siswa diperbolehkan mengikuti ujian mapel yang sama (misal: 1x agar langsung ditolak jika sudah selesai, atau 2x jika boleh mengulang).</p>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs">
-            <select id="attemptRuleSubject" class="px-3 py-2 rounded-xl border border-indigo-300 bg-white font-bold text-indigo-900 outline-none"></select>
-            <div class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-indigo-300">
-              <span class="font-bold text-slate-600">Maks:</span>
-              <input type="number" id="attemptRuleMax" min="1" max="10" value="1" class="w-12 text-center font-black text-blue-700 outline-none">
-              <span class="font-semibold text-slate-500">Kali</span>
+            <select id="attemptRuleSubject" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 outline-none"></select>
+            <div class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-lg border border-slate-300">
+              <span class="font-semibold text-slate-600">Maks:</span>
+              <input type="number" id="attemptRuleMax" min="1" max="10" value="1" class="w-12 text-center font-bold text-blue-700 outline-none">
+              <span class="font-medium text-slate-500">Kali</span>
             </div>
-            <button id="btnSaveAttemptRule" type="button" class="px-3.5 py-2 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition cursor-pointer shadow-xs">
-              💾 Simpan Batas
+            <button id="btnSaveAttemptRule" type="button" class="px-3.5 py-2 rounded-lg font-semibold text-white bg-[#0f3a7d] hover:bg-[#0c2e63] transition cursor-pointer shadow-xs">
+              Simpan Batas
             </button>
           </div>
         </div>
 
         <!-- 4 KPI Pemantauan -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-black flex-shrink-0">🔑</div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+            </div>
             <div>
-              <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sedang Login</p>
-              <div id="monKpiLoggedIn" class="text-lg sm:text-2xl font-black text-amber-600">0</div>
-              <p class="text-[10px] text-slate-400">Di lembar konfirmasi</p>
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Sedang Login</p>
+              <div id="monKpiLoggedIn" class="text-lg sm:text-2xl font-extrabold text-amber-600">0</div>
+              <p class="text-[11px] text-slate-400">Di lembar konfirmasi</p>
             </div>
           </div>
 
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-black flex-shrink-0">✍️</div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+            </div>
             <div>
-              <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sedang Mengerjakan</p>
-              <div id="monKpiInProgress" class="text-lg sm:text-2xl font-black text-blue-600">0</div>
-              <p class="text-[10px] text-slate-400">Aktif di ruang ujian</p>
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Sedang Mengerjakan</p>
+              <div id="monKpiInProgress" class="text-lg sm:text-2xl font-extrabold text-blue-700">0</div>
+              <p class="text-[11px] text-slate-400">Aktif di ruang ujian</p>
             </div>
           </div>
 
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black flex-shrink-0">✅</div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </div>
             <div>
-              <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sudah Selesai</p>
-              <div id="monKpiCompleted" class="text-lg sm:text-2xl font-black text-emerald-600">0</div>
-              <p class="text-[10px] text-slate-400">Mengumpulkan jawaban</p>
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Sudah Selesai</p>
+              <div id="monKpiCompleted" class="text-lg sm:text-2xl font-extrabold text-emerald-700">0</div>
+              <p class="text-[11px] text-slate-400">Mengumpulkan jawaban</p>
             </div>
           </div>
 
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center font-black flex-shrink-0">⏳</div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </div>
             <div>
-              <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Belum Login</p>
-              <div id="monKpiNotLoggedIn" class="text-lg sm:text-2xl font-black text-slate-700">0</div>
-              <p class="text-[10px] text-slate-400">Dari daftar peserta</p>
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Belum Login</p>
+              <div id="monKpiNotLoggedIn" class="text-lg sm:text-2xl font-extrabold text-slate-800">0</div>
+              <p class="text-[11px] text-slate-400">Dari daftar peserta</p>
             </div>
           </div>
         </div>
 
         <!-- Filter & Refresh Bar -->
-        <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div class="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div class="flex flex-wrap items-center gap-2">
-            <select id="filterMonitoringSubject" class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold text-blue-700 bg-white outline-none"></select>
-            <select id="filterMonitoringClass" class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold text-slate-700 bg-white outline-none"></select>
-            <select id="filterMonitoringStatus" class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold text-slate-700 bg-white outline-none">
+            <select id="filterMonitoringSubject" class="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-blue-700 bg-white outline-none"></select>
+            <select id="filterMonitoringClass" class="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700 bg-white outline-none"></select>
+            <select id="filterMonitoringStatus" class="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700 bg-white outline-none">
               <option value="ACTIVE">Sedang Login / Mengerjakan / Selesai</option>
               <option value="logged_in">Hanya Sedang Login</option>
               <option value="in_progress">Hanya Sedang Mengerjakan</option>
-              <option value="disconnected">🔌 Terputus / Offline</option>
-              <option value="expired">⏰ Waktu Habis (Belum Submit)</option>
+              <option value="disconnected">Terputus / Offline</option>
+              <option value="expired">Waktu Habis (Belum Submit)</option>
               <option value="completed">Hanya Sudah Selesai</option>
               <option value="not_logged_in">Belum Login</option>
               <option value="ALL">Semua Siswa</option>
             </select>
-            <input type="text" id="searchMonitoringInput" placeholder="Cari nama / NISN..." class="px-3 py-1.5 rounded-xl border border-slate-300 w-44 outline-none focus:ring-2 focus:ring-blue-500">
+            <input type="text" id="searchMonitoringInput" placeholder="Cari nama / NISN..." class="px-3 py-1.5 rounded-lg border border-slate-300 w-44 outline-none focus:ring-2 focus:ring-blue-500">
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <span id="monRealtimeBadge" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1.5">
+            <span id="monRealtimeBadge" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <span>Live</span>
             </span>
-            <button id="btnCleanupStaleSessions" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer flex items-center gap-1" title="Sinkronkan sesi yang sudah selesai atau bersihkan sesi kedaluwarsa">
-              <span>🧹 Bersihkan Sesi Kedaluwarsa</span>
+            <button id="btnCleanupStaleSessions" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap" title="Sinkronkan sesi yang sudah selesai atau bersihkan sesi kedaluwarsa">
+              <svg class="w-3.5 h-3.5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span>Bersihkan Sesi Kedaluwarsa</span>
             </button>
-            <button id="btnClearMonitoringHistory" type="button" class="hidden px-3 py-1.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1" title="Hapus seluruh riwayat pantauan &amp; simulasi sebelumnya (Khusus Admin)">
-              <span>🗑️ Hapus Riwayat</span>
+            <button id="btnClearMonitoringHistory" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap" title="Hapus seluruh riwayat pantauan &amp; simulasi sebelumnya (Khusus Admin)">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              <span>Hapus Riwayat</span>
             </button>
-            <button id="btnRefreshMonitoring" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer flex items-center gap-1.5">
-              <span>🔄 Refresh Pantauan</span>
+            <button id="btnRefreshMonitoring" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#0f3a7d] hover:bg-[#0c2e63] transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Refresh Pantauan</span>
             </button>
           </div>
         </div>
 
         <!-- Tabel Status Login & Pengerjaan Siswa -->
-        <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+        <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div class="overflow-x-auto max-h-[520px]">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-bold text-[11px]">
@@ -5115,8 +5146,9 @@
     <p id="privacyShieldReason" class="text-xs sm:text-sm text-slate-300 max-w-md mb-6 leading-relaxed">
       Layar soal disembunyikan untuk mencegah tangkapan layar atau perpindahan aplikasi.
     </p>
-    <button id="btnResumeFromPrivacyShield" type="button" class="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-lg cursor-pointer transition">
-      🔓 Kembali ke Layar Penuh Ujian
+    <button id="btnResumeFromPrivacyShield" type="button" class="px-6 py-3 rounded-lg bg-[#0f3a7d] hover:bg-[#0c2f66] text-white font-bold text-sm shadow-lg cursor-pointer transition inline-flex items-center gap-2">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"/></svg>
+      <span>Kembali ke Layar Penuh Ujian</span>
     </button>
   </div>
 
@@ -5151,10 +5183,10 @@
   <script defer src="js/default-questions.js?v=3.51"></script>
   <script defer src="js/default-teachers.js?v=4.07"></script>
   <script defer src="js/default-students.js?v=4.51"></script>
-  <script defer src="js/supabase-config.js?v=4.53"></script>
-  <script defer src="js/exam-engine.js?v=4.53"></script>
-  <script defer src="js/admin.js?v=4.53"></script>
-  <script defer src="js/app.js?v=4.53"></script>
+  <script defer src="js/supabase-config.js?v=4.54"></script>
+  <script defer src="js/exam-engine.js?v=4.54"></script>
+  <script defer src="js/admin.js?v=4.54"></script>
+  <script defer src="js/app.js?v=4.54"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

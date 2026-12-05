@@ -3033,7 +3033,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const clsPart = `${dayPrefix}<strong>${scopeWord}: ${escapeHtmlSafe(clsList.join(', '))}</strong>${roomGradeNote}`;
         const subjPart = subjList.length > 0 ? `Mata Pelajaran: <strong>${escapeHtmlSafe(subjList.join(', '))}</strong>` : '';
         const scopeJoined = [clsPart, subjPart].filter(Boolean).join(' &bull; ');
-        pengawasBannerDesc.innerHTML = `Ruang lingkup pantauan Anda: ${scopeJoined}. Anda dapat memantau status login, progres soal, pelanggaran tab, dan menekan <strong>🔄 Izinkan Ulang</strong> jika HP siswa bermasalah. Akses Bank Soal, Kunci Jawaban &amp; Rekap Nilai terkunci aman.`;
+        pengawasBannerDesc.innerHTML = `Ruang lingkup pantauan Anda: ${scopeJoined}. Anda dapat memantau status login, progres soal, pelanggaran tab, dan menekan <strong>Izinkan Ulang</strong> jika HP siswa bermasalah. Akses Bank Soal, Kunci Jawaban &amp; Rekap Nilai terkunci aman.`;
       } else if (pengawasScope.mode === 'flexible') {
         pengawasBannerDesc.innerHTML = `Akun Pengawas ini bersifat <strong>fleksibel</strong> (tidak dikunci di 1 ruang/kelas). Silakan pilih <strong>Ruang / Kelas</strong> yang sedang Anda awasi hari ini pada pilihan di bawah agar token ujian &amp; daftar siswa ruangan tersebut tampil.`;
       } else {
@@ -3046,8 +3046,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const subjDisp = document.getElementById('adminSubjectDisplay');
     if (nameDisp) {
       nameDisp.innerText = isAdmin
-        ? 'Selamat Datang, Admin!'
-        : `Hallo, ${currentTeacher.name}! 👋`;
+        ? 'Panel Administrator'
+        : `Panel Guru · ${currentTeacher.name}`;
     }
     if (roleBadge) {
       roleBadge.className = 'hidden';
@@ -3327,14 +3327,14 @@ document.addEventListener('DOMContentLoaded', () => {
       container.innerHTML = `
         <div class="text-center py-10 px-4 text-slate-400 text-xs">
           <p class="font-bold text-slate-600 dark:text-slate-300">Belum ada data nilai ujian masuk</p>
-          <p class="mt-1">Grafik distribusi nilai D3.js akan muncul otomatis setelah siswa menyelesaikan ujian atau setelah Sinkron Cloud.</p>
+          <p class="mt-1">Grafik distribusi nilai akan muncul otomatis setelah siswa menyelesaikan ujian atau setelah Sinkron Server.</p>
         </div>
       `;
       return;
     }
 
     if (typeof d3 === 'undefined') {
-      container.innerHTML = `<div class="text-xs text-slate-500 p-4">Library visualisasi D3.js sedang dimuat...</div>`;
+      container.innerHTML = `<div class="text-xs text-slate-500 p-4">Menyiapkan grafik distribusi nilai...</div>`;
       if (typeof window.cbtEnsureLib === 'function') {
         window.cbtEnsureLib('d3').then(() => renderDashboardScoreDistChart(lastDashboardResultsCache)).catch(() => {});
       }
@@ -5468,17 +5468,17 @@ document.addEventListener('DOMContentLoaded', () => {
     displayRows.forEach((r, idx) => {
       const matchedSch = window.cbtAdmin.schedules.find(s => window.examEngine.matchesSubject(s.subject, r.subject));
       const maxAtt = window.examEngine.getMaxAttemptsForSubject(r.subject, matchedSch);
-      let badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">⏳ Belum Login</span>`;
+      let badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 font-semibold text-[10px]">Belum Login</span>`;
       if (r.effectiveStatus === 'logged_in') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px]">🔑 Sedang Login</span>`;
+        badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold text-[10px]">Sedang Login</span>`;
       } else if (r.effectiveStatus === 'in_progress') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10px] inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>✍️ Sedang Mengerjakan</span>`;
+        badgeHtml = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 font-semibold text-[10px]"><span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>Sedang Mengerjakan</span>`;
       } else if (r.effectiveStatus === 'disconnected') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-orange-100 text-orange-800 border border-orange-200 font-bold text-[10px]">🔌 Terputus / Offline</span>`;
+        badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-orange-50 text-orange-800 border border-orange-200 font-semibold text-[10px]">Terputus / Offline</span>`;
       } else if (r.effectiveStatus === 'expired') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 font-bold text-[10px]">⏰ Waktu Habis</span>`;
+        badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 font-semibold text-[10px]">Waktu Habis</span>`;
       } else if (r.effectiveStatus === 'completed') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px]">✅ Sudah Selesai</span>`;
+        badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-[10px]">Sudah Selesai</span>`;
       }
 
       const progressText = r.effectiveStatus === 'not_logged_in'
@@ -5500,8 +5500,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const relativeAgo = r.lastSeenMs > 0 ? formatRelativeAgoLabel(r.lastSeenMs, serverNowApproxMs) : '';
 
-      const roomBadgeHtml = r.examRoom
-        ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[10px] ml-1">🏫 ${escapeHtmlSafe(r.examRoom)}</span>`
+      const roomLineHtml = r.examRoom
+        ? `<div class="text-[11px] text-slate-500 font-medium">${escapeHtmlSafe(r.examRoom)}</div>`
         : '';
 
       const countdownAttr = r.effectiveStatus === 'in_progress' && r.deadlineEpochMs > 0
@@ -5518,7 +5518,8 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="font-mono text-[11px] text-slate-500">${escapeHtmlSafe(r.nisn)}</div>
         </td>
         <td class="p-3 whitespace-nowrap">
-          <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-[11px]">Kelas ${escapeHtmlSafe(r.class)}</span>${roomBadgeHtml}
+          <div class="font-semibold text-slate-800 text-xs">Kelas ${escapeHtmlSafe(r.class)}</div>
+          ${roomLineHtml}
         </td>
         <td class="p-3 font-semibold text-slate-700">${escapeHtmlSafe(r.subject)}</td>
         <td class="p-3 text-center whitespace-nowrap">${badgeHtml}</td>
@@ -5533,7 +5534,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </td>
         <td class="p-3 text-center whitespace-nowrap">
           ${r.effectiveStatus !== 'not_logged_in'
-            ? `<button type="button" class="btn-reset-student-attempt px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] cursor-pointer transition" title="Hapus riwayat selesai & sesi agar siswa bisa ujian ulang">🔄 Izinkan Ulang</button>`
+            ? `<button type="button" class="btn-reset-student-attempt px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-[11px] cursor-pointer transition" title="Hapus riwayat selesai & sesi agar siswa bisa ujian ulang">Izinkan Ulang</button>`
             : `<span class="text-[10px] text-slate-400">—</span>`
           }
         </td>
@@ -5545,12 +5546,12 @@ document.addEventListener('DOMContentLoaded', () => {
         resetBtn.addEventListener('click', async () => {
           if (resetBtn.dataset.armed !== '1') {
             resetBtn.dataset.armed = '1';
-            resetBtn.innerText = '⚠️ Klik Lagi Konfirmasi';
+            resetBtn.innerText = 'Konfirmasi Reset?';
             resetBtn.classList.add('ring-2', 'ring-amber-400', 'bg-amber-100');
             if (armTimer) clearTimeout(armTimer);
             armTimer = setTimeout(() => {
               resetBtn.dataset.armed = '';
-              resetBtn.innerText = '🔄 Izinkan Ulang';
+              resetBtn.innerText = 'Izinkan Ulang';
               resetBtn.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-100');
             }, 4000);
             return;
@@ -5960,7 +5961,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (plotted.length === 0) {
       const msg = allItems.length === 0
         ? 'Belum ada soal pada filter mata pelajaran/kelas ini.'
-        : 'Butuh minimal 2 siswa menyelesaikan ujian (atau ubah Filter Kualitas) untuk menampilkan grafik D3.js.';
+        : 'Butuh minimal 2 siswa menyelesaikan ujian (atau ubah Filter Kualitas) untuk menampilkan grafik analisis.';
       const emptyHtml = `
         <div class="text-center py-10 px-4 text-slate-400 text-xs">
           <p class="font-bold text-slate-600 dark:text-slate-300">Belum cukup data analisis</p>
@@ -5973,7 +5974,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (typeof d3 === 'undefined') {
-      const loadingHtml = `<div class="text-xs text-slate-500 p-4">Library D3.js sedang dimuat...</div>`;
+      const loadingHtml = `<div class="text-xs text-slate-500 p-4">Menyiapkan grafik analisis butir soal...</div>`;
       scatterEl.innerHTML = loadingHtml;
       barEl.innerHTML = loadingHtml;
       if (typeof window.cbtEnsureLib === 'function') {
@@ -15531,11 +15532,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function flashPermSyncStatus(text = '✓ Tersimpan & Tersinkron Cloud') {
+  function flashPermSyncStatus(text = 'Tersimpan & Tersinkron') {
     const badge = document.getElementById('permSyncBadge');
     if (!badge) return;
     badge.innerText = text;
-    badge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold transition';
+    badge.className = 'px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold transition';
   }
 
   function renderPermissionRoleColumn(containerEl, counterEl, items, perms, searchQuery, roleTag) {
@@ -16736,7 +16737,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnRefreshDashboardOverview.addEventListener('click', async () => {
       const origHtml = btnRefreshDashboardOverview.innerHTML;
       btnRefreshDashboardOverview.disabled = true;
-      btnRefreshDashboardOverview.innerHTML = '<span>⏳ Menyegarkan...</span>';
+      btnRefreshDashboardOverview.innerHTML = '<span>Menyegarkan...</span>';
       try {
         if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
           await syncFromCloud(true);
