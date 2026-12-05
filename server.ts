@@ -10,6 +10,7 @@ import {
   hasPgDatabase,
   resolveVerifiedSessionFromHeaders,
   refreshVerifiedStaffAccount,
+  isAllowedCookieCsrfOrigin,
 } from './api/pg-backend.js';
 import type {
   BootstrapPayload,
@@ -90,11 +91,15 @@ async function requireExpressStaffRole(
   res: express.Response,
   allowedRoles: Array<'admin' | 'guru'>
 ): Promise<{ role: string; actorId: string } | null> {
-  const { session } = await resolveVerifiedSessionFromHeaders(
-    req.headers as Record<string, string | string[] | undefined>
-  );
+  const reqHeaders = req.headers as Record<string, string | string[] | undefined>;
+  const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(reqHeaders);
   if (!session) {
     res.status(401).json({ error: 'Autentikasi diperlukan.' });
+    return null;
+  }
+  const method = String(req.method || 'GET').toUpperCase();
+  if (viaCookie && method !== 'GET' && method !== 'HEAD' && !isAllowedCookieCsrfOrigin(reqHeaders)) {
+    res.status(403).json({ error: 'Origin permintaan tidak diizinkan.' });
     return null;
   }
   let verifiedRole = session.role;

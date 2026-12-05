@@ -3357,6 +3357,7 @@ class CBTAdmin {
         { key: 'admin_btn_export_pdf', group: 'Dashboard & Rekap Admin', label: 'Tombol: Download PDF (.pdf)', selector: '#btnExportPDF' },
         { key: 'admin_btn_save_attempt_rule', group: 'Monitoring Admin', label: 'Tombol: 💾 Simpan Batas Percobaan', selector: '#btnSaveAttemptRule' },
         { key: 'admin_btn_refresh_monitoring', group: 'Monitoring Admin', label: 'Tombol: 🔄 Refresh Pantauan', selector: '#btnRefreshMonitoring' },
+        { key: 'admin_btn_clear_monitoring_history', group: 'Monitoring Admin', label: 'Tombol: 🗑️ Hapus Riwayat Monitoring', selector: '#btnClearMonitoringHistory' },
         { key: 'admin_btn_reset_student_attempt', group: 'Monitoring Admin', label: 'Tombol Tabel: 🔄 Izinkan Ulang Siswa', selector: '.btn-reset-student-attempt' },
         { key: 'admin_btn_submit_schedule', group: 'Jadwal & Mapel Admin', label: 'Tombol: 💾 Simpan ke Daftar Jadwal', selector: '#btnSubmitSchedule' },
         { key: 'admin_btn_toggle_schedule', group: 'Jadwal & Mapel Admin', label: 'Tombol: ▶ Aktifkan / Nonaktifkan Mapel & Semua', selector: '#btnDeactivateAllSchedules, .btn-activate-schedule, .btn-deactivate-schedule' },

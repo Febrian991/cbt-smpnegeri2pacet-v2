@@ -138,6 +138,8 @@ const AUTH_SESSION_COOKIE = "cbt_session_v1";
 const AUTH_SESSION_TTL_SEC = 12 * 60 * 60; // 12 jam
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 menit
 const RATE_LIMIT_MAX_FAILURES = 8;
+const HINT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const HINT_RATE_LIMIT_MAX_REQUESTS = 35;
 
 const globalCache = globalThis.__cbtPgState || {
   url: "",
@@ -148,6 +150,7 @@ const globalCache = globalThis.__cbtPgState || {
   authSecret: "",
   authSecretPromise: null,
   failedAuthBuckets: new Map(),
+  hintLookupBuckets: new Map(),
   staffCache: { at: 0, teachers: null },
   realtimeEmitter: new EventEmitter(),
   pgListenerClient: null,
@@ -155,6 +158,7 @@ const globalCache = globalThis.__cbtPgState || {
   pgListenerRetryTimer: null,
 };
 if (!globalCache.failedAuthBuckets) globalCache.failedAuthBuckets = new Map();
+if (!globalCache.hintLookupBuckets) globalCache.hintLookupBuckets = new Map();
 if (!globalCache.staffCache) globalCache.staffCache = { at: 0, teachers: null };
 if (!globalCache.realtimeEmitter) globalCache.realtimeEmitter = new EventEmitter();
 globalCache.realtimeEmitter.setMaxListeners(500);
@@ -638,7 +642,34 @@ export function clearAuthFailure(ip, identifier = "*") {
   globalCache.failedAuthBuckets.delete(key);
 }
 
-function isAllowedCookieCsrfOrigin(headers = {}) {
+function checkAndRecordHintLookupRateLimit(ip) {
+  const cleanIp = String(ip || "127.0.0.1").trim() || "127.0.0.1";
+  const now = Date.now();
+  if (globalCache.hintLookupBuckets.size > 4000) {
+    for (const [k, v] of globalCache.hintLookupBuckets.entries()) {
+      if (!v || v.resetAt <= now) globalCache.hintLookupBuckets.delete(k);
+    }
+  }
+  const cur = globalCache.hintLookupBuckets.get(cleanIp);
+  if (!cur || cur.resetAt <= now) {
+    globalCache.hintLookupBuckets.set(cleanIp, {
+      count: 1,
+      resetAt: now + HINT_RATE_LIMIT_WINDOW_MS,
+    });
+    return { limited: false, retryAfterSec: 0 };
+  }
+  if (cur.count >= HINT_RATE_LIMIT_MAX_REQUESTS) {
+    return {
+      limited: true,
+      retryAfterSec: Math.max(1, Math.ceil((cur.resetAt - now) / 1000)),
+    };
+  }
+  cur.count += 1;
+  globalCache.hintLookupBuckets.set(cleanIp, cur);
+  return { limited: false, retryAfterSec: 0 };
+}
+
+export function isAllowedCookieCsrfOrigin(headers = {}) {
   const origin = String(headers["origin"] || "").trim();
   const fetchSite = String(headers["sec-fetch-site"] || "").toLowerCase();
   const host = String(headers["x-forwarded-host"] || headers["host"] || "")
@@ -783,6 +814,15 @@ function sanitizeQuestionRawForStudent(raw) {
   return clean;
 }
 
+function sanitizeSchoolConfigForPublic(val) {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return val;
+  const copy = { ...val };
+  delete copy.kopSuratImage;
+  delete copy.logoLeft;
+  delete copy.logoRight;
+  return copy;
+}
+
 function sanitizeStateRowForRole(row, role) {
   if (!row || typeof row !== "object") return null;
   const k = String(row.key || "");
@@ -793,6 +833,10 @@ function sanitizeStateRowForRole(row, role) {
   }
   if (k === "cbt_config") {
     return { ...row, value: sanitizeConfigObject(row.value) };
+  }
+  if (k === "cbt_school_config") {
+    const isStaff = role === "guru" || role === "pengawas";
+    return isStaff ? row : { ...row, value: sanitizeSchoolConfigForPublic(row.value) };
   }
   if (k === "cbt_exam_schedules") {
     return { ...row, value: sanitizeSchedulesArray(row.value) };
@@ -1762,6 +1806,90 @@ export async function handlePgRestRequest({
     return;
   }
 
+  // 0h-2) Hapus Riwayat Pantauan & Simulasi (Khusus Super Admin)
+  if (pathname === "/__cbt-clear-monitoring-history" && cleanMethod === "POST") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+      if (viaCookie && !isAllowedCookieCsrfOrigin(headers)) {
+        res.status(403).json({ ok: false, message: "Origin tidak diizinkan." });
+        return;
+      }
+      const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+      if (!staff || staff.role !== "admin") {
+        res.status(session ? 403 : 401).json({
+          ok: false,
+          message: "Hanya Admin yang dapat menghapus seluruh riwayat monitoring ujian.",
+        });
+        return;
+      }
+
+      let body = {};
+      try {
+        const raw = bodyBuffer && bodyBuffer.length > 0 ? bodyBuffer.toString("utf8") : "{}";
+        body = JSON.parse(raw);
+      } catch (e) {}
+
+      const rawSub = String(body?.subject || "").trim();
+      const targetSubject = !rawSub || rawSub.toUpperCase() === "ALL" ? null : rawSub;
+      const includeResults = Boolean(body?.includeResults);
+
+      const delSessRes = await runWithPool((pool) =>
+        targetSubject
+          ? pool.query(
+              `DELETE FROM public.cbt_student_sessions
+               WHERE LOWER(BTRIM(subject)) = LOWER(BTRIM($1::text))`,
+              [targetSubject]
+            )
+          : pool.query(`DELETE FROM public.cbt_student_sessions`)
+      );
+
+      let deletedResults = 0;
+      if (includeResults) {
+        const delRes = await runWithPool((pool) =>
+          targetSubject
+            ? pool.query(
+                `DELETE FROM public.cbt_exam_results
+                 WHERE LOWER(BTRIM(subject)) = LOWER(BTRIM($1::text))
+                   AND student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')`,
+                [targetSubject]
+              )
+            : pool.query(
+                `DELETE FROM public.cbt_exam_results
+                 WHERE student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')`
+              )
+        );
+        deletedResults = delRes.rowCount || 0;
+      }
+
+      emitCbtRealtimeEvent({
+        table: "cbt_student_sessions",
+        op: "CLEAR_HISTORY",
+        subject: targetSubject || "ALL",
+        by: staff.role,
+      });
+      if (includeResults) {
+        emitCbtRealtimeEvent({
+          table: "cbt_exam_results",
+          op: "CLEAR_HISTORY",
+          subject: targetSubject || "ALL",
+          by: staff.role,
+        });
+      }
+
+      res.status(200).json({
+        ok: true,
+        subject: targetSubject || "ALL",
+        deletedSessions: delSessRes.rowCount || 0,
+        deletedResults,
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, message: err?.message || "Gagal menghapus riwayat monitoring." });
+    }
+    return;
+  }
+
   // 0i) Izinkan Ulang / Reset Siswa (Admin, Guru Mapel & Pengawas Ruang)
   if (pathname === "/__cbt-reset-student-attempt" && cleanMethod === "POST") {
     res.setHeader("Cache-Control", "no-store");
@@ -2207,6 +2335,19 @@ export async function handlePgRestRequest({
           message: `Terlalu banyak percobaan login gagal. Tunggu ${rl.retryAfterSec} detik sebelum mencoba kembali.`,
         });
         return;
+      }
+    } else if (fnName === "cbt_lookup_student_hint") {
+      if (String(paramsObj.p_nisn || "").trim() !== "__HEALTH_CHECK__") {
+        const rl = checkAndRecordHintLookupRateLimit(clientIp);
+        if (rl.limited) {
+          res.setHeader("Cache-Control", "no-store");
+          res.status(429).json({
+            found: false,
+            rateLimited: true,
+            message: `Terlalu banyak pencarian NISN. Tunggu ${rl.retryAfterSec} detik.`,
+          });
+          return;
+        }
       }
     } else if (fnName === "cbt_verify_exam_token") {
       if (!reqSession) {

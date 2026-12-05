@@ -1967,17 +1967,26 @@ class ExamEngine {
       );
     };
 
+    const isCoarseTouchDevice = () => {
+      try {
+        return (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+          (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024);
+      } catch (e) {
+        return false;
+      }
+    };
+
     const triggerScreenshotOrFocusViolation = (shieldReason, violationReason, category) => {
       if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
       const now = Date.now();
       if (category === 'keyboard') {
-        if (now - this._lastScreenshotKeyAt < 350) {
+        if (now - this._lastScreenshotKeyAt < 1000) {
           this.triggerPrivacyShield(shieldReason);
           return;
         }
         this._lastScreenshotKeyAt = now;
       } else if (category === 'focus') {
-        if (now - this._lastFocusViolationAt < 350) {
+        if (now - this._lastFocusViolationAt < 1200) {
           this.triggerPrivacyShield(shieldReason);
           return;
         }
@@ -2052,30 +2061,59 @@ class ExamEngine {
       }
     });
 
+    let pendingBlurTimer = null;
+    const cancelPendingBlurCheck = () => {
+      if (pendingBlurTimer) {
+        clearTimeout(pendingBlurTimer);
+        pendingBlurTimer = null;
+      }
+    };
+
     document.addEventListener('visibilitychange', () => {
       if (this.isExamActive && (document.visibilityState === 'hidden' || document.hidden)) {
+        cancelPendingBlurCheck();
         triggerScreenshotOrFocusViolation(
           'Layar soal disembunyikan karena visibilitas halaman berubah atau Anda meninggalkan layar ujian.',
           'Terdeteksi perubahan visibilityState (hidden) / berpindah tab / meminimalkan browser!',
           'focus'
         );
       } else if (this.isExamActive && document.visibilityState === 'visible' && !document.hidden) {
+        cancelPendingBlurCheck();
         this.acquireScreenLock();
       }
     });
 
+    window.addEventListener('focus', cancelPendingBlurCheck);
+
     window.addEventListener('blur', () => {
-      if (this.isExamActive) {
+      if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
+      cancelPendingBlurCheck();
+      if (document.hidden || document.visibilityState === 'hidden') {
         triggerScreenshotOrFocusViolation(
           'Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.',
           'Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!',
           'focus'
         );
+        return;
       }
+      // Tunda singkat 450ms agar keyboard HP / dialog sistem sesaat tidak memicu pelanggaran palsu
+      pendingBlurTimer = setTimeout(() => {
+        pendingBlurTimer = null;
+        if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
+        const stillUnfocused = document.hidden || document.visibilityState === 'hidden' || (typeof document.hasFocus === 'function' && !document.hasFocus());
+        if (stillUnfocused) {
+          triggerScreenshotOrFocusViolation(
+            'Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.',
+            'Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!',
+            'focus'
+          );
+        }
+      }, 450);
     });
 
     window.addEventListener('pagehide', () => {
       if (this.isExamActive) {
+        cancelPendingBlurCheck();
         this.saveSession();
         this.syncLiveStudentProgress(true);
         triggerScreenshotOrFocusViolation(
@@ -2088,11 +2126,15 @@ class ExamEngine {
 
     document.addEventListener('fullscreenchange', () => {
       if (this.isExamActive && !document.fullscreenElement) {
-        triggerScreenshotOrFocusViolation(
-          'Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).',
-          'Keluar dari mode Layar Penuh (Fullscreen)!',
-          'focus'
-        );
+        if (isCoarseTouchDevice()) {
+          this.triggerPrivacyShield('Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).');
+        } else {
+          triggerScreenshotOrFocusViolation(
+            'Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).',
+            'Keluar dari mode Layar Penuh (Fullscreen)!',
+            'focus'
+          );
+        }
       }
     });
   }

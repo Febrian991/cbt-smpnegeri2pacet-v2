@@ -2,6 +2,109 @@
 // 13 Guru Mapel + 250 Siswa + Upload Gambar & Logo Kop + Titi Mangsa + Ekspor Excel & PDF + Cloud Supabase
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Non-Blocking In-App Notice & Confirm Helpers (pengganti window.alert / window.confirm aman di iFrame & WebView)
+  (function initCbtNoticeHelpers() {
+    const modalEl = document.getElementById('modalCbtNotice');
+    const iconEl = document.getElementById('cbtNoticeIcon');
+    const titleEl = document.getElementById('cbtNoticeTitle');
+    const msgEl = document.getElementById('cbtNoticeMessage');
+    const btnClose = document.getElementById('btnCbtNoticeClose');
+    const btnCancel = document.getElementById('btnCbtNoticeCancel');
+    const btnConfirm = document.getElementById('btnCbtNoticeConfirm');
+
+    let activeResolve = null;
+    const noticeQueue = [];
+
+    function openNextNotice() {
+      if (activeResolve || noticeQueue.length === 0 || !modalEl) return;
+      const job = noticeQueue.shift();
+      activeResolve = job.resolve;
+
+      const text = String(job.message || '').trim();
+      const isDanger = Boolean(job.danger) || /⚠️|⛔|gagal|ditolak|peringatan|hapus permanen/i.test(text);
+      const isSuccess = !isDanger && /✓|✅|sukses|berhasil|diperbarui|disimpan|dihapus/i.test(text);
+
+      if (iconEl) iconEl.innerText = job.isConfirm ? (isDanger ? '⚠️' : '❓') : (isDanger ? '⚠️' : (isSuccess ? '✅' : 'ℹ️'));
+      if (titleEl) titleEl.innerText = job.title || (job.isConfirm ? 'Konfirmasi Aksi' : (isDanger ? 'Perhatian' : (isSuccess ? 'Berhasil' : 'Informasi Sistem')));
+      if (msgEl) msgEl.innerText = text;
+
+      if (btnCancel) {
+        btnCancel.classList.toggle('hidden', !job.isConfirm);
+        btnCancel.innerText = job.cancelText || 'Batal';
+      }
+      if (btnConfirm) {
+        btnConfirm.innerText = job.confirmText || (job.isConfirm ? 'Ya, Lanjutkan' : 'Mengerti');
+        btnConfirm.className = isDanger && job.isConfirm
+          ? 'px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition cursor-pointer'
+          : 'px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition cursor-pointer';
+      }
+
+      modalEl.classList.remove('hidden');
+      if (btnConfirm) {
+        setTimeout(() => { try { btnConfirm.focus(); } catch (e) {} }, 20);
+      }
+    }
+
+    function finishActiveNotice(result) {
+      if (modalEl) modalEl.classList.add('hidden');
+      const resFn = activeResolve;
+      activeResolve = null;
+      if (typeof resFn === 'function') resFn(result);
+      openNextNotice();
+    }
+
+    if (btnConfirm) btnConfirm.addEventListener('click', () => finishActiveNotice(true));
+    if (btnCancel) btnCancel.addEventListener('click', () => finishActiveNotice(false));
+    if (btnClose) btnClose.addEventListener('click', () => finishActiveNotice(false));
+    if (modalEl) {
+      modalEl.addEventListener('click', (ev) => {
+        if (ev.target === modalEl) finishActiveNotice(false);
+      });
+    }
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && activeResolve && modalEl && !modalEl.classList.contains('hidden')) {
+        finishActiveNotice(false);
+      }
+    });
+
+    window.cbtShowNotice = function (message, options = {}) {
+      if (!modalEl) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        noticeQueue.push({
+          message,
+          title: options.title || '',
+          confirmText: options.confirmText || 'Mengerti',
+          danger: Boolean(options.danger),
+          isConfirm: false,
+          resolve,
+        });
+        openNextNotice();
+      });
+    };
+
+    window.cbtConfirmModal = function (message, options = {}) {
+      if (!modalEl) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        noticeQueue.push({
+          message,
+          title: options.title || 'Konfirmasi Aksi',
+          confirmText: options.confirmText || 'Ya, Lanjutkan',
+          cancelText: options.cancelText || 'Batal',
+          danger: options.danger !== undefined ? Boolean(options.danger) : true,
+          isConfirm: true,
+          resolve,
+        });
+        openNextNotice();
+      });
+    };
+
+    if (modalEl) {
+      window.alert = function (msg) {
+        window.cbtShowNotice(msg);
+      };
+    }
+  })();
+
   // Views
   const viewLogin = document.getElementById('viewLogin');
   const viewExamConfirm = document.getElementById('viewExamConfirm');
@@ -3000,6 +3103,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const attemptRuleCard = document.getElementById('monitoringAttemptRuleCard');
     const pengawasBanner = document.getElementById('monitoringPengawasBanner');
+    const btnClearMonHistoryRole = document.getElementById('btnClearMonitoringHistory');
+    if (btnClearMonHistoryRole) {
+      if (isAdmin) btnClearMonHistoryRole.classList.remove('hidden');
+      else btnClearMonHistoryRole.classList.add('hidden');
+    }
     if (attemptRuleCard) {
       if (isPengawas) attemptRuleCard.classList.add('hidden');
       else attemptRuleCard.classList.remove('hidden');
@@ -3864,9 +3972,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnDeactivateAllSchedules = document.getElementById('btnDeactivateAllSchedules');
   if (btnDeactivateAllSchedules) {
-    btnDeactivateAllSchedules.addEventListener('click', () => {
+    btnDeactivateAllSchedules.addEventListener('click', async () => {
       if (!window.cbtAdmin || !window.cbtAdmin.isSuperAdminUser()) return;
-      if (confirm("Nonaktifkan seluruh jadwal mapel ujian yang sedang aktif saat ini?")) {
+      if (await window.cbtConfirmModal("Nonaktifkan seluruh jadwal mapel ujian yang sedang aktif saat ini?")) {
         window.cbtAdmin.deactivateSchedule(null);
         renderAdminSchedulesList();
         renderConfigInfoOnLogin();
@@ -4042,8 +4150,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       tr.querySelector('.btn-edit-schedule').addEventListener('click', () => openEditScheduleForm(s));
-      tr.querySelector('.btn-delete-schedule').addEventListener('click', () => {
-        if (confirm(`Hapus jadwal "${s.subject} (${s.classLevel})" tanggal ${s.day}, ${s.dateFormatted}?`)) {
+      tr.querySelector('.btn-delete-schedule').addEventListener('click', async () => {
+        if (await window.cbtConfirmModal(`Hapus jadwal "${s.subject} (${s.classLevel})" tanggal ${s.day}, ${s.dateFormatted}?`)) {
           const res = window.cbtAdmin.deleteSchedule(s.id);
           if (res.success) {
             renderAdminSchedulesList();
@@ -4502,7 +4610,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const btnDelRow = tr.querySelector('.btn-delete-result');
       if (btnDelRow) {
         btnDelRow.addEventListener('click', async () => {
-          if (!confirm(`Hapus permanen hasil ujian "${r.student?.name || '-'}" (${r.subject || '-'})?\n\nData akan dihapus dari perangkat maupun Cloud sehingga tidak akan muncul kembali.`)) {
+          if (!(await window.cbtConfirmModal(`Hapus permanen hasil ujian "${r.student?.name || '-'}" (${r.subject || '-'})?\n\nData akan dihapus dari perangkat maupun Cloud sehingga tidak akan muncul kembali.`))) {
             return;
           }
           btnDelRow.disabled = true;
@@ -4536,7 +4644,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnClearAllResults = document.getElementById('btnClearAllResults');
   if (btnClearAllResults) {
     btnClearAllResults.addEventListener('click', async () => {
-      if (confirm("Peringatan: Yakin ingin menghapus PERMANEN seluruh riwayat rekap nilai ujian (termasuk yang ada di Cloud agar tidak muncul lagi)?")) {
+      if (await window.cbtConfirmModal("Peringatan: Yakin ingin menghapus PERMANEN seluruh riwayat rekap nilai ujian (termasuk yang ada di Cloud agar tidak muncul lagi)?")) {
         btnClearAllResults.disabled = true;
         const prevTxt = btnClearAllResults.innerText;
         btnClearAllResults.innerText = '⏳ Menghapus...';
@@ -4780,6 +4888,137 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {
           btnCleanupStale.innerText = prevText;
           btnCleanupStale.disabled = false;
+        }
+      };
+    }
+
+    const btnClearMonHistory = document.getElementById('btnClearMonitoringHistory');
+    const modalClearMonHistory = document.getElementById('modalClearMonitoringHistory');
+    const btnCancelClearMonHistory = document.getElementById('btnCancelClearMonHistory');
+    const btnConfirmClearMonHistory = document.getElementById('btnConfirmClearMonHistory');
+    const clearMonScopeEl = document.getElementById('clearMonHistoryScopeText');
+    const chkClearMonResults = document.getElementById('chkClearMonHistoryResults');
+    const clearMonErrEl = document.getElementById('clearMonHistoryError');
+
+    if (btnClearMonHistory) {
+      if (isAdmin) btnClearMonHistory.classList.remove('hidden');
+      else btnClearMonHistory.classList.add('hidden');
+
+      btnClearMonHistory.onclick = () => {
+        if (!isAdmin || !modalClearMonHistory) return;
+        const selectedSub = document.getElementById('filterMonitoringSubject')?.value || 'ALL';
+        if (clearMonScopeEl) {
+          clearMonScopeEl.innerText = (selectedSub && selectedSub !== 'ALL' && selectedSub !== '__NO_SUBJECT__')
+            ? `Mapel: ${selectedSub}`
+            : 'Semua Mata Pelajaran';
+        }
+        if (chkClearMonResults) chkClearMonResults.checked = true;
+        if (clearMonErrEl) {
+          clearMonErrEl.innerText = '';
+          clearMonErrEl.classList.add('hidden');
+        }
+        modalClearMonHistory.classList.remove('hidden');
+      };
+    }
+
+    if (btnCancelClearMonHistory && modalClearMonHistory) {
+      btnCancelClearMonHistory.onclick = () => {
+        modalClearMonHistory.classList.add('hidden');
+      };
+    }
+    if (modalClearMonHistory) {
+      modalClearMonHistory.onclick = (ev) => {
+        if (ev.target === modalClearMonHistory) {
+          modalClearMonHistory.classList.add('hidden');
+        }
+      };
+    }
+
+    if (btnConfirmClearMonHistory) {
+      btnConfirmClearMonHistory.onclick = async () => {
+        if (!isAdmin) return;
+        const rawSub = document.getElementById('filterMonitoringSubject')?.value || 'ALL';
+        const targetSub = (rawSub && rawSub !== 'ALL' && rawSub !== '__NO_SUBJECT__') ? rawSub : 'ALL';
+        const includeResults = Boolean(chkClearMonResults ? chkClearMonResults.checked : true);
+        const prevBtnText = btnConfirmClearMonHistory.innerText;
+
+        btnConfirmClearMonHistory.disabled = true;
+        btnConfirmClearMonHistory.innerText = '⏳ Menghapus...';
+        if (clearMonErrEl) clearMonErrEl.classList.add('hidden');
+
+        try {
+          let clearRes = { ok: true, deletedSessions: 0, deletedResults: 0 };
+          if (window.supabaseSync && typeof window.supabaseSync.clearMonitoringHistory === 'function') {
+            clearRes = await window.supabaseSync.clearMonitoringHistory({
+              subject: targetSub,
+              includeResults
+            });
+          }
+          if (!clearRes || clearRes.ok === false) {
+            if (clearMonErrEl) {
+              clearMonErrEl.innerText = clearRes?.message || 'Gagal menghapus riwayat monitoring dari server.';
+              clearMonErrEl.classList.remove('hidden');
+            }
+            return;
+          }
+
+          if (targetSub === 'ALL') {
+            cachedMonitoringSessions = [];
+            if (includeResults) cachedMonitoringCompletedRefs = [];
+            if (typeof realtimeSessionSnapshot !== 'undefined') realtimeSessionSnapshot.clear();
+            if (typeof realtimeEmittedEventKeys !== 'undefined') realtimeEmittedEventKeys.clear();
+            if (typeof realtimeRecentDoneAt !== 'undefined') realtimeRecentDoneAt.clear();
+          } else {
+            const subLower = targetSub.toLowerCase();
+            cachedMonitoringSessions = (cachedMonitoringSessions || []).filter(
+              s => String(s?.subject || '').trim().toLowerCase() !== subLower
+            );
+            if (includeResults) {
+              cachedMonitoringCompletedRefs = (cachedMonitoringCompletedRefs || []).filter(
+                r => String(r?.subject || '').trim().toLowerCase() !== subLower
+              );
+            }
+          }
+
+          if (includeResults) {
+            try {
+              const localRes = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+              const nextRes = targetSub === 'ALL'
+                ? []
+                : (Array.isArray(localRes) ? localRes : []).filter(
+                    r => String(r?.subject || '').trim().toLowerCase() !== targetSub.toLowerCase()
+                  );
+              localStorage.setItem('cbt_exam_results', JSON.stringify(nextRes));
+            } catch (e) {}
+            if (window.cbtAdmin && typeof window.cbtAdmin._removeResultsFromOfflineVault === 'function') {
+              window.cbtAdmin._removeResultsFromOfflineVault(r =>
+                targetSub === 'ALL' || String(r?.subject || '').trim().toLowerCase() === targetSub.toLowerCase()
+              );
+            }
+          }
+
+          if (modalClearMonHistory) modalClearMonHistory.classList.add('hidden');
+          await renderMonitoringDashboard(true, true);
+          if (includeResults) {
+            if (typeof renderAdminAnalyticsAndResults === 'function') renderAdminAnalyticsAndResults();
+            if (typeof renderDashboardOverview === 'function') renderDashboardOverview();
+          }
+
+          if (btnClearMonHistory) {
+            const prevTrigger = btnClearMonHistory.innerText;
+            btnClearMonHistory.innerText = '✓ Riwayat Dihapus';
+            setTimeout(() => {
+              btnClearMonHistory.innerText = prevTrigger;
+            }, 2500);
+          }
+        } catch (err) {
+          if (clearMonErrEl) {
+            clearMonErrEl.innerText = err?.message || 'Terjadi gangguan saat menghapus riwayat.';
+            clearMonErrEl.classList.remove('hidden');
+          }
+        } finally {
+          btnConfirmClearMonHistory.disabled = false;
+          btnConfirmClearMonHistory.innerText = prevBtnText;
         }
       };
     }
@@ -6661,8 +6900,8 @@ document.addEventListener('DOMContentLoaded', () => {
         card.querySelector('.btn-edit-q').addEventListener('click', () => {
           openQuestionModal(q, null);
         });
-        card.querySelector('.btn-delete-q').addEventListener('click', () => {
-          if (confirm(`Yakin ingin menghapus Wacana "${pTitle || pBody.slice(0, 40)}" (${qSubj})?`)) {
+        card.querySelector('.btn-delete-q').addEventListener('click', async () => {
+          if (await window.cbtConfirmModal(`Yakin ingin menghapus Wacana "${pTitle || pBody.slice(0, 40)}" (${qSubj})?`, { title: 'Hapus Wacana' })) {
             selectedQuestionIds.delete(qIdStr);
             window.cbtAdmin.deleteQuestion(q.id);
             renderAdminQuestionList();
@@ -6892,8 +7131,8 @@ document.addEventListener('DOMContentLoaded', () => {
         openQuestionModal(q, displayNo);
       });
 
-      card.querySelector('.btn-delete-q').addEventListener('click', () => {
-        if (confirm(`Yakin ingin menghapus Soal No. ${displayNo} (${qSubj})?`)) {
+      card.querySelector('.btn-delete-q').addEventListener('click', async () => {
+        if (await window.cbtConfirmModal(`Yakin ingin menghapus Soal No. ${displayNo} (${qSubj})?`, { title: 'Hapus Soal' })) {
           selectedQuestionIds.delete(qIdStr);
           window.cbtAdmin.deleteQuestion(q.id);
           renderAdminQuestionList();
@@ -7073,12 +7312,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     qPassageChildRowsList.querySelectorAll('[data-pc-remove]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const idx = parseInt(btn.getAttribute('data-pc-remove'), 10);
         const target = passageChildRowsState[idx];
         if (!target || passageChildRowsState.length <= 1) return;
         if (target.id) {
-          if (!confirm(`Hapus Soal No. ${idx + 1} dari wacana ini?`)) return;
+          if (!(await window.cbtConfirmModal(`Hapus Soal No. ${idx + 1} dari wacana ini?`, { title: 'Hapus Soal Wacana' }))) return;
           deletedPassageChildIds.push(target.id);
         }
         passageChildRowsState.splice(idx, 1);
@@ -7598,7 +7837,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  document.getElementById('btnApplyBulkSubject')?.addEventListener('click', () => {
+  document.getElementById('btnApplyBulkSubject')?.addEventListener('click', async () => {
     const target = getTargetQuestionsForBulkAction();
     if (target.questions.length === 0) {
       alert('Tidak ada soal yang dipilih atau tampil pada filter aktif.');
@@ -7612,7 +7851,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const scopeText = target.isExplicitSelection
       ? `${target.questions.length} soal yang dicentang`
       : `seluruh ${target.questions.length} soal yang sedang tampil`;
-    if (!confirm(`Ubah Mata Pelajaran ${scopeText} menjadi "${newSubj}"?`)) return;
+    if (!(await window.cbtConfirmModal(`Ubah Mata Pelajaran ${scopeText} menjadi "${newSubj}"?`, { title: 'Ubah Mapel Massal', danger: false }))) return;
     const res = window.cbtAdmin.bulkPatchQuestions(target.questions.map(q => q.id), { subject: newSubj });
     if (!res || !res.success) {
       alert(res?.message || 'Gagal mengubah mata pelajaran secara massal.');
@@ -7629,7 +7868,7 @@ document.addEventListener('DOMContentLoaded', () => {
     alert(`Berhasil mengubah Mata Pelajaran ${res.count} soal menjadi "${newSubj}"!`);
   });
 
-  document.getElementById('btnApplyBulkClass')?.addEventListener('click', () => {
+  document.getElementById('btnApplyBulkClass')?.addEventListener('click', async () => {
     const target = getTargetQuestionsForBulkAction();
     if (target.questions.length === 0) {
       alert('Tidak ada soal yang dipilih atau tampil pada filter aktif.');
@@ -7639,7 +7878,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const scopeText = target.isExplicitSelection
       ? `${target.questions.length} soal yang dicentang`
       : `seluruh ${target.questions.length} soal yang sedang tampil`;
-    if (!confirm(`Ubah Tingkat/Kelas ${scopeText} menjadi "${newCls}"?`)) return;
+    if (!(await window.cbtConfirmModal(`Ubah Tingkat/Kelas ${scopeText} menjadi "${newCls}"?`, { title: 'Ubah Kelas Massal', danger: false }))) return;
     const res = window.cbtAdmin.bulkPatchQuestions(target.questions.map(q => q.id), { classLevel: newCls });
     if (!res || !res.success) {
       alert(res?.message || 'Gagal mengubah tingkat kelas secara massal.');
@@ -7651,7 +7890,7 @@ document.addEventListener('DOMContentLoaded', () => {
     alert(`Berhasil mengubah Tingkat Kelas ${res.count} soal menjadi "${newCls}"!`);
   });
 
-  document.getElementById('btnApplyBulkCategory')?.addEventListener('click', () => {
+  document.getElementById('btnApplyBulkCategory')?.addEventListener('click', async () => {
     const target = getTargetQuestionsForBulkAction();
     if (target.questions.length === 0) {
       alert('Tidak ada soal yang dipilih atau tampil pada filter aktif.');
@@ -7663,7 +7902,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const scopeText = target.isExplicitSelection
       ? `${target.questions.length} soal yang dicentang`
       : `seluruh ${target.questions.length} soal yang sedang tampil`;
-    if (!confirm(`Ubah Kategori ${scopeText} menjadi "${catName}"?`)) return;
+    if (!(await window.cbtConfirmModal(`Ubah Kategori ${scopeText} menjadi "${catName}"?`, { title: 'Ubah Kategori Massal', danger: false }))) return;
     const res = window.cbtAdmin.bulkPatchQuestions(target.questions.map(q => q.id), { isTrial });
     if (!res || !res.success) {
       alert(res?.message || 'Gagal mengubah kategori soal secara massal.');
@@ -7684,7 +7923,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnApplyBulkWeight = document.getElementById('btnApplyBulkWeight');
   if (btnApplyBulkWeight) {
-    btnApplyBulkWeight.addEventListener('click', () => {
+    btnApplyBulkWeight.addEventListener('click', async () => {
       const target = getTargetQuestionsForBulkAction();
       if (target.questions.length === 0) {
         alert('Tidak ada soal yang tampil atau dicentang.');
@@ -7699,7 +7938,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const scopeText = target.isExplicitSelection
         ? `${target.questions.length} soal yang dicentang`
         : `seluruh ${target.questions.length} soal yang sedang tampil`;
-      if (!confirm(`Terapkan bobot nilai ${val} poin per soal ke ${scopeText}?\n\nTotal bobot: ${target.questions.length} soal × ${val} = ${totalPts.toLocaleString('id-ID')} poin.${multiSubjectWarn}`)) return;
+      if (!(await window.cbtConfirmModal(`Terapkan bobot nilai ${val} poin per soal ke ${scopeText}?\n\nTotal bobot: ${target.questions.length} soal × ${val} = ${totalPts.toLocaleString('id-ID')} poin.${multiSubjectWarn}`, { title: 'Terapkan Bobot Massal', danger: false }))) return;
       const res = window.cbtAdmin.updateQuestionsWeightBatch(target.questions.map(q => q.id), val);
       renderAdminQuestionList();
       alert(`Berhasil mengubah bobot ${res.count} soal menjadi ${res.weight} poin/soal (Total = ${(res.count * res.weight).toLocaleString('id-ID')} poin).`);
@@ -10073,7 +10312,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnSeedTrialQuestions = document.getElementById('btnSeedTrialQuestions');
   if (btnSeedTrialQuestions) {
-    btnSeedTrialQuestions.addEventListener('click', () => {
+    btnSeedTrialQuestions.addEventListener('click', async () => {
       if (!window.cbtAdmin || typeof window.cbtAdmin.seedTrialQuestionsForTeachers !== 'function') return;
       const cur = window.cbtAdmin.getCurrentTeacher();
       const isAdminUser = Boolean(cur && (cur.role === 'admin' || cur.id === 'admin'));
@@ -10090,7 +10329,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const scopeLabel = targetSubjArg
           ? `mata pelajaran "${targetSubjArg}"`
           : (isAdminUser ? 'seluruh mata pelajaran guru' : 'mata pelajaran yang Anda ampu');
-        if (confirm(`Semua bank soal untuk ${scopeLabel} sudah memiliki soal.\n\nApakah Anda tetap ingin menambahkan 3 soal simulasi per mapel ke dalamnya?`)) {
+        if (await window.cbtConfirmModal(`Semua bank soal untuk ${scopeLabel} sudah memiliki soal.\n\nApakah Anda tetap ingin menambahkan 3 soal simulasi per mapel ke dalamnya?`, { title: 'Tambah Soal Simulasi', danger: false })) {
           res = window.cbtAdmin.seedTrialQuestionsForTeachers({
             onlyForCurrentTeacher: !isAdminUser,
             onlyMissingSubjects: false,
@@ -10113,7 +10352,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnClearTrialQuestions = document.getElementById('btnClearTrialQuestions');
   if (btnClearTrialQuestions) {
-    btnClearTrialQuestions.addEventListener('click', () => {
+    btnClearTrialQuestions.addEventListener('click', async () => {
       if (!window.cbtAdmin || typeof window.cbtAdmin.clearTrialQuestions !== 'function') return;
       const subjFilter = document.getElementById('filterQuestionsSubject')?.value || 'ALL';
       const classFilter = document.getElementById('filterQuestionsClass')?.value || 'ALL';
@@ -10130,7 +10369,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const clsLabel = classFilter === 'ALL' ? 'Semua Kelas' : classFilter;
       const confirmMsg = `Hapus sekaligus ${trialCount} Soal Simulasi untuk (${subjLabel} • ${clsLabel})?\n\nTenang, ${examCount} Soal Ujian Asli lainnya tetap aman dan tidak akan terhapus.`;
 
-      if (!confirm(confirmMsg)) return;
+      if (!(await window.cbtConfirmModal(confirmMsg, { title: 'Hapus Soal Simulasi' }))) return;
 
       const res = window.cbtAdmin.clearTrialQuestions(subjFilter, classFilter);
       setupQuestionBankFilters();
@@ -10146,8 +10385,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnResetDefaultQuestions = document.getElementById('btnResetDefaultQuestions');
   if (btnResetDefaultQuestions) {
-    btnResetDefaultQuestions.addEventListener('click', () => {
-      if (confirm("Reset seluruh bank soal ke 39 soal simulasi bawaan (3 soal di setiap dari 13 mata pelajaran guru)?\n\nCatatan: Soal yang sudah ada akan diganti dengan paket soal simulasi bawaan.")) {
+    btnResetDefaultQuestions.addEventListener('click', async () => {
+      if (await window.cbtConfirmModal("Reset seluruh bank soal ke 39 soal simulasi bawaan (3 soal di setiap dari 13 mata pelajaran guru)?\n\nCatatan: Soal yang sudah ada akan diganti dengan paket soal simulasi bawaan.", { title: 'Reset Bank Soal' })) {
         window.cbtAdmin.resetToDefaultQuestions();
         setupQuestionBankFilters();
         renderAdminQuestionList();
@@ -10273,8 +10512,8 @@ document.addEventListener('DOMContentLoaded', () => {
         </td>
       `;
       tr.querySelector('.btn-edit-student').addEventListener('click', () => openStudentModal(s));
-      tr.querySelector('.btn-delete-student').addEventListener('click', () => {
-        if (confirm(`Hapus data siswa: ${s.name} (${s.nisn})?`)) {
+      tr.querySelector('.btn-delete-student').addEventListener('click', async () => {
+        if (await window.cbtConfirmModal(`Hapus data siswa: ${s.name} (${s.nisn})?`, { title: 'Hapus Data Siswa' })) {
           window.studentManager.deleteStudent(s.nisn);
           renderAdminStudentsList(document.getElementById('searchStudentInput')?.value || '');
           setupSubjectAndClassFilters();
@@ -11027,7 +11266,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (formAssignExamRooms) {
-    formAssignExamRooms.addEventListener('submit', (e) => {
+    formAssignExamRooms.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!window.studentManager) return;
       if (window.studentManager.getStudentCount() === 0) {
@@ -11039,7 +11278,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const roomPrefix = assignRoomPrefix ? assignRoomPrefix.value.trim() : 'Ruang';
       const activeCaps = getActiveRoomCapacities();
 
-      if (mode === 'clear' && !confirm("Kosongkan pembagian Ruang Ujian untuk seluruh siswa?")) {
+      if (mode === 'clear' && !(await window.cbtConfirmModal("Kosongkan pembagian Ruang Ujian untuk seluruh siswa?", { title: 'Kosongkan Ruang Ujian' }))) {
         return;
       }
 
@@ -11123,8 +11362,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnGenerate250Demo = document.getElementById('btnGenerate250Demo');
   if (btnGenerate250Demo) {
-    btnGenerate250Demo.addEventListener('click', () => {
-      if (confirm("Buat otomatis 250 akun siswa demo lengkap dengan NISN, TTL, Jenis Kelamin, Alamat, dan Kelas?")) {
+    btnGenerate250Demo.addEventListener('click', async () => {
+      if (await window.cbtConfirmModal("Buat otomatis 250 akun siswa demo lengkap dengan NISN, TTL, Jenis Kelamin, Alamat, dan Kelas?", { title: 'Buat 250 Siswa Demo', danger: false })) {
         const res = window.studentManager.generate250DemoStudents();
         alert(`Sukses! ${res.count} siswa demo berhasil dimuat ke pangkalan data sekolah.`);
         renderAdminStudentsList();
@@ -11337,11 +11576,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const classes = window.studentManager.getAllClasses();
 
       if (selectedFilter === "ALL" && rooms.length > 1) {
-        if (!confirm(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`)) {
+        if (!(await window.cbtConfirmModal(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`, { title: 'Unduh PDF Per Ruang', danger: false }))) {
           return;
         }
       } else if (selectedFilter === "ALL" && rooms.length === 0 && classes.length > 1) {
-        if (!confirm(`Akan mengunduh ${classes.length} file PDF terpisah (1 file PDF untuk setiap kelas: ${classes.join(', ')}). Lanjutkan?`)) {
+        if (!(await window.cbtConfirmModal(`Akan mengunduh ${classes.length} file PDF terpisah (1 file PDF untuk setiap kelas: ${classes.join(', ')}). Lanjutkan?`, { title: 'Unduh PDF Per Kelas', danger: false }))) {
           return;
         }
       }
@@ -11762,11 +12001,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const classes = window.studentManager.getAllClasses();
 
       if (selectedFilter === "ALL" && rooms.length > 1) {
-        if (!confirm(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`)) {
+        if (!(await window.cbtConfirmModal(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`, { title: 'Unduh PDF Per Ruang', danger: false }))) {
           return;
         }
       } else if (selectedFilter === "ALL" && rooms.length === 0 && classes.length > 1) {
-        if (!confirm(`Akan mengunduh ${classes.length} file PDF terpisah (1 file PDF untuk setiap kelas: ${classes.join(', ')}). Lanjutkan?`)) {
+        if (!(await window.cbtConfirmModal(`Akan mengunduh ${classes.length} file PDF terpisah (1 file PDF untuk setiap kelas: ${classes.join(', ')}). Lanjutkan?`, { title: 'Unduh PDF Per Kelas', danger: false }))) {
           return;
         }
       }
@@ -12403,7 +12642,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const statusEl = document.getElementById('fullCardDownloadStatusNote');
 
       if (selectedFilter === 'ALL' && rooms.length > 1) {
-        if (!confirm(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`)) {
+        if (!(await window.cbtConfirmModal(`Akan mengunduh ${rooms.length} file PDF terpisah (1 file PDF untuk setiap ruang: ${rooms.join(', ')}). Lanjutkan?`, { title: 'Unduh PDF Per Ruang', danger: false }))) {
           return;
         }
       }
@@ -14209,9 +14448,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   if (btnResetRoomDocFormat) {
-    btnResetRoomDocFormat.addEventListener('click', () => {
+    btnResetRoomDocFormat.addEventListener('click', async () => {
       if (!window.cbtAdmin) return;
-      if (!confirm('Kembalikan pengaturan format Daftar Peserta, Denah Duduk & Berita Acara ke bawaan sekolah?')) return;
+      if (!(await window.cbtConfirmModal('Kembalikan pengaturan format Daftar Peserta, Denah Duduk & Berita Acara ke bawaan sekolah?', { title: 'Reset Format Dokumen Ruang' }))) return;
       const cfg = window.cbtAdmin.getSchoolConfig();
       const defFmt = window.cbtAdmin.getDefaultRoomDocsFormat(cfg);
       populateRoomDocsFormatInputs(defFmt);
@@ -14279,8 +14518,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnResetAllStudentPasswords = document.getElementById('btnResetAllStudentPasswords');
   if (btnResetAllStudentPasswords) {
-    btnResetAllStudentPasswords.addEventListener('click', () => {
-      if (confirm("Yakin ingin mereset password SELURUH siswa ke default '123'?")) {
+    btnResetAllStudentPasswords.addEventListener('click', async () => {
+      if (await window.cbtConfirmModal("Yakin ingin mereset password SELURUH siswa ke default '123'?")) {
         const res = window.studentManager.resetAllStudentPasswords("123");
         alert(`Sukses! Password ${res.count} siswa berhasil direset ke '123'.`);
         renderAdminStudentsList(document.getElementById('searchStudentInput')?.value || '');
@@ -14290,8 +14529,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnClearStudents = document.getElementById('btnClearStudents');
   if (btnClearStudents) {
-    btnClearStudents.addEventListener('click', () => {
-      if (confirm("Peringatan: Yakin ingin mengosongkan seluruh data siswa peserta ujian?")) {
+    btnClearStudents.addEventListener('click', async () => {
+      if (await window.cbtConfirmModal("Peringatan: Yakin ingin mengosongkan seluruh data siswa peserta ujian?")) {
         window.studentManager.clearAllStudents();
         renderAdminStudentsList();
         setupSubjectAndClassFilters();
@@ -14477,8 +14716,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const btnDelete = tr.querySelector('.btn-delete-teacher');
       if (btnDelete) {
-        btnDelete.addEventListener('click', () => {
-          if (confirm(`Yakin ingin menghapus akun "${t.name}"?`)) {
+        btnDelete.addEventListener('click', async () => {
+          if (await window.cbtConfirmModal(`Yakin ingin menghapus akun "${t.name}"?`)) {
             const delRes = window.cbtAdmin.deleteTeacher(t.id);
             if (delRes.success) {
               alert(delRes.message);
@@ -14946,8 +15185,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnResetAllTeacherPasswords = document.getElementById('btnResetAllTeacherPasswords');
   if (btnResetAllTeacherPasswords) {
-    btnResetAllTeacherPasswords.addEventListener('click', () => {
-      if (confirm("Yakin ingin mereset password/PIN SELURUH guru & pengawas ke default 'guru123'?")) {
+    btnResetAllTeacherPasswords.addEventListener('click', async () => {
+      if (await window.cbtConfirmModal("Yakin ingin mereset password/PIN SELURUH guru & pengawas ke default 'guru123'?")) {
         const res = window.cbtAdmin.resetAllTeacherPasswords("guru123");
         alert(`Sukses! Password ${res.count} akun guru/pengawas telah direset ke 'guru123'.`);
         renderAdminTeachersList();
@@ -15401,11 +15640,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      const batchToggleRole = (roleKey, disableAll) => {
+      const batchToggleRole = async (roleKey, disableAll) => {
         const latestCatalog = window.cbtAdmin.getButtonPermissionCatalog();
         const roleItems = roleKey === 'admin' ? (latestCatalog.admin || []) : (latestCatalog.guru || []);
         if (roleKey === 'admin' && disableAll) {
-          if (!confirm("Yakin ingin menonaktifkan semua tombol & menu di Panel Admin (kecuali menu Pengaturan ini)?\n\nAnda tetap bisa mengaktifkannya kembali kapan saja di halaman ini.")) {
+          if (!(await window.cbtConfirmModal("Yakin ingin menonaktifkan semua tombol & menu di Panel Admin (kecuali menu Pengaturan ini)?\n\nAnda tetap bisa mengaktifkannya kembali kapan saja di halaman ini."))) {
             return;
           }
         }
@@ -15638,10 +15877,11 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshSupabaseTablesHealthUI(normalizedActiveUrl, key);
       if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
       if (res && res.blockedBySafetyGuard) {
-        const wantPull = confirm(
+        const wantPull = await window.cbtConfirmModal(
           `${res.message}\n\n` +
           `Konfigurasi URL Server sudah disimpan.\n\n` +
-          `Klik OK untuk MENGAMBIL data asli dari PostgreSQL VPSMurah ke perangkat ini (Disarankan), atau klik Batal jika hanya ingin menyimpan URL tanpa menyentuh data server.`
+          `Klik "Ambil dari Server" untuk MENGAMBIL data asli dari PostgreSQL VPSMurah ke perangkat ini (Disarankan), atau klik Batal jika hanya ingin menyimpan URL tanpa menyentuh data server.`,
+          { title: 'Sinkronisasi Aman', confirmText: 'Ambil dari Server', danger: false }
         );
         if (wantPull) {
           const pulled = await syncFromCloud(true);
@@ -15681,21 +15921,23 @@ document.addEventListener('DOMContentLoaded', () => {
   async function runProtectedPushAll(triggerLabel = 'Kirim Semua Data ke Server') {
     let res = await window.supabaseSync.pushAllSchoolState();
     if (res && res.blockedBySafetyGuard) {
-      const wantPullInstead = confirm(
+      const wantPullInstead = await window.cbtConfirmModal(
         `🛡️ ${res.message}\n\n` +
-        `Klik OK untuk AMBIL data dari PostgreSQL VPSMurah ke browser ini (AMAN, Disarankan),\n` +
-        `atau klik Batal untuk opsi lanjutan.`
+        `Klik "Ambil dari Server" untuk AMBIL data dari PostgreSQL VPSMurah ke browser ini (AMAN, Disarankan),\n` +
+        `atau klik Batal untuk opsi lanjutan.`,
+        { title: 'Perlindungan Data Server', confirmText: 'Ambil dari Server', danger: false }
       );
       if (wantPullInstead) {
         const pulled = await syncFromCloud(true);
         return { pulledInstead: true, pulled };
       }
-      const forceOverride = confirm(
+      const forceOverride = await window.cbtConfirmModal(
         `⚠️ KONFIRMASI TIMPA PAKSA (${triggerLabel}):\n\n` +
         `Apakah Anda 100% yakin ingin MENIMPA data di PostgreSQL VPSMurah ` +
         `(Siswa Server: ${res.cloudCounts?.students ?? 0}, Soal Server: ${res.cloudCounts?.questions ?? 0}) ` +
         `dengan data dari browser ini (Siswa Browser: ${res.localCounts?.students ?? 0}, Soal Browser: ${res.localCounts?.questions ?? 0})?\n\n` +
-        `Klik Cancel/Batal jika ragu!`
+        `Klik Batal jika ragu!`,
+        { title: 'Konfirmasi Timpa Paksa', confirmText: 'Timpa Data Server', danger: true }
       );
       if (!forceOverride) {
         return { cancelled: true };
@@ -15868,10 +16110,11 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         let res = await window.supabaseSync.migrateFallbackToDedicatedTables();
         if (res && res.blockedBySafetyGuard) {
-          const wantPull = confirm(
+          const wantPull = await window.cbtConfirmModal(
             `🛡️ ${res.message}\n\n` +
-            `Klik OK untuk AMBIL data dari Cloud PostgreSQL ke browser ini (Disarankan),\n` +
-            `atau klik Batal untuk opsi timpa paksa.`
+            `Klik "Ambil dari Server" untuk AMBIL data dari Cloud PostgreSQL ke browser ini (Disarankan),\n` +
+            `atau klik Batal untuk opsi timpa paksa.`,
+            { title: 'Perlindungan Data Server', confirmText: 'Ambil dari Server', danger: false }
           );
           if (wantPull) {
             await syncFromCloud(true);
@@ -15879,9 +16122,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof renderAdminOverviewDashboard === 'function') renderAdminOverviewDashboard();
             return;
           }
-          const forceOverride = confirm(
+          const forceOverride = await window.cbtConfirmModal(
             `⚠️ KONFIRMASI TIMPA PAKSA TABEL KHUSUS:\n\n` +
-            `Data Cloud (Siswa: ${res.cloudCounts?.students ?? 0}, Soal: ${res.cloudCounts?.questions ?? 0}) akan ditimpa oleh data browser ini. Lanjutkan?`
+            `Data Cloud (Siswa: ${res.cloudCounts?.students ?? 0}, Soal: ${res.cloudCounts?.questions ?? 0}) akan ditimpa oleh data browser ini. Lanjutkan?`,
+            { title: 'Konfirmasi Timpa Paksa', confirmText: 'Timpa Data Cloud', danger: true }
           );
           if (!forceOverride) return;
           res = await window.supabaseSync.migrateFallbackToDedicatedTables({ forceOverwriteSample: true, bypassOverwriteGuard: true });
@@ -16052,11 +16296,12 @@ document.addEventListener('DOMContentLoaded', () => {
           const bakIds = new Set(bakQs.map(q => q && q.id !== undefined && q.id !== null ? String(q.id) : ''));
           const newerCount = curQs.filter(q => q && q.id !== undefined && q.id !== null && !bakIds.has(String(q.id))).length;
           if (newerCount > 0) {
-            const proceedOverwrite = confirm(
+            const proceedOverwrite = await window.cbtConfirmModal(
               `⚠️ PERINGATAN: Saat ini ada ${newerCount} soal di Bank Soal yang TIDAK ADA di file backup ini (kemungkinan baru diinput guru).\n\n` +
               `Tombol "Pulihkan Penuh" akan MENIMPA semua data dan menghapus ${newerCount} soal baru tersebut.\n\n` +
               `Jika ingin memulihkan kunci/soal lama TANPA menghapus soal terbaru guru, klik "Batal" lalu pakai tombol hijau "🔀 Gabung Backup + Pertahankan Soal Baru".\n\n` +
-              `Tetap timpa seluruh data sekarang?`
+              `Tetap timpa seluruh data sekarang?`,
+              { title: 'Peringatan Penimpaan Backup', confirmText: 'Tetap Timpa Semua', danger: true }
             );
             if (!proceedOverwrite) return;
           }
@@ -16322,17 +16567,18 @@ document.addEventListener('DOMContentLoaded', () => {
           );
           return;
         }
-        const okProceed = confirm(
+        const okProceed = await window.cbtConfirmModal(
           `Ditemukan cadangan di Brankas Browser ini${snap.savedAt ? ' (' + new Date(snap.savedAt).toLocaleString('id-ID') + ')' : ''}:\n` +
           `• Guru: ${snap.teachers.length}\n` +
           `• Siswa: ${snap.students.length}\n` +
           `• Soal: ${snap.questions.length}\n` +
           `• Nilai Ujian: ${snap.results.length}\n\n` +
-          `Pulihkan data tersebut ke aplikasi sekarang?`
+          `Pulihkan data tersebut ke aplikasi sekarang?`,
+          { title: 'Pulihkan Brankas Darurat', confirmText: 'Ya, Pulihkan', danger: false }
         );
         if (!okProceed) return;
         const syncCloudToo = window.supabaseSync && window.supabaseSync.isCloudConfigured()
-          ? confirm("Sekalian sinkronkan data hasil pemulihan ini naik ke Cloud PostgreSQL agar semua siswa & guru langsung mendapatkannya?")
+          ? await window.cbtConfirmModal("Sekalian sinkronkan data hasil pemulihan ini naik ke Cloud PostgreSQL agar semua siswa & guru langsung mendapatkannya?", { title: 'Sinkron ke Cloud', confirmText: 'Ya, Sinkronkan', danger: false })
           : false;
         btnRestoreFromOfflineVault.innerText = '⏳ Memulihkan & Menyinkronkan...';
         const res = await window.cbtAdmin.restoreFromOfflineVault({ syncToCloud: syncCloudToo });
@@ -17060,11 +17306,22 @@ document.addEventListener('DOMContentLoaded', () => {
           if (rawEvt && rawEvt.table === 'cbt_questions') {
             scheduleRealtimeQuestionRefresh();
           }
+          if (rawEvt && rawEvt.op === 'CLEAR_HISTORY') {
+            cachedMonitoringSessions = [];
+            cachedMonitoringCompletedRefs = [];
+            realtimeSessionSnapshot.clear();
+            realtimeEmittedEventKeys.clear();
+            realtimeRecentDoneAt.clear();
+          }
           if (sseRefreshDebounceTimer) clearTimeout(sseRefreshDebounceTimer);
           sseRefreshDebounceTimer = setTimeout(() => {
             sseRefreshDebounceTimer = null;
             if (viewAdmin && !viewAdmin.classList.contains('hidden') && !document.hidden) {
               pollRealtimeStudentEvents(false);
+              const tabMon = document.getElementById('tabMonitoring');
+              if (rawEvt && rawEvt.op === 'CLEAR_HISTORY' && tabMon && !tabMon.classList.contains('hidden')) {
+                renderMonitoringDashboard(true, true);
+              }
             }
           }, 150);
         }

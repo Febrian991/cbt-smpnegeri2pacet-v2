@@ -1947,3 +1947,121 @@ html.dark .cbt-wacana-card {
   transform: none !important;
 }
 
+/* ==========================================================================
+   KELENGKAPAN UTILITAS CSS & OVERRIDE DARK / HORIZON (AUDIT INTERNAL v4.52)
+   ========================================================================== */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (min-width: 475px) {
+  .xs\:inline {
+    display: inline;
+  }
+}
+
+.ring-amber-400 {
+  --tw-ring-color: #fbbf24;
+}
+
+.accent-rose-600 {
+  accent-color: #e11d48;
+}
+
+.bg-amber-50\/90 {
+  background-color: rgba(255, 251, 235, 0.9);
+}
+
+.text-blue-600\/80 {
+  color: rgba(37, 99, 235, 0.8);
+}
+
+@keyframes cbtFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-in {
+  animation: cbtFadeIn 180ms ease-out both;
+}
+
+.fade-in {
+  animation-name: cbtFadeIn;
+}
+
+html.dark .dark\:border-rose-800\/70 {
+  border-color: rgba(159, 18, 57, 0.7);
+}
+
+html.dark .dark\:text-blue-400 {
+  color: #60a5fa;
+}
+
+html.dark .dark\:border-amber-800\/70 {
+  border-color: rgba(146, 64, 14, 0.7);
+}
+
+html.dark #btnCleanupStaleSessions {
+  background-color: rgba(120, 53, 15, 0.35);
+  color: #fcd34d;
+  border-color: rgba(180, 83, 9, 0.55);
+}
+
+html.dark #btnCleanupStaleSessions:hover {
+  background-color: rgba(146, 64, 14, 0.5);
+}
+
+html.dark #btnClearMonitoringHistory {
+  background-color: rgba(136, 19, 55, 0.35);
+  color: #fda4af;
+  border-color: rgba(190, 18, 60, 0.55);
+}
+
+html.dark #btnClearMonitoringHistory:hover {
+  background-color: rgba(159, 18, 57, 0.5);
+}
+
+html.dark #modalClearMonitoringHistory > div,
+html.dark #modalCbtNotice > div {
+  background-color: #111938;
+  border-color: #273370;
+  color: #f1f5f9;
+}
+
+html.dark.theme-horizon #monRealtimeBadge {
+  background-color: rgba(6, 78, 59, 0.45) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+}
+
+html.dark.theme-horizon #btnCleanupStaleSessions {
+  background-color: rgba(120, 53, 15, 0.42) !important;
+  color: #EFC794 !important;
+  border-color: rgba(239, 199, 148, 0.4) !important;
+}
+
+html.dark.theme-horizon #btnClearMonitoringHistory {
+  background-color: rgba(136, 19, 55, 0.42) !important;
+  color: #fecdd3 !important;
+  border-color: rgba(244, 63, 94, 0.45) !important;
+}
+
+html.dark.theme-horizon #modalClearMonitoringHistory > div,
+html.dark.theme-horizon #modalCbtNotice > div {
+  background-color: #0d1629 !important;
+  border-color: rgba(47, 143, 216, 0.4) !important;
+  color: #f8fafc !important;
+}
+
+.max-h-\[60vh\] {
+  max-height: 60vh;
+}
+
+.hover\:text-slate-600:hover {
+  color: #475569;
+}
+
+html.dark .dark\:hover\:text-slate-200:hover {
+  color: #e2e8f0;
+}
+

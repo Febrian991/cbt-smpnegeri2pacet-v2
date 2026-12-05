@@ -39,7 +39,7 @@
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"></noscript>
 
   <!-- Static Pre-Built Tailwind CSS (Ringan & Cepat di HP tanpa JIT Runtime) -->
-  <link rel="stylesheet" href="css/tailwind-built.css?v=4.45">
+  <link rel="stylesheet" href="css/tailwind-built.css?v=4.52">
 
   <!-- On-Demand Lazy Loader untuk Library Berat (XLSX, html2pdf, D3) agar HP Ringan & Cepat -->
   <script>
@@ -77,7 +77,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=4.45">
+  <link rel="stylesheet" href="css/styles.css?v=4.52">
 </head>
 <body class="bg-gradient-to-br from-[#b8c7dc] via-[#c6d3e6] to-[#aec0d8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col antialiased select-none pb-safe transition-colors duration-200">
 
@@ -1244,6 +1244,9 @@
             </span>
             <button id="btnCleanupStaleSessions" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer flex items-center gap-1" title="Sinkronkan sesi yang sudah selesai atau bersihkan sesi kedaluwarsa">
               <span>🧹 Bersihkan Sesi Kedaluwarsa</span>
+            </button>
+            <button id="btnClearMonitoringHistory" type="button" class="hidden px-3 py-1.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer flex items-center gap-1" title="Hapus seluruh riwayat pantauan &amp; simulasi sebelumnya (Khusus Admin)">
+              <span>🗑️ Hapus Riwayat</span>
             </button>
             <button id="btnRefreshMonitoring" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer flex items-center gap-1.5">
               <span>🔄 Refresh Pantauan</span>
@@ -2736,6 +2739,47 @@
         </button>
         <button id="btnConfirmLogoutFinal" type="button" class="py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-600/20 transition cursor-pointer">
           Ya, Keluar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: HAPUS RIWAYAT MONITORING & SIMULASI (KHUSUS ADMIN) -->
+  <div id="modalClearMonitoringHistory" class="hidden fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-rose-200 dark:border-rose-800/70">
+      <div class="flex items-start gap-3 mb-3">
+        <div class="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center font-black text-lg flex-shrink-0">🗑️</div>
+        <div>
+          <p class="text-[11px] font-extrabold text-rose-600 uppercase tracking-wider">Khusus Super Admin</p>
+          <h3 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">Hapus Riwayat Monitoring &amp; Simulasi</h3>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 text-xs space-y-2 mb-4">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500 dark:text-slate-400 font-semibold">Cakupan Mapel:</span>
+          <span id="clearMonHistoryScopeText" class="font-extrabold text-blue-700 dark:text-blue-400">Semua Mata Pelajaran</span>
+        </div>
+        <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+          Seluruh riwayat sesi pantauan (<strong>Sedang Login, Sedang Mengerjakan, Terputus, Waktu Habis, &amp; Sudah Selesai</strong>) akan dihapus permanen agar pelaksanaan ujian resmi dimulai dalam kondisi bersih.
+        </p>
+      </div>
+
+      <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 cursor-pointer mb-4">
+        <input id="chkClearMonHistoryResults" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-rose-600 cursor-pointer flex-shrink-0">
+        <span class="text-[11px] text-amber-950 dark:text-amber-200 leading-relaxed">
+          <strong>Sekaligus hapus riwayat nilai &amp; hitungan percobaan simulasi</strong> (disarankan sebelum ujian hari Senin agar peserta simulasi tidak terblokir batas percobaan).
+        </span>
+      </label>
+
+      <div id="clearMonHistoryError" class="hidden mb-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700"></div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <button id="btnCancelClearMonHistory" type="button" class="py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 transition cursor-pointer">
+          Batal
+        </button>
+        <button id="btnConfirmClearMonHistory" type="button" class="py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-white bg-rose-600 hover:bg-rose-700 shadow-md shadow-rose-600/20 transition cursor-pointer">
+          🗑️ Ya, Hapus Riwayat
         </button>
       </div>
     </div>
@@ -5076,17 +5120,41 @@
     </button>
   </div>
 
+  <!-- MODAL NOTIFIKASI & KONFIRMASI IN-APP NON-BLOCKING -->
+  <div id="modalCbtNotice" class="hidden fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-labelledby="cbtNoticeTitle">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-in fade-in">
+      <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="cbtNoticeIcon" class="text-lg shrink-0">ℹ️</span>
+          <h3 id="cbtNoticeTitle" class="text-sm font-extrabold text-slate-900 dark:text-white truncate">Informasi Sistem</h3>
+        </div>
+        <button id="btnCbtNoticeClose" type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-sm font-bold px-1.5 py-0.5 rounded-lg cursor-pointer" aria-label="Tutup">✕</button>
+      </div>
+      <div class="px-5 py-4 max-h-[60vh] overflow-y-auto">
+        <p id="cbtNoticeMessage" class="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line"></p>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+        <button id="btnCbtNoticeCancel" type="button" class="hidden px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer">
+          Batal
+        </button>
+        <button id="btnCbtNoticeConfirm" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition cursor-pointer">
+          Mengerti
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- STACK TOAST NOTIFIKASI REAL-TIME ADMIN & GURU -->
   <div id="cbtRealtimeToastStack" class="fixed bottom-4 right-4 z-[75] flex flex-col-reverse gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none no-print"></div>
 
   <!-- ======================== SCRIPTS (DEFERRED PARALLEL DOWNLOAD) ======================== -->
   <script defer src="js/default-questions.js?v=3.51"></script>
   <script defer src="js/default-teachers.js?v=4.07"></script>
-  <script defer src="js/default-students.js?v=4.50"></script>
-  <script defer src="js/supabase-config.js?v=4.50"></script>
-  <script defer src="js/exam-engine.js?v=4.50"></script>
-  <script defer src="js/admin.js?v=4.50"></script>
-  <script defer src="js/app.js?v=4.50"></script>
+  <script defer src="js/default-students.js?v=4.51"></script>
+  <script defer src="js/supabase-config.js?v=4.52"></script>
+  <script defer src="js/exam-engine.js?v=4.52"></script>
+  <script defer src="js/admin.js?v=4.52"></script>
+  <script defer src="js/app.js?v=4.52"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

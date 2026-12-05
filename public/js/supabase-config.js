@@ -3816,6 +3816,58 @@ class SupabaseSyncManager {
     }
   }
 
+  async clearMonitoringHistory(options = {}) {
+    const rawSub = String(options?.subject || '').trim();
+    const targetSub = !rawSub || rawSub.toUpperCase() === 'ALL' ? null : rawSub;
+    const includeResults = Boolean(options?.includeResults);
+
+    try {
+      const localSessions = this.getLocalStudentSessions();
+      const remaining = targetSub
+        ? localSessions.filter(s => String(s.subject || '').trim().toLowerCase() !== targetSub.toLowerCase())
+        : [];
+      localStorage.setItem('cbt_local_student_sessions', JSON.stringify(remaining));
+    } catch (e) {}
+
+    this._lastSessionsCache = { at: 0, res: null };
+    if (includeResults) {
+      this._lastResultsCache = { at: 0, res: null };
+    }
+
+    if (!this.isProxyUrl()) {
+      let deletedSessions = 0;
+      if (this.client && this.isConnected) {
+        try {
+          let q = this.client.from('cbt_student_sessions').delete();
+          q = targetSub ? q.eq('subject', targetSub) : q.neq('session_key', '__never__');
+          await q;
+        } catch (e) {}
+      }
+      return { ok: true, deletedSessions, deletedResults: 0, localOnly: !this.isConnected };
+    }
+
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return { ok: false, message: 'Server backend belum terhubung.' };
+    try {
+      const hdrs = { 'Content-Type': 'application/json' };
+      if (this._inMemoryAuthToken) hdrs['x-cbt-session'] = this._inMemoryAuthToken;
+      const resp = await fetch(`${proxyUrl}/__cbt-clear-monitoring-history`, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: hdrs,
+        body: JSON.stringify({ subject: targetSub || 'ALL', includeResults })
+      });
+      const data = await resp.json().catch(() => ({ ok: false }));
+      if (!resp.ok && data && !data.ok) {
+        return { ok: false, message: data.message || 'Gagal menghapus riwayat monitoring.' };
+      }
+      return data;
+    } catch (e) {
+      return { ok: false, message: e?.message || 'Gagal menghapus riwayat monitoring.' };
+    }
+  }
+
   async cancelStudentConfirmSession(nisn, subject) {
     this.removeLocalStudentSession(nisn, subject);
     this._lastSessionsCache = { at: 0, res: null };
