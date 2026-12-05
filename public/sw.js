@@ -1,17 +1,17 @@
-// Service Worker untuk PWA & Caching Responsif CBT
-const CACHE_NAME = 'cbt-pwa-v4.55';
+// Service Worker untuk PWA & Caching Responsif + Mode Ujian Offline CBT
+const CACHE_NAME = 'cbt-pwa-v4.56';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/tailwind-built.css',
-  './css/styles.css',
-  './js/default-questions.js',
-  './js/default-teachers.js',
-  './js/default-students.js',
-  './js/supabase-config.js',
-  './js/exam-engine.js',
-  './js/admin.js',
-  './js/app.js',
+  './css/tailwind-built.css?v=4.56',
+  './css/styles.css?v=4.56',
+  './js/default-questions.js?v=3.51',
+  './js/default-teachers.js?v=4.07',
+  './js/default-students.js?v=4.51',
+  './js/supabase-config.js?v=4.56',
+  './js/exam-engine.js?v=4.56',
+  './js/admin.js?v=4.56',
+  './js/app.js?v=4.56',
   './manifest.json',
   './icons/icon.svg',
   './assets/dev-emblem-mf.png'
@@ -19,9 +19,20 @@ const ASSETS_TO_CACHE = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch(err => console.log('Pre-caching assets:', err));
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
+        ASSETS_TO_CACHE.map((assetUrl) =>
+          fetch(new Request(assetUrl, { cache: 'no-cache' }))
+            .then((res) => {
+              if (res && res.ok) {
+                return cache.put(assetUrl, res.clone());
+              }
+              return null;
+            })
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -55,14 +66,24 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetch(event.request).catch(() =>
-      caches.match(event.request, { ignoreSearch: true }).then((res) => {
-        if (res) return res;
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html', { ignoreSearch: true });
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok && (res.type === 'basic' || res.type === 'default')) {
+          const resCopy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, resCopy).catch(() => {});
+          }).catch(() => {});
         }
-        return Response.error();
+        return res;
       })
-    )
+      .catch(() =>
+        caches.match(event.request, { ignoreSearch: true }).then((res) => {
+          if (res) return res;
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html', { ignoreSearch: true });
+          }
+          return Response.error();
+        })
+      )
   );
 });

@@ -195,7 +195,79 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function init() {
+  let _wasOfflineDuringExam = false;
+  let _offlineRecoveryTimer = null;
+
+  function updateExamConnectionUi(detail = {}) {
+    const badge = document.getElementById('examConnectionBadge');
+    const dot = document.getElementById('examConnectionDot');
+    const textEl = document.getElementById('examConnectionText');
+    const banner = document.getElementById('examOfflineBanner');
+    const iconBox = document.getElementById('examOfflineIconBox');
+    const titleEl = document.getElementById('examOfflineBannerTitle');
+    const descEl = document.getElementById('examOfflineBannerDesc');
+
+    const engineOnline = window.examEngine ? window.examEngine.connectionState !== 'offline' : true;
+    const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    const isOffline = detail.state === 'offline' || detail.online === false || !browserOnline || !engineOnline;
+    const isSyncing = !isOffline && detail.state === 'syncing';
+    const savedCount = (typeof detail.savedCount === 'number')
+      ? detail.savedCount
+      : (window.examEngine && typeof window.examEngine.getSavedAnswersCount === 'function' ? window.examEngine.getSavedAnswersCount() : 0);
+
+    if (badge && dot && textEl) {
+      if (isOffline) {
+        badge.className = 'text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse flex-shrink-0';
+        textEl.innerText = 'Mode Offline';
+      } else if (isSyncing) {
+        badge.className = 'text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-blue-500 animate-pulse flex-shrink-0';
+        textEl.innerText = 'Menyinkronkan...';
+      } else {
+        badge.className = 'text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0';
+        textEl.innerText = 'Terhubung';
+      }
+    }
+
+    if (banner && iconBox && titleEl && descEl) {
+      const isExamActive = Boolean(window.examEngine && window.examEngine.isExamActive);
+      if (!isExamActive) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      if (isOffline) {
+        _wasOfflineDuringExam = true;
+        if (_offlineRecoveryTimer) {
+          clearTimeout(_offlineRecoveryTimer);
+          _offlineRecoveryTimer = null;
+        }
+        banner.className = 'rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-amber-900 shadow-xs flex items-start sm:items-center justify-between gap-2.5';
+        iconBox.className = 'w-8 h-8 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center flex-shrink-0 mt-0.5 sm:mt-0';
+        iconBox.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728m-3.536-3.536a4 4 0 010-5.656M6.343 6.343a9 9 0 000 12.728m3.536-3.536a4 4 0 010-5.656M3 3l18 18"/></svg>';
+        titleEl.innerText = 'Koneksi Terputus — Mode Ujian Offline Aktif';
+        descEl.className = 'text-[11px] sm:text-xs text-amber-800 leading-relaxed mt-0.5';
+        descEl.innerHTML = `Jangan me-refresh, menutup, atau meninggalkan halaman ini. Timer tetap berjalan normal dan seluruh jawaban (<span id="examOfflineSavedCount" class="font-bold">${savedCount}</span> soal tersimpan) diamankan otomatis di perangkat untuk dikirim saat sinyal kembali.`;
+      } else if (_wasOfflineDuringExam) {
+        _wasOfflineDuringExam = false;
+        banner.className = 'rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-800 shadow-xs flex items-start sm:items-center justify-between gap-2.5';
+        iconBox.className = 'w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center flex-shrink-0 mt-0.5 sm:mt-0';
+        iconBox.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
+        titleEl.innerText = 'Sinyal Kembali Terhubung';
+        descEl.className = 'text-[11px] sm:text-xs text-emerald-700 leading-relaxed mt-0.5';
+        descEl.innerHTML = `Koneksi pulih dan seluruh jawaban Anda (<span id="examOfflineSavedCount" class="font-bold">${savedCount}</span> soal tersimpan) telah disinkronkan ke server.`;
+        if (_offlineRecoveryTimer) clearTimeout(_offlineRecoveryTimer);
+        _offlineRecoveryTimer = setTimeout(() => {
+          banner.classList.add('hidden');
+          _offlineRecoveryTimer = null;
+        }, 4500);
+      }
+    }
+  }
+
+  async function init() {
     renderConfigInfoOnLogin();
     setupPwaPrompt();
     setupKeyboardShortcuts();
@@ -214,6 +286,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.examEngine && typeof window.examEngine.hydrateQuestionsFromIdb === 'function') {
       window.examEngine.hydrateQuestionsFromIdb().then((hydrated) => {
         if (!hydrated) return;
+        if (window.examEngine.isExamActive && typeof window.examEngine.rehydrateActiveQuestionsFromBank === 'function') {
+          if (window.examEngine.rehydrateActiveQuestionsFromBank() && viewExamRoom && !viewExamRoom.classList.contains('hidden')) {
+            renderExamRoom();
+          }
+        }
         if (viewAdmin && !viewAdmin.classList.contains('hidden')) {
           setupQuestionBankFilters();
           renderAdminQuestionList();
@@ -229,6 +306,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.examEngine.resumeSession(active);
       showView('examRoom');
       renderExamRoom();
+      updateExamConnectionUi();
       return;
     }
 
@@ -246,6 +324,18 @@ document.addEventListener('DOMContentLoaded', () => {
         syncFromCloud(false, { publicOnly: false });
       }
       return;
+    }
+
+    // 2b. Pemulihan cadangan sesi ujian aktif dari IndexedDB jika localStorage terhapus WebView
+    if (window.examEngine && typeof window.examEngine.recoverActiveSessionFromIdb === 'function') {
+      const recovered = await window.examEngine.recoverActiveSessionFromIdb();
+      if (recovered) {
+        window.examEngine.resumeSession(recovered);
+        showView('examRoom');
+        renderExamRoom();
+        updateExamConnectionUi();
+        return;
+      }
     }
 
     if (window.studentManager && typeof window.studentManager.scrubSensitiveDataForStudentMode === 'function') {
@@ -285,8 +375,46 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   window.addEventListener('online', () => {
-    if (window.examEngine && typeof window.examEngine.flushPendingSubmissions === 'function') {
-      window.examEngine.flushPendingSubmissions();
+    if (window.examEngine) {
+      if (window.examEngine.isExamActive) {
+        window.examEngine.setConnectionState('syncing');
+        if (typeof window.examEngine.syncLiveStudentProgress === 'function') {
+          window.examEngine.syncLiveStudentProgress(true);
+        }
+      } else {
+        window.examEngine.setConnectionState('online');
+      }
+      if (typeof window.examEngine.flushPendingSubmissions === 'function') {
+        window.examEngine.flushPendingSubmissions();
+      }
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    if (window.examEngine) {
+      window.examEngine.saveSession(true);
+      window.examEngine.setConnectionState('offline', { reason: 'browser_offline' });
+    } else {
+      updateExamConnectionUi({ online: false, state: 'offline' });
+    }
+  });
+
+  window.addEventListener('cbt-connection-status', (e) => {
+    updateExamConnectionUi((e && e.detail) || {});
+  });
+
+  window.addEventListener('cbt-session-saved', (e) => {
+    const cntEl = document.getElementById('examOfflineSavedCount');
+    if (cntEl && e && e.detail && typeof e.detail.savedCount === 'number') {
+      cntEl.innerText = String(e.detail.savedCount);
+    }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (window.examEngine && window.examEngine.isExamActive && !window.examEngine._isFinishing) {
+      window.examEngine.saveSession(true);
+      e.preventDefault();
+      e.returnValue = '';
     }
   });
 
@@ -1906,6 +2034,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.examEngine.startExam(studentToStart, overrideCfg);
       showView('examRoom');
       renderExamRoom();
+      updateExamConnectionUi();
     });
   }
 
@@ -2218,6 +2347,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (statAnswered) statAnswered.innerText = summary.answered;
     if (statDoubt) statDoubt.innerText = summary.doubt;
     if (statUnanswered) statUnanswered.innerText = summary.unanswered;
+
+    const offlineSavedCountEl = document.getElementById('examOfflineSavedCount');
+    if (offlineSavedCountEl) {
+      offlineSavedCountEl.innerText = String((summary.answered || 0) + (summary.doubt || 0));
+    }
   }
 
   const btnPrev = document.getElementById('btnPrevQuestion');

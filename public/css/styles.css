@@ -2239,3 +2239,18 @@ html.dark .dark\:hover\:text-slate-200:hover {
   }
 }
 
+html.dark #examOfflineBanner.bg-amber-50 {
+  background-color: rgba(120, 53, 15, 0.36) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+  color: #fde68a !important;
+}
+html.dark #examOfflineBanner.bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.36) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #a7f3d0 !important;
+}
+html.dark.theme-horizon #examOfflineBanner.bg-amber-50 {
+  background-color: rgba(120, 53, 15, 0.45) !important;
+  border-color: rgba(239, 199, 148, 0.45) !important;
+  color: #EFC794 !important;
+}

@@ -1,18 +1,20 @@
 {
+  "id": "./",
   "name": "CBT Ujian Sekolah Pro - SMP Negeri 2 Pacet",
   "short_name": "CBT SMPN 2 Pacet",
   "description": "Aplikasi Ujian CBT Responsif untuk Laptop, Chromebook, Tab, dan HP",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f8fafc",
-  "theme_color": "#2563eb",
+  "background_color": "#eef2f6",
+  "theme_color": "#0b1f3a",
   "icons": [
     {
       "src": "icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

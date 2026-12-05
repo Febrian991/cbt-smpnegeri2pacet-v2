@@ -3292,6 +3292,15 @@ class SupabaseSyncManager {
     this.saveLocalStudentSession(enriched);
     this._lastSessionsCache = { at: 0, res: null };
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        success: !this.isCloudConfigured(),
+        localOnly: true,
+        networkError: Boolean(this.isCloudConfigured()),
+        message: 'Perangkat sedang offline.'
+      };
+    }
+
     if (!this.client || !this.isConnected) return { success: true, localOnly: true };
 
     const statusRank = this._getSessionStatusRank(enriched.status);
@@ -3329,6 +3338,8 @@ class SupabaseSyncManager {
         if (!error) return { success: true };
         if (this.isMissingSessionTableError(error)) {
           this.sessionTableMissing = true;
+        } else if (this.isNetworkLikeError && this.isNetworkLikeError(error)) {
+          return { success: false, networkError: true, message: error.message || 'Gangguan jaringan.' };
         }
       }
 
@@ -3359,9 +3370,17 @@ class SupabaseSyncManager {
           raw_data: enriched
         }]);
 
-      return { success: !fbErr };
+      return {
+        success: !fbErr,
+        networkError: Boolean(fbErr && (!this.isNetworkLikeError || this.isNetworkLikeError(fbErr))),
+        message: fbErr ? fbErr.message : undefined
+      };
     } catch (err) {
-      return { success: false, message: err.message };
+      return {
+        success: false,
+        networkError: Boolean(!this.isCloudRestrictionError || !this.isCloudRestrictionError(err)),
+        message: err && err.message ? err.message : 'Gagal mengirim status sesi.'
+      };
     } finally {
       if ((this._inflightSessionHeartbeats.get(sessionKey) || 0) <= statusRank) {
         this._inflightSessionHeartbeats.delete(sessionKey);

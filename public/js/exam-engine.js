@@ -350,9 +350,42 @@ class ExamEngine {
     this._lastFocusViolationAt = 0;
     this.fontScaleLevel = 1;
     this.fontScales = ['0.9rem', '1rem', '1.18rem'];
+    this.connectionState = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'offline' : 'online';
+    this.lastSuccessfulSyncAt = 0;
+    this._needsProgressSync = false;
+    this._lastIdbSessionSaveAt = 0;
+    this._pendingSyncTimer = null;
 
     this.audioCtx = null;
     this.initSecurity();
+    this.startPendingSyncWorker();
+    this.hydratePendingSubmissionsFromIdb();
+  }
+
+  getSavedAnswersCount() {
+    try {
+      const summary = this.getAnswerSummary();
+      return (summary.answered || 0) + (summary.doubt || 0);
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  setConnectionState(state, detail = {}) {
+    const normalized = state === 'offline' || state === 'syncing' ? state : 'online';
+    this.connectionState = normalized;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('cbt-connection-status', {
+        detail: {
+          online: normalized !== 'offline',
+          state: normalized,
+          savedCount: this.getSavedAnswersCount(),
+          pendingCount: this.getPendingSubmissions().length,
+          lastSyncAt: this.lastSuccessfulSyncAt,
+          ...detail
+        }
+      }));
+    }
   }
 
   isPrivilegedStaffMode() {
@@ -1442,56 +1475,112 @@ class ExamEngine {
     return this.getQuestionsForExam(activeCfg.subject, activeCfg.targetClass, activeCfg.questionCategory || 'ALL').questions;
   }
 
+  _validateAndNormalizeSessionData(data) {
+    if (!data || !data.isExamActive || !data.student || !data.student.nisn) return null;
+    const now = Date.now();
+    let tampered = false;
+    const durationSec = Number(data.durationSeconds || ((data.activeExamConfig?.durationMinutes || this.config.durationMinutes || 80) * 60));
+    const startedAtMs = Number(data.startedAtMs || Date.parse(data.startedAtIso || '') || now);
+    const deadlineMs = Number(data.deadlineEpochMs || (startedAtMs + durationSec * 1000));
+    const lastTickMs = Number(data.lastTickEpochMs || now);
+
+    const expectedSig = _computeSessionSig({
+      ...data,
+      startedAtMs,
+      durationSeconds: durationSec,
+      deadlineEpochMs: deadlineMs
+    });
+
+    if (!data.sessionSig || data.sessionSig !== expectedSig) {
+      tampered = true;
+    }
+
+    const wallRemaining = Math.max(0, Math.ceil((deadlineMs - now) / 1000));
+    const storedRem = Math.max(0, Number(data.remainingSeconds || 0));
+
+    if (storedRem > wallRemaining + 5 || storedRem > durationSec || lastTickMs > now + 10000) {
+      tampered = true;
+    }
+
+    const clampedRem = Math.min(storedRem, wallRemaining, durationSec);
+    if (clampedRem > 0 || wallRemaining <= 0) {
+      return {
+        ...data,
+        startedAtMs,
+        durationSeconds: durationSec,
+        deadlineEpochMs: deadlineMs,
+        lastTickEpochMs: now,
+        remainingSeconds: clampedRem,
+        _tampered: tampered,
+        _expired: clampedRem <= 0
+      };
+    }
+    return null;
+  }
+
   checkActiveSession() {
     const session = localStorage.getItem('cbt_active_session');
     if (session) {
       try {
         const data = JSON.parse(session);
-        if (data && data.isExamActive && data.student && data.student.nisn) {
-          const now = Date.now();
-          let tampered = false;
-          const durationSec = Number(data.durationSeconds || ((data.activeExamConfig?.durationMinutes || this.config.durationMinutes || 80) * 60));
-          const startedAtMs = Number(data.startedAtMs || Date.parse(data.startedAtIso || '') || now);
-          const deadlineMs = Number(data.deadlineEpochMs || (startedAtMs + durationSec * 1000));
-          const lastTickMs = Number(data.lastTickEpochMs || now);
-
-          const expectedSig = _computeSessionSig({
-            ...data,
-            startedAtMs,
-            durationSeconds: durationSec,
-            deadlineEpochMs: deadlineMs
-          });
-
-          if (!data.sessionSig || data.sessionSig !== expectedSig) {
-            tampered = true;
-          }
-
-          const wallRemaining = Math.max(0, Math.ceil((deadlineMs - now) / 1000));
-          const storedRem = Math.max(0, Number(data.remainingSeconds || 0));
-
-          if (storedRem > wallRemaining + 5 || storedRem > durationSec || lastTickMs > now + 10000) {
-            tampered = true;
-          }
-
-          const clampedRem = Math.min(storedRem, wallRemaining, durationSec);
-          if (clampedRem > 0 || wallRemaining <= 0) {
-            return {
-              ...data,
-              startedAtMs,
-              durationSeconds: durationSec,
-              deadlineEpochMs: deadlineMs,
-              lastTickEpochMs: now,
-              remainingSeconds: clampedRem,
-              _tampered: tampered,
-              _expired: clampedRem <= 0
-            };
-          }
-        }
+        const validated = this._validateAndNormalizeSessionData(data);
+        if (validated) return validated;
       } catch (e) {
         console.error(e);
       }
     }
     return null;
+  }
+
+  async recoverActiveSessionFromIdb() {
+    if (typeof indexedDB === 'undefined') return null;
+    try {
+      const backup = await _idbGetValue('cbt_active_session_backup');
+      if (!backup || typeof backup !== 'object') return null;
+      const validated = this._validateAndNormalizeSessionData(backup);
+      if (validated) {
+        try {
+          localStorage.setItem('cbt_active_session', JSON.stringify(backup));
+        } catch (e) {}
+        return validated;
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  rehydrateActiveQuestionsFromBank() {
+    if (!this.isExamActive || !Array.isArray(this.activeQuestions) || this.activeQuestions.length === 0) return false;
+    const bank = Array.isArray(this.questions) ? this.questions : [];
+    if (bank.length === 0) return false;
+
+    const bankById = new Map(bank.filter(q => q && q.id !== undefined).map(q => [String(q.id), q]));
+    let changed = false;
+    const isStaff = this.isPrivilegedStaffMode();
+
+    const updated = this.activeQuestions.map((curQ) => {
+      if (!curQ || curQ.id === undefined) return curQ;
+      const fresh = bankById.get(String(curQ.id));
+      if (!fresh) return curQ;
+      const resolvedFresh = isStaff ? fresh : this.stripQuestionKeys(fresh);
+      const merged = { ...resolvedFresh };
+      if (!merged.passageText && curQ.passageText) merged.passageText = curQ.passageText;
+      if (!merged.passageTitle && curQ.passageTitle) merged.passageTitle = curQ.passageTitle;
+      if (!merged.passageTable && curQ.passageTable) merged.passageTable = curQ.passageTable;
+      if (!merged.passageChart && curQ.passageChart) merged.passageChart = curQ.passageChart;
+      if (!merged.passageImage && curQ.passageImage) merged.passageImage = curQ.passageImage;
+      if (!merged.passageGroupId && curQ.passageGroupId) merged.passageGroupId = curQ.passageGroupId;
+      if (merged.image !== curQ.image || merged.passageImage !== curQ.passageImage || merged.optionTables !== curQ.optionTables) {
+        changed = true;
+      }
+      return merged;
+    });
+
+    if (changed) {
+      this.activeQuestions = updated;
+    }
+    return changed;
   }
 
   async acquireScreenLock() {
@@ -1513,34 +1602,53 @@ class ExamEngine {
     } catch (e) {}
   }
 
-  syncLiveStudentProgress(force = false) {
+  async syncLiveStudentProgress(force = false) {
     if (this._isFinishing || !this.isExamActive || !this.student || typeof window === 'undefined' || !window.supabaseSync) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this._needsProgressSync = true;
+      this.setConnectionState('offline', { reason: 'browser_offline' });
+      return;
+    }
     const now = Date.now();
     if (!force && now - this.lastHeartbeatAt < 4000) return;
     this.lastHeartbeatAt = now;
 
     const activeCfg = this.getActiveExamConfig();
     const summary = this.getAnswerSummary();
-    window.supabaseSync.upsertStudentSession({
-      nisn: this.student.nisn,
-      name: this.student.name,
-      class: this.student.class,
-      examRoom: this.student.examRoom || '',
-      subject: activeCfg.subject,
-      status: 'in_progress',
-      attemptNumber: this.attemptNumber || 1,
-      answeredCount: summary.answered + summary.doubt,
-      totalQuestions: summary.total,
-      remainingSeconds: this.remainingSeconds,
-      cheatCount: this.cheatCount,
-      lastViolationReason: this.lastViolationReason || null,
-      lastViolationAt: this.lastViolationAt || null,
-      cheatLogs: this.cheatLogs || [],
-      deviceId: this.getDeviceId(),
-      startedAt: this.startedAtIso || new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
+    try {
+      const res = await window.supabaseSync.upsertStudentSession({
+        nisn: this.student.nisn,
+        name: this.student.name,
+        class: this.student.class,
+        examRoom: this.student.examRoom || '',
+        subject: activeCfg.subject,
+        status: 'in_progress',
+        attemptNumber: this.attemptNumber || 1,
+        answeredCount: summary.answered + summary.doubt,
+        totalQuestions: summary.total,
+        remainingSeconds: this.remainingSeconds,
+        cheatCount: this.cheatCount,
+        lastViolationReason: this.lastViolationReason || null,
+        lastViolationAt: this.lastViolationAt || null,
+        cheatLogs: this.cheatLogs || [],
+        deviceId: this.getDeviceId(),
+        startedAt: this.startedAtIso || new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+
+      const isCloudCfg = typeof window.supabaseSync.isCloudConfigured === 'function' && window.supabaseSync.isCloudConfigured();
+      if (res && res.success && !(res.localOnly && isCloudCfg)) {
+        this._needsProgressSync = false;
+        this.lastSuccessfulSyncAt = Date.now();
+        this.setConnectionState('online', { synced: true });
+      } else if (res && (res.networkError || (res.localOnly && isCloudCfg) || !res.success)) {
+        this._needsProgressSync = true;
+        this.setConnectionState('offline', { reason: res.message || 'network_error' });
+      }
+    } catch (e) {
+      this._needsProgressSync = true;
+      this.setConnectionState('offline', { reason: e && e.message ? e.message : 'network_error' });
+    }
   }
 
   startExam(studentData, examOverride = null) {
@@ -1597,7 +1705,7 @@ class ExamEngine {
     });
 
     this.acquireScreenLock();
-    this.saveSession();
+    this.saveSession(true);
     this.syncLiveStudentProgress(true);
     this.startTimer();
   }
@@ -1647,7 +1755,7 @@ class ExamEngine {
     }
 
     this.acquireScreenLock();
-    this.saveSession();
+    this.saveSession(true);
     this.syncLiveStudentProgress(true);
 
     if (sessionData._tampered) {
@@ -1670,8 +1778,9 @@ class ExamEngine {
     this.startTimer();
   }
 
-  saveSession() {
+  saveSession(forceIdb = false) {
     if (!this.isExamActive) return;
+    const now = Date.now();
     const basePayload = {
       student: this.student,
       activeExamConfig: this.activeExamConfig,
@@ -1680,7 +1789,7 @@ class ExamEngine {
       startedAtMs: this.startedAtMs,
       durationSeconds: this.durationSeconds,
       deadlineEpochMs: this.deadlineEpochMs,
-      lastTickEpochMs: this.lastTickEpochMs || Date.now(),
+      lastTickEpochMs: this.lastTickEpochMs || now,
       deviceId: this.getDeviceId(),
       answers: this.answers,
       currentQuestionIndex: this.currentQuestionIndex,
@@ -1701,16 +1810,33 @@ class ExamEngine {
         localStorage.setItem('cbt_active_session', serialized);
       } catch (e2) {}
     }
+
+    if (forceIdb || now - this._lastIdbSessionSaveAt >= 4000) {
+      this._lastIdbSessionSaveAt = now;
+      _idbPutValue('cbt_active_session_backup', basePayload);
+    }
+
+    if (forceIdb && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('cbt-session-saved', {
+        detail: {
+          savedAt: now,
+          savedCount: this.getSavedAnswersCount(),
+          online: this.connectionState !== 'offline'
+        }
+      }));
+    }
   }
 
   clearSession() {
     this.isExamActive = false;
+    this._needsProgressSync = false;
     this.activeQuestions = null;
     this.activeExamConfig = null;
     this.releaseScreenLock();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.timerInterval = null;
     localStorage.removeItem('cbt_active_session');
+    _idbDeleteValue('cbt_active_session_backup');
     _clearKvSeal();
     if (!this.isPrivilegedStaffMode()) {
       _questionKeyVault.clear();
@@ -1737,11 +1863,11 @@ class ExamEngine {
 
       if (this.remainingSeconds > 0) {
         if (this.remainingSeconds % 5 === 0) {
-          this.saveSession();
+          this.saveSession(false);
         }
         const hbInterval = this._heartbeatIntervalSec || 30;
         const hbOffset = this._heartbeatPhaseOffset || 0;
-        if ((this.remainingSeconds + hbOffset) % hbInterval === 0) {
+        if ((this.remainingSeconds + hbOffset) % hbInterval === 0 || (this._needsProgressSync && this.remainingSeconds % 10 === 0 && (typeof navigator === 'undefined' || navigator.onLine !== false))) {
           this.syncLiveStudentProgress(true);
         }
         window.dispatchEvent(new CustomEvent('cbt-timer-tick', {
@@ -1778,7 +1904,7 @@ class ExamEngine {
       this.answers[q.id] = { answer: null, doubt: false };
     }
     this.answers[q.id].answer = optionKey;
-    this.saveSession();
+    this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
 
@@ -1801,7 +1927,7 @@ class ExamEngine {
       currentArr.push(optionKey);
       currentArr.sort();
     }
-    this.saveSession();
+    this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
 
@@ -1817,7 +1943,7 @@ class ExamEngine {
     }
 
     this.answers[q.id].answer[statementId] = value;
-    this.saveSession();
+    this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
 
@@ -1829,7 +1955,7 @@ class ExamEngine {
       this.answers[q.id] = { answer: null, doubt: false };
     }
     this.answers[q.id].doubt = !this.answers[q.id].doubt;
-    this.saveSession();
+    this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
 
@@ -1837,7 +1963,7 @@ class ExamEngine {
     const activeQs = this.getExamQuestions();
     if (index >= 0 && index < activeQs.length) {
       this.currentQuestionIndex = index;
-      this.saveSession();
+      this.saveSession(true);
     }
   }
 
@@ -1845,7 +1971,7 @@ class ExamEngine {
     const activeQs = this.getExamQuestions();
     if (this.currentQuestionIndex < activeQs.length - 1) {
       this.currentQuestionIndex++;
-      this.saveSession();
+      this.saveSession(true);
       return true;
     }
     return false;
@@ -1854,7 +1980,7 @@ class ExamEngine {
   prevQuestion() {
     if (this.currentQuestionIndex > 0) {
       this.currentQuestionIndex--;
-      this.saveSession();
+      this.saveSession(true);
       return true;
     }
     return false;
@@ -2114,7 +2240,7 @@ class ExamEngine {
     window.addEventListener('pagehide', () => {
       if (this.isExamActive) {
         cancelPendingBlurCheck();
-        this.saveSession();
+        this.saveSession(true);
         this.syncLiveStudentProgress(true);
         triggerScreenshotOrFocusViolation(
           'Layar soal dikunci karena halaman ujian ditinggalkan.',
@@ -2244,10 +2370,46 @@ class ExamEngine {
       const clean = Array.isArray(list) ? list : [];
       if (clean.length === 0) {
         localStorage.removeItem(_CBT_PENDING_SUBMISSIONS_KEY);
+        _idbDeleteValue('cbt_pending_submissions_backup');
       } else {
         localStorage.setItem(_CBT_PENDING_SUBMISSIONS_KEY, JSON.stringify(clean));
+        _idbPutValue('cbt_pending_submissions_backup', clean);
       }
     } catch (e) {}
+  }
+
+  async hydratePendingSubmissionsFromIdb() {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const idbList = await _idbGetValue('cbt_pending_submissions_backup');
+      if (!Array.isArray(idbList) || idbList.length === 0) return;
+      const localList = this.getPendingSubmissions();
+      const map = new Map();
+      [...idbList, ...localList].forEach(item => {
+        if (item && item.payload && item.payload.id) {
+          map.set(String(item.payload.id), item);
+        }
+      });
+      const merged = Array.from(map.values());
+      if (merged.length > localList.length) {
+        this.savePendingSubmissions(merged);
+      }
+      if (merged.length > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        setTimeout(() => { this.flushPendingSubmissions(); }, 1000);
+      }
+    } catch (e) {}
+  }
+
+  startPendingSyncWorker() {
+    if (typeof window === 'undefined' || this._pendingSyncTimer) return;
+    this._pendingSyncTimer = setInterval(() => {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (this.getPendingSubmissions().length > 0) {
+          this.flushPendingSubmissions();
+        }
+      } catch (e) {}
+    }, 12000);
   }
 
   enqueuePendingSubmission(payload, receiptMeta = {}) {
