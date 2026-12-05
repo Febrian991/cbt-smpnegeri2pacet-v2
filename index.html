@@ -1228,6 +1228,8 @@
               <option value="ACTIVE">Sedang Login / Mengerjakan / Selesai</option>
               <option value="logged_in">Hanya Sedang Login</option>
               <option value="in_progress">Hanya Sedang Mengerjakan</option>
+              <option value="disconnected">🔌 Terputus / Offline</option>
+              <option value="expired">⏰ Waktu Habis (Belum Submit)</option>
               <option value="completed">Hanya Sudah Selesai</option>
               <option value="not_logged_in">Belum Login</option>
               <option value="ALL">Semua Siswa</option>
@@ -1236,6 +1238,13 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <span id="monRealtimeBadge" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>Live</span>
+            </span>
+            <button id="btnCleanupStaleSessions" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer flex items-center gap-1" title="Sinkronkan sesi yang sudah selesai atau bersihkan sesi kedaluwarsa">
+              <span>🧹 Bersihkan Sesi Kedaluwarsa</span>
+            </button>
             <button id="btnRefreshMonitoring" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer flex items-center gap-1.5">
               <span>🔄 Refresh Pantauan</span>
             </button>
@@ -5073,11 +5082,11 @@
   <!-- ======================== SCRIPTS (DEFERRED PARALLEL DOWNLOAD) ======================== -->
   <script defer src="js/default-questions.js?v=3.51"></script>
   <script defer src="js/default-teachers.js?v=4.07"></script>
-  <script defer src="js/default-students.js?v=4.45"></script>
-  <script defer src="js/supabase-config.js?v=4.45"></script>
-  <script defer src="js/exam-engine.js?v=4.45"></script>
-  <script defer src="js/admin.js?v=4.45"></script>
-  <script defer src="js/app.js?v=4.45"></script>
+  <script defer src="js/default-students.js?v=4.50"></script>
+  <script defer src="js/supabase-config.js?v=4.50"></script>
+  <script defer src="js/exam-engine.js?v=4.50"></script>
+  <script defer src="js/admin.js?v=4.50"></script>
+  <script defer src="js/app.js?v=4.50"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

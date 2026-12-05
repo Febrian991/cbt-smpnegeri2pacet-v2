@@ -1,5 +1,5 @@
 // Service Worker untuk PWA & Caching Responsif CBT
-const CACHE_NAME = 'cbt-pwa-v4.45';
+const CACHE_NAME = 'cbt-pwa-v4.50';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

@@ -1517,7 +1517,7 @@ class ExamEngine {
     if (this._isFinishing || !this.isExamActive || !this.student || typeof window === 'undefined' || !window.supabaseSync) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const now = Date.now();
-    if (!force && now - this.lastHeartbeatAt < 20000) return;
+    if (!force && now - this.lastHeartbeatAt < 4000) return;
     this.lastHeartbeatAt = now;
 
     const activeCfg = this.getActiveExamConfig();
@@ -1548,7 +1548,7 @@ class ExamEngine {
     this._cheatLimitReached = false;
     this._lastScreenshotKeyAt = 0;
     this._lastFocusViolationAt = 0;
-    this._heartbeatIntervalSec = 40 + Math.floor(Math.random() * 10);
+    this._heartbeatIntervalSec = 15 + Math.floor(Math.random() * 5);
     this._heartbeatPhaseOffset = Math.floor(Math.random() * this._heartbeatIntervalSec);
     this.student = studentData;
     this.activeExamConfig = examOverride ? { ...examOverride } : (studentData && studentData.examConfig ? { ...studentData.examConfig } : null);
@@ -1607,7 +1607,7 @@ class ExamEngine {
     this._cheatLimitReached = false;
     this._lastScreenshotKeyAt = 0;
     this._lastFocusViolationAt = 0;
-    this._heartbeatIntervalSec = 40 + Math.floor(Math.random() * 10);
+    this._heartbeatIntervalSec = 15 + Math.floor(Math.random() * 5);
     this._heartbeatPhaseOffset = Math.floor(Math.random() * this._heartbeatIntervalSec);
     _unsealKvFromSession();
     this.student = sessionData.student;
@@ -1779,6 +1779,7 @@ class ExamEngine {
     }
     this.answers[q.id].answer = optionKey;
     this.saveSession();
+    this.syncLiveStudentProgress(false);
   }
 
   toggleMultipleAnswer(optionKey) {
@@ -1801,6 +1802,7 @@ class ExamEngine {
       currentArr.sort();
     }
     this.saveSession();
+    this.syncLiveStudentProgress(false);
   }
 
   selectTrueFalseAnswer(statementId, value) {
@@ -1816,6 +1818,7 @@ class ExamEngine {
 
     this.answers[q.id].answer[statementId] = value;
     this.saveSession();
+    this.syncLiveStudentProgress(false);
   }
 
   toggleDoubt() {
@@ -1827,6 +1830,7 @@ class ExamEngine {
     }
     this.answers[q.id].doubt = !this.answers[q.id].doubt;
     this.saveSession();
+    this.syncLiveStudentProgress(false);
   }
 
   goToQuestion(index) {
@@ -2073,6 +2077,7 @@ class ExamEngine {
     window.addEventListener('pagehide', () => {
       if (this.isExamActive) {
         this.saveSession();
+        this.syncLiveStudentProgress(true);
         triggerScreenshotOrFocusViolation(
           'Layar soal dikunci karena halaman ujian ditinggalkan.',
           'Terdeteksi meninggalkan halaman ujian (pagehide)!',

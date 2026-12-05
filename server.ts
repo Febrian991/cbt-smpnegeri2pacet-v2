@@ -6,6 +6,11 @@ import zlib from 'node:zlib';
 import { createClient } from '@supabase/supabase-js';
 import supabaseProxyHandler from './api/supabase-proxy.js';
 import hfBackupHandler from './api/hf-backup.js';
+import {
+  hasPgDatabase,
+  resolveVerifiedSessionFromHeaders,
+  refreshVerifiedStaffAccount,
+} from './api/pg-backend.js';
 import type {
   BootstrapPayload,
   ExamConfig,
@@ -80,8 +85,43 @@ function resultSignature(r: ExamResult): string {
   return `${r.student_nisn}__${r.subject}__${r.completed_at}`;
 }
 
+async function requireExpressStaffRole(
+  req: express.Request,
+  res: express.Response,
+  allowedRoles: Array<'admin' | 'guru'>
+): Promise<{ role: string; actorId: string } | null> {
+  const { session } = await resolveVerifiedSessionFromHeaders(
+    req.headers as Record<string, string | string[] | undefined>
+  );
+  if (!session) {
+    res.status(401).json({ error: 'Autentikasi diperlukan.' });
+    return null;
+  }
+  let verifiedRole = session.role;
+  if (hasPgDatabase()) {
+    const staff = await refreshVerifiedStaffAccount(session);
+    if (!staff) {
+      res.status(403).json({ error: 'Sesi staf tidak valid atau tidak terdaftar.' });
+      return null;
+    }
+    verifiedRole = staff.role;
+  }
+  if (!allowedRoles.includes(verifiedRole as 'admin' | 'guru')) {
+    res.status(403).json({ error: 'Hak akses tidak mencukupi.' });
+    return null;
+  }
+  return { role: verifiedRole, actorId: session.actorId };
+}
+
 async function startServer() {
   const app = express();
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
   app.all('/api/supabase-proxy*', (req, res) => {
     void supabaseProxyHandler(req, res);
   });
@@ -97,11 +137,23 @@ async function startServer() {
     });
   });
 
-  app.get('/api/bootstrap', async (_req, res) => {
+  app.get('/api/bootstrap', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin', 'guru']);
+    if (!actor) return;
     try {
       const store = await ensureStore();
+      const safeTeachers =
+        actor.role === 'admin'
+          ? store.teachers
+          : store.teachers.map(({ pin: _pin, ...rest }) => rest as Teacher);
+      const safeStudents =
+        actor.role === 'admin'
+          ? store.students
+          : store.students.map(({ password: _password, ...rest }) => rest as Student);
       const payload: BootstrapPayload = {
         ...store,
+        teachers: safeTeachers,
+        students: safeStudents,
         supabaseConfigured: Boolean(getSupabaseClient()),
       };
       res.json(payload);
@@ -111,6 +163,8 @@ async function startServer() {
   });
 
   app.put('/api/config', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin']);
+    if (!actor) return;
     try {
       const store = await ensureStore();
       store.config = req.body as ExamConfig;
@@ -122,6 +176,8 @@ async function startServer() {
   });
 
   app.put('/api/questions', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin', 'guru']);
+    if (!actor) return;
     try {
       const store = await ensureStore();
       store.questions = Array.isArray(req.body) ? (req.body as Question[]) : store.questions;
@@ -133,6 +189,8 @@ async function startServer() {
   });
 
   app.put('/api/students', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin']);
+    if (!actor) return;
     try {
       const store = await ensureStore();
       store.students = Array.isArray(req.body) ? (req.body as Student[]) : store.students;
@@ -144,6 +202,8 @@ async function startServer() {
   });
 
   app.put('/api/teachers', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin']);
+    if (!actor) return;
     try {
       const store = await ensureStore();
       store.teachers = Array.isArray(req.body) ? (req.body as Teacher[]) : store.teachers;
@@ -155,6 +215,8 @@ async function startServer() {
   });
 
   app.post('/api/results', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin', 'guru']);
+    if (!actor) return;
     try {
       const store = await ensureStore();
       const entry = req.body as ExamResult;
@@ -199,6 +261,8 @@ async function startServer() {
   });
 
   app.delete('/api/results', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin', 'guru']);
+    if (!actor) return;
     try {
       const subject = typeof req.query.subject === 'string' ? req.query.subject : 'ALL';
       const store = await ensureStore();
@@ -224,7 +288,9 @@ async function startServer() {
     }
   });
 
-  app.post('/api/supabase/sync', async (_req, res) => {
+  app.post('/api/supabase/sync', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin', 'guru']);
+    if (!actor) return;
     const supabase = getSupabaseClient();
     const store = await ensureStore();
 
@@ -302,7 +368,9 @@ async function startServer() {
     }
   });
 
-  app.get('/api/supabase/schema', (_req, res) => {
+  app.get('/api/supabase/schema', async (req, res) => {
+    const actor = await requireExpressStaffRole(req, res, ['admin']);
+    if (!actor) return;
     res.type('text/plain').send(SUPABASE_SCHEMA_SQL);
   });
 

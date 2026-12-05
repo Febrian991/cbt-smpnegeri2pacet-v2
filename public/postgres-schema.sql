@@ -1,7 +1,7 @@
 -- =========================================================================
 -- SKRIP SQL POSTGRESQL STANDALONE (v15 - v18): APLIKASI CBT UJIAN SEKOLAH (VPSMurah / PostgreSQL)
 -- Otomatis dijalankan oleh backend /api/supabase-proxy saat DATABASE_URL aktif, atau jalankan manual di PostgreSQL.
--- Versi v3.38: Penyimpanan Soal Per-Baris, Realtime, + Keamanan Kunci & Privasi
+-- Versi v4.50: Penguatan Keamanan RLS, Anti-Fuzzy Auth, Batas Percobaan Server & Trigger Realtime LISTEN/NOTIFY
 -- =========================================================================
 
 CREATE TABLE IF NOT EXISTS cbt_exam_results (
@@ -27,15 +27,10 @@ ALTER TABLE cbt_exam_results ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cbt_exam_results' AND policyname = 'Allow public insert to exam results') THEN
-    CREATE POLICY "Allow public insert to exam results" ON cbt_exam_results FOR INSERT WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cbt_exam_results' AND policyname = 'Allow public select on exam results') THEN
-    CREATE POLICY "Allow public select on exam results" ON cbt_exam_results FOR SELECT USING (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cbt_exam_results' AND policyname = 'Allow public delete on exam results') THEN
-    CREATE POLICY "Allow public delete on exam results" ON cbt_exam_results FOR DELETE USING (true);
-  END IF;
+  DROP POLICY IF EXISTS "Allow public insert to exam results" ON cbt_exam_results;
+  DROP POLICY IF EXISTS "Allow public select on exam results" ON cbt_exam_results;
+  DROP POLICY IF EXISTS "Allow public delete on exam results" ON cbt_exam_results;
+  BEGIN EXECUTE 'REVOKE ALL ON TABLE cbt_exam_results FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_cbt_exam_results_nisn_subject ON cbt_exam_results(student_nisn, subject);
@@ -53,9 +48,8 @@ ALTER TABLE cbt_school_state ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cbt_school_state' AND policyname = 'Allow public all on school state') THEN
-    CREATE POLICY "Allow public all on school state" ON cbt_school_state FOR ALL USING (true) WITH CHECK (true);
-  END IF;
+  DROP POLICY IF EXISTS "Allow public all on school state" ON cbt_school_state;
+  BEGIN EXECUTE 'REVOKE ALL ON TABLE cbt_school_state FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
 END $$;
 
 -- Tabel pemantauan status login, sedang mengerjakan & selesai siswa secara real-time
@@ -86,9 +80,8 @@ CREATE INDEX IF NOT EXISTS idx_cbt_student_sessions_nisn ON cbt_student_sessions
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cbt_student_sessions' AND policyname = 'Allow public all on student sessions') THEN
-    CREATE POLICY "Allow public all on student sessions" ON cbt_student_sessions FOR ALL USING (true) WITH CHECK (true);
-  END IF;
+  DROP POLICY IF EXISTS "Allow public all on student sessions" ON cbt_student_sessions;
+  BEGIN EXECUTE 'REVOKE ALL ON TABLE cbt_student_sessions FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
 END $$;
 
 -- Tabel penyimpanan soal per-baris (1 baris = 1 butir soal, agar banyak guru bisa input serentak tanpa saling menimpa)
@@ -109,9 +102,8 @@ ALTER TABLE cbt_questions ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cbt_questions' AND policyname = 'Allow public all on questions') THEN
-    CREATE POLICY "Allow public all on questions" ON cbt_questions FOR ALL USING (true) WITH CHECK (true);
-  END IF;
+  DROP POLICY IF EXISTS "Allow public all on questions" ON cbt_questions;
+  BEGIN EXECUTE 'REVOKE ALL ON TABLE cbt_questions FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
 END $$;
 
 -- =========================================================================
@@ -350,7 +342,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- Helper Internal: Verifikasi Kredensial Guru / Admin dari cbt_school_state
+-- Helper Internal: Verifikasi Kredensial Guru / Admin dari cbt_school_state (Exact Match — tanpa LIKE wildcard)
 CREATE OR REPLACE FUNCTION cbt_verify_teacher_pin_internal(p_identifier TEXT, p_pin TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -363,7 +355,6 @@ DECLARE
   v_teachers JSONB;
   v_cfg JSONB;
   v_cfg_pin TEXT := '';
-  v_elem JSONB;
   v_found JSONB := NULL;
   v_is_admin BOOLEAN := false;
 BEGIN
@@ -388,7 +379,7 @@ BEGIN
     v_cfg_pin := BTRIM(COALESCE(v_cfg->>'adminPin', ''));
   END IF;
 
-  -- Prioritaskan kecocokan identifier + PIN di seluruh daftar akun (termasuk Guru & Pengawas NIP kembar)
+  -- Prioritaskan kecocokan exact identifier + PIN di seluruh daftar akun (termasuk Guru & Pengawas NIP kembar)
   SELECT t INTO v_found
   FROM jsonb_array_elements(v_teachers) t
   WHERE LOWER(BTRIM(COALESCE(t->>'nip', ''))) = v_id
@@ -411,26 +402,7 @@ BEGIN
     LIMIT 1;
   END IF;
 
-  IF v_found IS NULL AND LENGTH(v_id) >= 3 THEN
-    SELECT t INTO v_found
-    FROM jsonb_array_elements(v_teachers) t
-    WHERE LOWER(COALESCE(t->>'name', '')) LIKE '%' || v_id || '%'
-      AND BTRIM(COALESCE(t->>'pin', '')) = v_pin
-    LIMIT 1;
-  END IF;
-
-  IF v_found IS NULL AND (
-    v_id IN ('admin', 'proktor', 'superadmin', '198501012010011001')
-    OR (
-      (v_id LIKE '%admin%' OR v_id LIKE '%proktor%')
-      AND NOT EXISTS (
-        SELECT 1 FROM jsonb_array_elements(v_teachers) t
-        WHERE LOWER(BTRIM(COALESCE(t->>'nip', ''))) = v_id
-           OR LOWER(BTRIM(COALESCE(t->>'id', ''))) = v_id
-           OR LOWER(BTRIM(COALESCE(t->>'name', ''))) = v_id
-      )
-    )
-  ) THEN
+  IF v_found IS NULL AND v_id IN ('admin', 'proktor', 'superadmin', '198501012010011001') THEN
     SELECT t INTO v_found
     FROM jsonb_array_elements(v_teachers) t
     WHERE (t->>'role' = 'admin' OR t->>'id' = 'admin')
@@ -438,14 +410,13 @@ BEGIN
     v_is_admin := true;
   END IF;
 
-  -- Fallback: cek apakah identifier memang terdaftar (untuk pesan PIN salah)
+  -- Fallback: cek apakah exact identifier terdaftar (untuk pesan PIN salah)
   IF v_found IS NULL THEN
     SELECT t INTO v_found
     FROM jsonb_array_elements(v_teachers) t
     WHERE LOWER(BTRIM(COALESCE(t->>'nip', ''))) = v_id
        OR LOWER(BTRIM(COALESCE(t->>'id', ''))) = v_id
        OR LOWER(BTRIM(COALESCE(t->>'name', ''))) = v_id
-       OR (LENGTH(v_id) >= 3 AND LOWER(COALESCE(t->>'name', '')) LIKE '%' || v_id || '%')
     LIMIT 1;
   END IF;
 
@@ -458,14 +429,14 @@ BEGIN
   END IF;
 
   IF v_pin = BTRIM(COALESCE(v_found->>'pin', '')) OR (v_is_admin AND v_cfg_pin <> '' AND v_pin = v_cfg_pin) THEN
-    RETURN jsonb_build_object('valid', true, 'teacher', v_found);
+    RETURN jsonb_build_object('valid', true, 'teacher', (v_found - 'pin'));
   END IF;
 
   RETURN jsonb_build_object('valid', false, 'message', 'PIN / Kata Sandi salah!');
 END;
 $$;
 
--- RPC 1: Verifikasi Login Guru / Proktor (tanpa mengunduh seluruh PIN guru ke browser siswa)
+-- RPC 1: Verifikasi Login Guru / Proktor (tanpa mengembalikan PIN ke klien)
 CREATE OR REPLACE FUNCTION cbt_verify_teacher_login(p_identifier TEXT, p_pin TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -477,7 +448,7 @@ DECLARE
 BEGIN
   v_res := cbt_verify_teacher_pin_internal(p_identifier, p_pin);
   IF COALESCE((v_res->>'valid')::boolean, false) THEN
-    RETURN jsonb_build_object('success', true, 'teacher', v_res->'teacher');
+    RETURN jsonb_build_object('success', true, 'teacher', ((v_res->'teacher') - 'pin'));
   END IF;
   RETURN jsonb_build_object(
     'success', false,
@@ -617,10 +588,9 @@ BEGIN
 END;
 $$;
 
--- RPC 4: Sinkronisasi Bank Soal Khusus Guru & Proktor (Baca & Simpan Soal beserta Brankas Kunci Jawaban)
-CREATE OR REPLACE FUNCTION cbt_sync_question_vault(
-  p_identifier TEXT,
-  p_pin TEXT,
+-- Helper Internal: Eksekusi Brankas Soal tanpa re-check PIN (hanya dipanggil dari server backend terautentikasi atau cbt_sync_question_vault)
+CREATE OR REPLACE FUNCTION cbt_sync_question_vault_internal(
+  p_actor_role TEXT,
   p_questions JSONB DEFAULT NULL,
   p_delete_key TEXT DEFAULT NULL,
   p_replace_all BOOLEAN DEFAULT false
@@ -631,7 +601,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_auth JSONB;
+  v_role TEXT := LOWER(BTRIM(COALESCE(p_actor_role, 'guru')));
   v_q JSONB;
   v_qkey TEXT;
   v_qraw JSONB;
@@ -648,21 +618,11 @@ DECLARE
   v_rows JSONB := '[]'::jsonb;
   v_count INTEGER := 0;
 BEGIN
-  v_auth := cbt_verify_teacher_pin_internal(p_identifier, p_pin);
-  IF NOT COALESCE((v_auth->>'valid')::boolean, false) THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'unauthorized', NOT COALESCE((v_auth->>'not_seeded')::boolean, false),
-      'not_seeded', COALESCE((v_auth->>'not_seeded')::boolean, false),
-      'message', COALESCE(v_auth->>'message', 'Akses brankas soal ditolak.')
-    );
-  END IF;
-
-  IF LOWER(COALESCE(v_auth->'teacher'->>'role', 'guru')) = 'pengawas' THEN
+  IF v_role NOT IN ('admin', 'guru') THEN
     RETURN jsonb_build_object(
       'success', false,
       'unauthorized', true,
-      'message', 'Akses brankas soal & kunci jawaban tertutup untuk akun Pengawas Ruang.'
+      'message', 'Akses brankas soal & kunci jawaban tertutup untuk peran ini.'
     );
   END IF;
 
@@ -882,6 +842,38 @@ BEGIN
 END;
 $$;
 
+-- RPC 4: Sinkronisasi Bank Soal Khusus Guru & Admin (verifikasi PIN saat dipanggil langsung via RPC SQL)
+CREATE OR REPLACE FUNCTION cbt_sync_question_vault(
+  p_identifier TEXT,
+  p_pin TEXT,
+  p_questions JSONB DEFAULT NULL,
+  p_delete_key TEXT DEFAULT NULL,
+  p_replace_all BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_auth JSONB;
+  v_role TEXT;
+BEGIN
+  v_auth := cbt_verify_teacher_pin_internal(p_identifier, p_pin);
+  IF NOT COALESCE((v_auth->>'valid')::boolean, false) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'unauthorized', NOT COALESCE((v_auth->>'not_seeded')::boolean, false),
+      'not_seeded', COALESCE((v_auth->>'not_seeded')::boolean, false),
+      'message', COALESCE(v_auth->>'message', 'Akses brankas soal ditolak.')
+    );
+  END IF;
+
+  v_role := LOWER(COALESCE(v_auth->'teacher'->>'role', 'guru'));
+  RETURN cbt_sync_question_vault_internal(v_role, p_questions, p_delete_key, p_replace_all);
+END;
+$$;
+
 -- RPC 5: Koreksi Jawaban & Simpan Hasil Ujian Secara Aman di Server Postgres
 CREATE OR REPLACE FUNCTION cbt_grade_and_submit_exam(p_payload JSONB)
 RETURNS JSONB
@@ -949,9 +941,29 @@ DECLARE
   v_full_record JSONB;
   v_sess_key TEXT;
   v_nisn TEXT := BTRIM(COALESCE(v_student->>'nisn', ''));
+  v_students_list JSONB;
+  v_stu_found BOOLEAN := false;
+  v_cfg JSONB;
+  v_scheds JSONB;
+  v_max_attempts INTEGER := 1;
+  v_existing_attempts INTEGER := 0;
+  v_sch_max INTEGER;
 BEGIN
-  IF v_nisn = '' THEN
+  IF v_nisn = '' OR LENGTH(v_nisn) > 64 THEN
     RETURN jsonb_build_object('success', false, 'message', 'Identitas NISN peserta tidak valid.');
+  END IF;
+
+  -- Validasi bahwa NISN terdaftar (jika roster siswa sudah terisi di server)
+  SELECT value INTO v_students_list FROM cbt_school_state WHERE key = 'cbt_students_list' LIMIT 1;
+  IF v_students_list IS NOT NULL AND jsonb_typeof(v_students_list) = 'array' AND jsonb_array_length(v_students_list) > 0 THEN
+    SELECT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_students_list) s
+      WHERE UPPER(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g')) = UPPER(regexp_replace(v_nisn, '\s+', '', 'g'))
+         OR UPPER(NULLIF(LTRIM(regexp_replace(BTRIM(COALESCE(s->>'nisn', '')), '\s+', '', 'g'), '0'), '')) = UPPER(NULLIF(LTRIM(regexp_replace(v_nisn, '\s+', '', 'g'), '0'), ''))
+    ) INTO v_stu_found;
+    IF NOT v_stu_found THEN
+      RETURN jsonb_build_object('success', false, 'message', 'Peserta tidak terdaftar di daftar siswa sekolah.');
+    END IF;
   END IF;
 
   -- Idempotensi: jika submit ulang akibat gangguan jaringan mengirim ID yang sama, kembalikan bukti yang sudah tersimpan tanpa duplikasi
@@ -979,6 +991,49 @@ BEGIN
         'isRemedial', (COALESCE(v_existing_rec.final_score, 0) < 75),
         'remedialStatus', CASE WHEN COALESCE(v_existing_rec.final_score, 0) < 75 THEN 'Remedial' ELSE 'Tidak Remedial' END
       )
+    );
+  END IF;
+
+  -- Penegakan batas percobaan di sisi server (anti-bypass batas ulang)
+  SELECT value INTO v_cfg FROM cbt_school_state WHERE key = 'cbt_config' LIMIT 1;
+  SELECT value INTO v_scheds FROM cbt_school_state WHERE key = 'cbt_exam_schedules' LIMIT 1;
+  IF v_cfg IS NOT NULL AND jsonb_typeof(v_cfg) = 'object' THEN
+    IF jsonb_typeof(v_cfg->'subjectMaxAttempts') = 'object' THEN
+      SELECT GREATEST(1, (kv.value #>> '{}')::integer) INTO v_max_attempts
+      FROM jsonb_each(v_cfg->'subjectMaxAttempts') kv
+      WHERE LOWER(BTRIM(kv.key)) = LOWER(BTRIM(v_subject))
+        AND (kv.value #>> '{}') ~ '^\d+$'
+      LIMIT 1;
+    END IF;
+    IF v_max_attempts IS NULL OR v_max_attempts < 1 THEN
+      v_max_attempts := GREATEST(1, COALESCE(NULLIF(v_cfg->>'maxAttempts', '')::integer, 1));
+    END IF;
+  END IF;
+  IF v_scheds IS NOT NULL AND jsonb_typeof(v_scheds) = 'array' THEN
+    SELECT GREATEST(1, (sch->>'maxAttempts')::integer) INTO v_sch_max
+    FROM jsonb_array_elements(v_scheds) sch
+    WHERE LOWER(BTRIM(COALESCE(sch->>'subject', ''))) = LOWER(BTRIM(v_subject))
+      AND COALESCE((sch->>'isActive')::boolean, (sch->>'active')::boolean, false) = true
+      AND COALESCE(sch->>'maxAttempts', '') ~ '^\d+$'
+    LIMIT 1;
+    IF v_sch_max IS NOT NULL AND v_sch_max >= 1 THEN
+      v_max_attempts := v_sch_max;
+    END IF;
+  END IF;
+  v_max_attempts := GREATEST(1, COALESCE(v_max_attempts, 1));
+
+  SELECT COUNT(*)::integer INTO v_existing_attempts
+  FROM cbt_exam_results
+  WHERE UPPER(BTRIM(student_nisn)) = UPPER(v_nisn)
+    AND LOWER(BTRIM(subject)) = LOWER(BTRIM(v_subject))
+    AND student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+    AND exam_title <> '__CBT_LIVE_SESSION__';
+
+  IF v_existing_attempts >= v_max_attempts THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'maxAttemptsReached', true,
+      'message', 'Batas percobaan ujian (' || v_max_attempts || 'x) untuk mata pelajaran "' || v_subject || '" telah tercapai.'
     );
   END IF;
 
@@ -1322,10 +1377,9 @@ BEGIN
 END;
 $$;
 
--- RPC 7: Baca / Simpan Token Ujian di Brankas Server (Hanya Admin/Guru/Pengawas Terautentikasi)
-CREATE OR REPLACE FUNCTION cbt_sync_token_vault(
-  p_identifier TEXT,
-  p_pin TEXT,
+-- Helper Internal: Baca / Simpan Token Ujian di Brankas Server berdasarkan role terverifikasi
+CREATE OR REPLACE FUNCTION cbt_sync_token_vault_internal(
+  p_actor_role TEXT,
   p_config_token TEXT DEFAULT NULL,
   p_schedule_tokens JSONB DEFAULT NULL,
   p_mode TEXT DEFAULT 'read'
@@ -1336,8 +1390,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_auth JSONB;
-  v_role TEXT;
+  v_role TEXT := LOWER(BTRIM(COALESCE(p_actor_role, 'guru')));
   v_item JSONB;
   v_sid TEXT;
   v_tok TEXT;
@@ -1347,16 +1400,9 @@ DECLARE
   v_scheds JSONB;
   v_rec RECORD;
 BEGIN
-  v_auth := cbt_verify_teacher_pin_internal(p_identifier, p_pin);
-  IF NOT COALESCE((v_auth->>'valid')::boolean, false) THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'unauthorized', true,
-      'message', COALESCE(v_auth->>'message', 'Autentikasi staf gagal.')
-    );
+  IF v_role NOT IN ('admin', 'guru', 'pengawas') THEN
+    RETURN jsonb_build_object('success', false, 'unauthorized', true, 'message', 'Autentikasi staf gagal.');
   END IF;
-
-  v_role := LOWER(COALESCE(v_auth->'teacher'->>'role', 'guru'));
 
   IF LOWER(COALESCE(p_mode, 'read')) = 'write' THEN
     IF v_role <> 'admin' THEN
@@ -1386,7 +1432,6 @@ BEGIN
       END LOOP;
     END IF;
 
-    -- Pastikan tabel publik cbt_school_state bebas dari token
     SELECT value INTO v_cfg FROM cbt_school_state WHERE key = 'cbt_config' LIMIT 1;
     IF v_cfg IS NOT NULL AND ((v_cfg ? 'examToken') OR (v_cfg ? 'adminPin')) THEN
       UPDATE cbt_school_state
@@ -1404,7 +1449,6 @@ BEGIN
     RETURN jsonb_build_object('success', true);
   END IF;
 
-  -- Mode Read: hanya untuk Admin, Guru Mapel, atau Pengawas Ruang terautentikasi
   SELECT token_value INTO v_cfg_token FROM cbt_exam_tokens WHERE token_key = 'config' LIMIT 1;
   IF COALESCE(v_cfg_token, '') = '' THEN
     SELECT UPPER(BTRIM(COALESCE(value->>'examToken', ''))) INTO v_cfg_token
@@ -1418,7 +1462,6 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- Fallback baca jika jadwal masih menyimpan token sebelum migrasi penuh
   SELECT value INTO v_scheds FROM cbt_school_state WHERE key = 'cbt_exam_schedules' LIMIT 1;
   IF v_scheds IS NOT NULL AND jsonb_typeof(v_scheds) = 'array' THEN
     FOR v_item IN SELECT * FROM jsonb_array_elements(v_scheds) LOOP
@@ -1435,6 +1478,37 @@ BEGIN
     'configToken', COALESCE(NULLIF(v_cfg_token, ''), 'CBT80M'),
     'scheduleTokens', v_sched_tokens
   );
+END;
+$$;
+
+-- RPC 7: Baca / Simpan Token Ujian di Brankas Server (Hanya Admin/Guru/Pengawas Terautentikasi)
+CREATE OR REPLACE FUNCTION cbt_sync_token_vault(
+  p_identifier TEXT,
+  p_pin TEXT,
+  p_config_token TEXT DEFAULT NULL,
+  p_schedule_tokens JSONB DEFAULT NULL,
+  p_mode TEXT DEFAULT 'read'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_auth JSONB;
+  v_role TEXT;
+BEGIN
+  v_auth := cbt_verify_teacher_pin_internal(p_identifier, p_pin);
+  IF NOT COALESCE((v_auth->>'valid')::boolean, false) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'unauthorized', true,
+      'message', COALESCE(v_auth->>'message', 'Autentikasi staf gagal.')
+    );
+  END IF;
+
+  v_role := LOWER(COALESCE(v_auth->'teacher'->>'role', 'guru'));
+  RETURN cbt_sync_token_vault_internal(v_role, p_config_token, p_schedule_tokens, p_mode);
 END;
 $$;
 
@@ -2113,7 +2187,144 @@ BEGIN
 END;
 $$;
 
--- Jalankan migrasi & pemetaan ulang otomatis secara idempoten saat script SQL ini dijalankan di Supabase
+-- RPC 10: Izinkan Ulang / Reset Percobaan Siswa secara atomik (hanya untuk backend terautentikasi)
+CREATE OR REPLACE FUNCTION cbt_reset_student_attempt_by_staff(
+  p_actor_role TEXT,
+  p_nisn TEXT,
+  p_subject TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT := LOWER(BTRIM(COALESCE(p_actor_role, '')));
+  v_nisn TEXT := BTRIM(COALESCE(p_nisn, ''));
+  v_sub TEXT := BTRIM(COALESCE(p_subject, ''));
+  v_del_results INTEGER := 0;
+  v_del_sessions INTEGER := 0;
+BEGIN
+  IF v_role NOT IN ('admin', 'guru', 'pengawas') THEN
+    RETURN jsonb_build_object('success', false, 'unauthorized', true, 'message', 'Hanya staf terverifikasi yang dapat mereset percobaan siswa.');
+  END IF;
+  IF v_nisn = '' THEN
+    RETURN jsonb_build_object('success', false, 'message', 'NISN siswa wajib diisi.');
+  END IF;
+
+  DELETE FROM cbt_exam_results
+  WHERE UPPER(BTRIM(student_nisn)) = UPPER(v_nisn)
+    AND student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+    AND (v_sub = '' OR LOWER(BTRIM(subject)) = LOWER(v_sub));
+  GET DIAGNOSTICS v_del_results = ROW_COUNT;
+
+  DELETE FROM cbt_student_sessions
+  WHERE UPPER(BTRIM(student_nisn)) = UPPER(v_nisn)
+    AND (v_sub = '' OR LOWER(BTRIM(subject)) = LOWER(v_sub));
+  GET DIAGNOSTICS v_del_sessions = ROW_COUNT;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'deletedResults', v_del_results,
+    'deletedSessions', v_del_sessions
+  );
+END;
+$$;
+
+-- Trigger Realtime PostgreSQL LISTEN/NOTIFY untuk dorongan pantauan instan ke Admin, Guru & Pengawas
+CREATE OR REPLACE FUNCTION cbt_notify_realtime_event()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_payload JSONB;
+BEGIN
+  IF TG_TABLE_NAME = 'cbt_student_sessions' THEN
+    IF TG_OP = 'DELETE' THEN
+      v_payload := jsonb_build_object(
+        'table', 'cbt_student_sessions',
+        'op', 'DELETE',
+        'sessionKey', COALESCE(OLD.session_key, ''),
+        'nisn', COALESCE(OLD.student_nisn, ''),
+        'subject', COALESCE(OLD.subject, ''),
+        'at', NOW()
+      );
+    ELSE
+      v_payload := jsonb_build_object(
+        'table', 'cbt_student_sessions',
+        'op', TG_OP,
+        'sessionKey', COALESCE(NEW.session_key, ''),
+        'nisn', COALESCE(NEW.student_nisn, ''),
+        'name', LEFT(COALESCE(NEW.student_name, ''), 64),
+        'status', COALESCE(NEW.status, ''),
+        'cheatCount', COALESCE(NEW.cheat_count, 0),
+        'subject', COALESCE(NEW.subject, ''),
+        'at', COALESCE(NEW.updated_at, NOW())
+      );
+    END IF;
+    PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+  ELSIF TG_TABLE_NAME = 'cbt_exam_results' THEN
+    IF TG_OP = 'INSERT' THEN
+      IF COALESCE(NEW.student_nisn, '') IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__') OR COALESCE(NEW.exam_title, '') = '__CBT_LIVE_SESSION__' THEN
+        RETURN COALESCE(NEW, OLD);
+      END IF;
+      v_payload := jsonb_build_object(
+        'table', 'cbt_exam_results',
+        'op', 'INSERT',
+        'id', NEW.id,
+        'nisn', COALESCE(NEW.student_nisn, ''),
+        'name', LEFT(COALESCE(NEW.student_name, ''), 64),
+        'class', LEFT(COALESCE(NEW.student_class, ''), 32),
+        'subject', COALESCE(NEW.subject, ''),
+        'cheatCount', COALESCE(NEW.cheat_count, 0),
+        'completedAt', COALESCE(NEW.completed_at, ''),
+        'at', NOW()
+      );
+      PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+    ELSIF TG_OP = 'DELETE' THEN
+      IF COALESCE(OLD.student_nisn, '') NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__') AND COALESCE(OLD.exam_title, '') <> '__CBT_LIVE_SESSION__' THEN
+        v_payload := jsonb_build_object(
+          'table', 'cbt_exam_results',
+          'op', 'DELETE',
+          'nisn', COALESCE(OLD.student_nisn, ''),
+          'subject', COALESCE(OLD.subject, ''),
+          'at', NOW()
+        );
+        PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+      END IF;
+    END IF;
+  ELSIF TG_TABLE_NAME = 'cbt_questions' THEN
+    v_payload := jsonb_build_object(
+      'table', 'cbt_questions',
+      'op', TG_OP,
+      'questionKey', CASE WHEN TG_OP = 'DELETE' THEN COALESCE(OLD.question_key, '') ELSE COALESCE(NEW.question_key, '') END,
+      'subject', CASE WHEN TG_OP = 'DELETE' THEN COALESCE(OLD.subject, '') ELSE COALESCE(NEW.subject, '') END,
+      'at', NOW()
+    );
+    PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_cbt_notify_sessions ON cbt_student_sessions;
+CREATE TRIGGER trg_cbt_notify_sessions
+AFTER INSERT OR UPDATE OR DELETE ON cbt_student_sessions
+FOR EACH ROW EXECUTE FUNCTION cbt_notify_realtime_event();
+
+DROP TRIGGER IF EXISTS trg_cbt_notify_results ON cbt_exam_results;
+CREATE TRIGGER trg_cbt_notify_results
+AFTER INSERT OR DELETE ON cbt_exam_results
+FOR EACH ROW EXECUTE FUNCTION cbt_notify_realtime_event();
+
+DROP TRIGGER IF EXISTS trg_cbt_notify_questions ON cbt_questions;
+CREATE TRIGGER trg_cbt_notify_questions
+AFTER INSERT OR UPDATE OR DELETE ON cbt_questions
+FOR EACH ROW EXECUTE FUNCTION cbt_notify_realtime_event();
+
+-- Jalankan migrasi & pemetaan ulang otomatis secara idempoten saat script SQL ini dijalankan di PostgreSQL
 DO $$
 BEGIN
   PERFORM cbt_migrate_and_remap_question_keys_internal(false);
@@ -2121,6 +2332,11 @@ END $$;
 
 DO $$
 BEGIN
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_verify_teacher_pin_internal(TEXT, TEXT) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_sync_question_vault_internal(TEXT, JSONB, TEXT, BOOLEAN) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_sync_token_vault_internal(TEXT, TEXT, JSONB, TEXT) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_migrate_and_remap_question_keys_internal(BOOLEAN) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_reset_student_attempt_by_staff(TEXT, TEXT, TEXT) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
   BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_verify_teacher_login(TEXT, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
   BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_verify_student_login(TEXT, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
   BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_lookup_student_hint(TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
@@ -2135,7 +2351,7 @@ BEGIN
 END $$;
 
 INSERT INTO cbt_school_state (key, value, updated_at)
-VALUES ('__cbt_schema_version', '{"version":"v4.45"}'::jsonb, NOW())
+VALUES ('__cbt_schema_version', '{"version":"v4.50"}'::jsonb, NOW())
 ON CONFLICT (key) DO UPDATE SET
   value = EXCLUDED.value,
   updated_at = NOW();

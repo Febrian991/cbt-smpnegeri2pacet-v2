@@ -7,14 +7,48 @@ export const config = {
   },
 };
 
+function isAllowedCorsOrigin(originRaw, reqHeaders) {
+  const origin = String(originRaw || "").trim();
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    const reqHost = String(reqHeaders["x-forwarded-host"] || reqHeaders["host"] || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (reqHost && u.host.toLowerCase() === reqHost) return true;
+    const h = u.hostname.toLowerCase();
+    if (h === "localhost" || h === "127.0.0.1" || h === "smpn2pacet.my.id" || h.endsWith(".smpn2pacet.my.id")) {
+      return true;
+    }
+    if (h.endsWith(".vercel.app")) return true;
+    const allowEnv = String(process.env.CBT_ALLOWED_ORIGINS || "").trim();
+    if (allowEnv) {
+      const items = allowEnv.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (items.includes(origin.toLowerCase()) || items.includes(u.host.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
 function setCorsHeaders(req, res) {
-  const reqAllow = req.headers["access-control-request-headers"];
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  const reqHeaders = req.headers || {};
+  const origin = reqHeaders["origin"];
+  const reqAllow = reqHeaders["access-control-request-headers"];
+  if (origin && isAllowedCorsOrigin(origin, reqHeaders)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
     reqAllow ||
-      "apikey, authorization, content-type, prefer, range, x-client-info, accept-profile, content-profile, x-cbt-bypass-cache"
+      "apikey, authorization, content-type, prefer, range, x-client-info, accept-profile, content-profile, x-cbt-bypass-cache, x-cbt-session"
   );
   res.setHeader(
     "Access-Control-Expose-Headers",
@@ -22,6 +56,7 @@ function setCorsHeaders(req, res) {
   );
   res.setHeader("Access-Control-Max-Age", "86400");
   res.setHeader("X-CBT-Proxy-Backend", "vercel-postgres-v18");
+  res.setHeader("X-Content-Type-Options", "nosniff");
 }
 
 function readRawBody(req) {
@@ -104,6 +139,7 @@ export default async function handler(req, res) {
       headers: req.headers || {},
       bodyBuffer: bodyBuf,
       res,
+      req,
     });
     return;
   }
@@ -126,7 +162,8 @@ export default async function handler(req, res) {
       cacheHits: 0,
       cacheHitRatePct: 0,
       status: "POSTGRES_ONLY",
-      warningMessage: "Koneksi Supabase & Cloudflare sudah diputus. Gunakan Database PostgreSQL melalui CBT_DATABASE_URL.",
+      warningMessage:
+        "Koneksi Supabase & Cloudflare sudah diputus. Gunakan Database PostgreSQL melalui CBT_DATABASE_URL.",
       persistentBackend: "postgresql-v18-vpsmurah",
       topEndpoints: [],
       updatedAt: new Date().toISOString(),

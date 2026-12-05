@@ -1,7 +1,31 @@
-import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { ExamResult, Student } from '../types/cbt';
+
+function safeExcelCell(val: unknown): string {
+  const s = val === null || val === undefined ? '' : String(val);
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function sortResultsByRank(results: ExamResult[]): ExamResult[] {
   return [...results].sort((a, b) => {
@@ -45,7 +69,7 @@ export function exportResultsToExcel(
   const sorted = sortResultsByRank(results);
   const stats = computeResultStats(sorted);
 
-  const rows: (string | number)[][] = [
+  const headerRows = [
     ['REKAPITULASI RESMI HASIL UJIAN SEKOLAH (CBT)'],
     ['Judul Ujian', examTitle],
     ['Mata Pelajaran', subjectLabel],
@@ -56,43 +80,40 @@ export function exportResultsToExcel(
     ['Rank', 'NISN', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Nilai Akhir', 'Benar', 'Salah', 'Kosong', 'Pelanggaran Tab', 'Status', 'Waktu Selesai'],
   ];
 
-  sorted.forEach((r, idx) => {
-    rows.push([
-      idx + 1,
-      r.student_nisn,
-      r.student_name,
-      r.student_class,
-      r.subject,
-      r.final_score,
-      r.correct_count,
-      r.incorrect_count,
-      r.unattempted_count,
-      r.cheat_count,
-      r.final_score >= 75 ? 'Tuntas' : 'Perlu Remedial',
-      r.completed_at,
-    ]);
-  });
+  const dataRows = sorted.map((r, idx) => [
+    idx + 1,
+    r.student_nisn,
+    r.student_name,
+    r.student_class,
+    r.subject,
+    r.final_score,
+    r.correct_count,
+    r.incorrect_count,
+    r.unattempted_count,
+    r.cheat_count,
+    r.final_score >= 75 ? 'Tuntas' : 'Perlu Remedial',
+    r.completed_at,
+  ]);
 
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [
-    { wch: 6 },
-    { wch: 15 },
-    { wch: 28 },
-    { wch: 10 },
-    { wch: 24 },
-    { wch: 12 },
-    { wch: 8 },
-    { wch: 8 },
-    { wch: 8 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 20 },
-  ];
+  const allRows = [...headerRows, ...dataRows];
+  const tableHtml = allRows
+    .map(
+      (row) =>
+        `<tr>${row
+          .map((cell) => `<td>${escapeHtml(safeExcelCell(cell))}</td>`)
+          .join('')}</tr>`
+    )
+    .join('\n');
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Rekap Nilai');
+  const htmlDoc = `<!DOCTYPE html>
+<html xmlns:x="urn:schemas-microsoft-com:office:excel">
+<head><meta charset="utf-8" /></head>
+<body><table border="1">${tableHtml}</table></body>
+</html>`;
+
   const safeSubject = subjectLabel.replace(/[^a-zA-Z0-9_-]/g, '_');
-  XLSX.writeFile(wb, `Rekap_Nilai_CBT_${safeSubject}.xlsx`);
+  const blob = new Blob([htmlDoc], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  triggerBlobDownload(blob, `Rekap_Nilai_CBT_${safeSubject}.xls`);
 }
 
 export function exportResultsToPDF(
@@ -188,22 +209,88 @@ export function downloadStudentExcelTemplate() {
     ['0081234502', 'Aisyah Putri Maharani', 'IX-A', '123'],
     ['0081234503', 'Bagas Kurniawan', 'IX-B', '123'],
   ];
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 16 }, { wch: 30 }, { wch: 12 }, { wch: 14 }];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Template Siswa');
-  XLSX.writeFile(wb, 'Template_Data_Siswa_CBT.xlsx');
+  const csv = rows
+    .map((row) =>
+      row
+        .map((cell) => `"${safeExcelCell(cell).replace(/"/g, '""')}"`)
+        .join(',')
+    )
+    .join('\r\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+  triggerBlobDownload(blob, 'Template_Data_Siswa_CBT.csv');
+}
+
+function parseCsvLine(line: string, delimiter: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
 }
 
 export async function parseStudentsExcelFile(file: File): Promise<Student[]> {
-  const buffer = await file.arrayBuffer();
-  const wb = XLSX.read(buffer, { type: 'array' });
-  const sheetName = wb.SheetNames[0];
-  const ws = wb.Sheets[sheetName];
-  const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+  const nameLower = file.name.toLowerCase();
+  if (nameLower.endsWith('.xlsx')) {
+    throw new Error('Gunakan format CSV (Template_Data_Siswa_CBT.csv) untuk impor peserta.');
+  }
+
+  const text = await file.text();
+  let rows: Record<string, string>[] = [];
+
+  if (/<table[\s>]/i.test(text)) {
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    const trList = Array.from(doc.querySelectorAll('tr'));
+    if (trList.length > 1) {
+      const headers = Array.from(trList[0].querySelectorAll('th,td')).map((el) =>
+        (el.textContent || '').trim()
+      );
+      rows = trList.slice(1).map((tr) => {
+        const cells = Array.from(tr.querySelectorAll('td,th')).map((el) =>
+          (el.textContent || '').trim()
+        );
+        const obj: Record<string, string> = {};
+        headers.forEach((h, idx) => {
+          obj[h] = cells[idx] || '';
+        });
+        return obj;
+      });
+    }
+  } else {
+    const cleanText = text.replace(/^\uFEFF/, '');
+    const lines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length > 1) {
+      const firstLine = lines[0];
+      const delimiter = firstLine.includes(';') && !firstLine.includes(',') ? ';' : firstLine.includes('\t') ? '\t' : ',';
+      const headers = parseCsvLine(firstLine, delimiter);
+      rows = lines.slice(1).map((line) => {
+        const cols = parseCsvLine(line, delimiter);
+        const obj: Record<string, string> = {};
+        headers.forEach((h, idx) => {
+          obj[h] = cols[idx] || '';
+        });
+        return obj;
+      });
+    }
+  }
 
   const imported: Student[] = [];
-  raw.forEach((row, index) => {
+  rows.forEach((row: Record<string, string>, index: number) => {
     const nisn = String(row['NISN'] ?? row['nisn'] ?? row['No Peserta'] ?? '').trim();
     const name = String(row['Nama Lengkap'] ?? row['Nama'] ?? row['name'] ?? '').trim();
     const className = String(row['Kelas'] ?? row['Rombel'] ?? row['class'] ?? 'IX-A').trim();

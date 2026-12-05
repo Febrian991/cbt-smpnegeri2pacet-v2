@@ -1,4 +1,6 @@
-import { Pool } from "pg";
+import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
+import { Pool, Client as PgClient } from "pg";
 import { POSTGRES_SCHEMA_SQL } from "./pg-schema.js";
 
 const TABLE_SCHEMAS = {
@@ -69,6 +71,15 @@ const TABLE_SCHEMAS = {
 
 const LOCKED_TABLES = new Set(["cbt_question_keys", "cbt_exam_tokens"]);
 
+const PUBLIC_STATE_KEYS = new Set([
+  "cbt_config",
+  "cbt_school_config",
+  "cbt_exam_schedules",
+  "cbt_questions_migrated_v1",
+]);
+
+const INTERNAL_BLOCKED_STATE_KEYS = new Set(["__cbt_auth_secret", "__cbt_schema_version"]);
+
 const RPC_DEFS = {
   cbt_verify_teacher_login: [
     { name: "p_identifier", type: "text", defaultVal: "" },
@@ -112,7 +123,21 @@ const RPC_DEFS = {
   ],
 };
 
-const RESERVED_QUERY_KEYS = new Set(["select", "order", "limit", "offset", "on_conflict", "columns", "__proxy_path", "path"]);
+const RESERVED_QUERY_KEYS = new Set([
+  "select",
+  "order",
+  "limit",
+  "offset",
+  "on_conflict",
+  "columns",
+  "__proxy_path",
+  "path",
+]);
+
+const AUTH_SESSION_COOKIE = "cbt_session_v1";
+const AUTH_SESSION_TTL_SEC = 12 * 60 * 60; // 12 jam
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 menit
+const RATE_LIMIT_MAX_FAILURES = 8;
 
 const globalCache = globalThis.__cbtPgState || {
   url: "",
@@ -120,7 +145,19 @@ const globalCache = globalThis.__cbtPgState || {
   sslMode: null,
   schemaReady: false,
   schemaPromise: null,
+  authSecret: "",
+  authSecretPromise: null,
+  failedAuthBuckets: new Map(),
+  staffCache: { at: 0, teachers: null },
+  realtimeEmitter: new EventEmitter(),
+  pgListenerClient: null,
+  pgListenerConnecting: false,
+  pgListenerRetryTimer: null,
 };
+if (!globalCache.failedAuthBuckets) globalCache.failedAuthBuckets = new Map();
+if (!globalCache.staffCache) globalCache.staffCache = { at: 0, teachers: null };
+if (!globalCache.realtimeEmitter) globalCache.realtimeEmitter = new EventEmitter();
+globalCache.realtimeEmitter.setMaxListeners(500);
 globalThis.__cbtPgState = globalCache;
 
 export function getDatabaseUrl() {
@@ -174,9 +211,12 @@ function resolveInitialSslConfig(dbUrl) {
 function createPgPool(dbUrl, sslOpt) {
   const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   const envMax = parseInt(process.env.PG_POOL_MAX || "", 10);
-  const maxConnections = Number.isFinite(envMax) && envMax > 0
-    ? Math.min(30, envMax)
-    : (isServerless ? 4 : 15);
+  const maxConnections =
+    Number.isFinite(envMax) && envMax > 0
+      ? Math.min(30, envMax)
+      : isServerless
+      ? 4
+      : 15;
   const pool = new Pool({
     connectionString: dbUrl,
     ssl: sslOpt,
@@ -247,7 +287,7 @@ async function runWithPool(fn) {
   }
 }
 
-const CBT_PG_SCHEMA_VERSION = "v4.45";
+const CBT_PG_SCHEMA_VERSION = "v4.50";
 
 function loadPostgresSchemaSql() {
   return POSTGRES_SCHEMA_SQL;
@@ -268,7 +308,9 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
           to_regclass('public.cbt_question_keys') AS tbl_keys,
           to_regclass('public.cbt_exam_tokens') AS tbl_tok,
           to_regprocedure('public.cbt_verify_exam_token(text,text,text)') AS fn_tok,
-          to_regprocedure('public.cbt_migrate_and_remap_question_keys(text,text,boolean)') AS fn_mig
+          to_regprocedure('public.cbt_migrate_and_remap_question_keys(text,text,boolean)') AS fn_mig,
+          to_regprocedure('public.cbt_reset_student_attempt_by_staff(text,text,text)') AS fn_reset,
+          to_regprocedure('public.cbt_notify_realtime_event()') AS fn_notify
       `);
       const row = checkRes.rows?.[0] || {};
       if (
@@ -279,10 +321,14 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
         row.tbl_keys &&
         row.tbl_tok &&
         row.fn_tok &&
-        row.fn_mig
+        row.fn_mig &&
+        row.fn_reset &&
+        row.fn_notify
       ) {
         const verRes = await pool
-          .query(`SELECT value->>'version' AS ver FROM public.cbt_school_state WHERE key = '__cbt_schema_version' LIMIT 1`)
+          .query(
+            `SELECT value->>'version' AS ver FROM public.cbt_school_state WHERE key = '__cbt_schema_version' LIMIT 1`
+          )
           .catch(() => null);
         if (verRes?.rows?.[0]?.ver === CBT_PG_SCHEMA_VERSION) {
           globalCache.schemaReady = true;
@@ -297,9 +343,13 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
       await client.query("SELECT pg_advisory_lock(8421001)");
       const schemaSql = loadPostgresSchemaSql();
       await client.query(schemaSql);
-      const verifyRes = await client.query("SELECT to_regclass('public.cbt_exam_results') AS tbl_res");
+      const verifyRes = await client.query(
+        "SELECT to_regclass('public.cbt_exam_results') AS tbl_res"
+      );
       if (!verifyRes.rows?.[0]?.tbl_res) {
-        throw new Error("Tabel public.cbt_exam_results gagal terbentuk setelah inisialisasi schema.");
+        throw new Error(
+          "Tabel public.cbt_exam_results gagal terbentuk setelah inisialisasi schema."
+        );
       }
       globalCache.schemaReady = true;
       return { ok: true, initialized: true };
@@ -329,6 +379,515 @@ async function runTableQueryWithSchemaRetry(fn) {
     throw err;
   }
 }
+
+// =========================================================================
+// KEAMANAN: SECRET HMAC, TOKEN SESI, COOKIE HttpOnly & RATE LIMITER
+// =========================================================================
+
+async function getCbtAuthSecret() {
+  const envSecret = String(process.env.CBT_AUTH_SECRET || "").trim();
+  if (envSecret.length >= 16) {
+    globalCache.authSecret = envSecret;
+    return envSecret;
+  }
+  if (globalCache.authSecret && globalCache.authSecret.length >= 16) {
+    return globalCache.authSecret;
+  }
+  if (globalCache.authSecretPromise) {
+    return globalCache.authSecretPromise;
+  }
+
+  const task = (async () => {
+    if (hasPgDatabase()) {
+      try {
+        await ensurePgSchemaInitialized(false);
+        const existing = await runWithPool((pool) =>
+          pool.query(
+            `SELECT value->>'secret' AS secret FROM public.cbt_school_state WHERE key = '__cbt_auth_secret' LIMIT 1`
+          )
+        );
+        let secretVal = String(existing.rows?.[0]?.secret || "").trim();
+        if (secretVal.length < 32) {
+          const generated = crypto.randomBytes(32).toString("hex");
+          await runWithPool((pool) =>
+            pool.query(
+              `INSERT INTO public.cbt_school_state (key, value, updated_at)
+               VALUES ('__cbt_auth_secret', jsonb_build_object('secret', $1::text), NOW())
+               ON CONFLICT (key) DO NOTHING`,
+              [generated]
+            )
+          );
+          const reread = await runWithPool((pool) =>
+            pool.query(
+              `SELECT value->>'secret' AS secret FROM public.cbt_school_state WHERE key = '__cbt_auth_secret' LIMIT 1`
+            )
+          );
+          secretVal = String(reread.rows?.[0]?.secret || generated).trim();
+        }
+        globalCache.authSecret = secretVal;
+        return secretVal;
+      } catch (e) {}
+    }
+    if (!globalCache.authSecret) {
+      globalCache.authSecret = crypto.randomBytes(32).toString("hex");
+    }
+    return globalCache.authSecret;
+  })().finally(() => {
+    globalCache.authSecretPromise = null;
+  });
+
+  globalCache.authSecretPromise = task;
+  return task;
+}
+
+function toBase64Url(input) {
+  return Buffer.from(input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function fromBase64Url(str) {
+  const padded = String(str || "")
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  return Buffer.from(padded, "base64").toString("utf8");
+}
+
+function signTokenWithSecret(payloadObj, secret) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const fullPayload = {
+    role: String(payloadObj?.role || "").toLowerCase(),
+    actorId: String(payloadObj?.actorId || "").trim(),
+    actorName: String(payloadObj?.actorName || "").trim(),
+    className: String(payloadObj?.className || "").trim(),
+    examRoom: String(payloadObj?.examRoom || "").trim(),
+    iat: nowSec,
+    exp: nowSec + AUTH_SESSION_TTL_SEC,
+  };
+  const payloadB64 = toBase64Url(JSON.stringify(fullPayload));
+  const sigB64 = toBase64Url(
+    crypto.createHmac("sha256", secret).update(payloadB64).digest()
+  );
+  return `${payloadB64}.${sigB64}`;
+}
+
+function verifyTokenWithSecret(token, secret) {
+  if (!token || !secret) return null;
+  const raw = String(token).trim();
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === raw.length - 1) return null;
+  const payloadB64 = raw.slice(0, dotIdx);
+  const sigB64 = raw.slice(dotIdx + 1);
+  if (!payloadB64 || !sigB64 || sigB64.includes(".")) return null;
+
+  const expectedSig = toBase64Url(
+    crypto.createHmac("sha256", secret).update(payloadB64).digest()
+  );
+  const bufA = Buffer.from(sigB64, "utf8");
+  const bufB = Buffer.from(expectedSig, "utf8");
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(fromBase64Url(payloadB64));
+    const role = String(decoded?.role || "").toLowerCase();
+    const actorId = String(decoded?.actorId || "").trim();
+    const exp = Number(decoded?.exp || 0);
+    if (!["admin", "guru", "pengawas", "student"].includes(role) || !actorId) {
+      return null;
+    }
+    if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return {
+      role,
+      actorId,
+      actorName: String(decoded?.actorName || "").trim(),
+      className: String(decoded?.className || "").trim(),
+      examRoom: String(decoded?.examRoom || "").trim(),
+      exp,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function parseCookieHeader(cookieHeaderRaw) {
+  const map = new Map();
+  const raw = String(cookieHeaderRaw || "");
+  if (!raw) return map;
+  raw.split(";").forEach((part) => {
+    const eq = part.indexOf("=");
+    if (eq <= 0) return;
+    const k = part.slice(0, eq).trim();
+    const v = part.slice(eq + 1).trim();
+    if (!k) return;
+    try {
+      map.set(k, decodeURIComponent(v));
+    } catch (e) {
+      map.set(k, v);
+    }
+  });
+  return map;
+}
+
+export async function resolveVerifiedSessionFromHeaders(headers = {}) {
+  const hdrSession = String(headers["x-cbt-session"] || "").trim();
+  const cookies = parseCookieHeader(headers["cookie"]);
+  const cookieSession = String(cookies.get(AUTH_SESSION_COOKIE) || "").trim();
+  const token = hdrSession || cookieSession;
+  if (!token) {
+    return { session: null, viaCookie: false };
+  }
+  const secret = await getCbtAuthSecret();
+  const session = verifyTokenWithSecret(token, secret);
+  return {
+    session,
+    viaCookie: Boolean(!hdrSession && cookieSession && session),
+  };
+}
+
+function isRequestHttps(headers = {}) {
+  const xfProto = String(headers["x-forwarded-proto"] || "").toLowerCase();
+  if (xfProto.includes("https")) return true;
+  const origin = String(headers["origin"] || "").toLowerCase();
+  if (origin.startsWith("https://")) return true;
+  const referer = String(headers["referer"] || "").toLowerCase();
+  if (referer.startsWith("https://")) return true;
+  return false;
+}
+
+function buildSessionCookieHeader(headers, token, maxAgeSec = AUTH_SESSION_TTL_SEC) {
+  const https = isRequestHttps(headers);
+  const val = encodeURIComponent(String(token || ""));
+  const base = `${AUTH_SESSION_COOKIE}=${val}; HttpOnly; Path=/; Max-Age=${maxAgeSec}`;
+  if (https) {
+    return `${base}; SameSite=None; Secure; Partitioned`;
+  }
+  return `${base}; SameSite=Lax`;
+}
+
+function appendSetCookie(res, cookieStr) {
+  const prev = res.getHeader("Set-Cookie");
+  if (!prev) {
+    res.setHeader("Set-Cookie", cookieStr);
+  } else if (Array.isArray(prev)) {
+    res.setHeader("Set-Cookie", [...prev, cookieStr]);
+  } else {
+    res.setHeader("Set-Cookie", [String(prev), cookieStr]);
+  }
+}
+
+export function getClientIp(headers = {}, reqSocket = null) {
+  const xff = String(headers["x-forwarded-for"] || "").trim();
+  let ip = xff ? xff.split(",")[0].trim() : "";
+  if (!ip) ip = String(headers["x-real-ip"] || "").trim();
+  if (!ip && reqSocket && reqSocket.remoteAddress) {
+    ip = String(reqSocket.remoteAddress).trim();
+  }
+  return ip.replace(/^::ffff:/, "") || "127.0.0.1";
+}
+
+function normalizeRateLimitKey(ip, identifier = "*") {
+  return `${String(ip || "127.0.0.1").trim()}::${String(identifier || "*").trim().toLowerCase()}`;
+}
+
+export function checkAuthRateLimit(ip, identifier = "*") {
+  const key = normalizeRateLimitKey(ip, identifier);
+  const now = Date.now();
+  const entry = globalCache.failedAuthBuckets.get(key);
+  if (!entry) return { limited: false, retryAfterSec: 0 };
+  if (entry.resetAt <= now) {
+    globalCache.failedAuthBuckets.delete(key);
+    return { limited: false, retryAfterSec: 0 };
+  }
+  if (entry.count >= RATE_LIMIT_MAX_FAILURES) {
+    return {
+      limited: true,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  return { limited: false, retryAfterSec: 0 };
+}
+
+export function recordAuthFailure(ip, identifier = "*") {
+  const now = Date.now();
+  if (globalCache.failedAuthBuckets.size > 4000) {
+    for (const [k, v] of globalCache.failedAuthBuckets.entries()) {
+      if (!v || v.resetAt <= now) globalCache.failedAuthBuckets.delete(k);
+    }
+  }
+  const key = normalizeRateLimitKey(ip, identifier);
+  const cur = globalCache.failedAuthBuckets.get(key);
+  if (!cur || cur.resetAt <= now) {
+    globalCache.failedAuthBuckets.set(key, {
+      count: 1,
+      resetAt: now + RATE_LIMIT_WINDOW_MS,
+    });
+  } else {
+    cur.count += 1;
+    globalCache.failedAuthBuckets.set(key, cur);
+  }
+}
+
+export function clearAuthFailure(ip, identifier = "*") {
+  const key = normalizeRateLimitKey(ip, identifier);
+  globalCache.failedAuthBuckets.delete(key);
+}
+
+function isAllowedCookieCsrfOrigin(headers = {}) {
+  const origin = String(headers["origin"] || "").trim();
+  const fetchSite = String(headers["sec-fetch-site"] || "").toLowerCase();
+  const host = String(headers["x-forwarded-host"] || headers["host"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+
+  if (origin) {
+    try {
+      const u = new URL(origin);
+      if (host && u.host.toLowerCase() === host) return true;
+      const allowRaw = String(process.env.CBT_ALLOWED_ORIGINS || "").trim();
+      if (allowRaw) {
+        const allowList = allowRaw
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        if (allowList.includes(origin.toLowerCase()) || allowList.includes(u.host.toLowerCase())) {
+          return true;
+        }
+      }
+      // Preview / localhost check when no explicit allowlist configured
+      if (!host) return true;
+      return false;
+    } catch (e) {
+      return false;
+    }
+  }
+  if (fetchSite === "cross-site") return false;
+  return true;
+}
+
+async function getTeachersRosterUncensored() {
+  const now = Date.now();
+  if (globalCache.staffCache.teachers && now - globalCache.staffCache.at < 5000) {
+    return globalCache.staffCache.teachers;
+  }
+  const res = await runWithPool((pool) =>
+    pool.query(`SELECT value FROM public.cbt_school_state WHERE key = 'cbt_teachers_list' LIMIT 1`)
+  );
+  const list = Array.isArray(res.rows?.[0]?.value) ? res.rows[0].value : null;
+  globalCache.staffCache = { at: now, teachers: list };
+  return list;
+}
+
+export async function refreshVerifiedStaffAccount(session) {
+  if (!session || !["admin", "guru", "pengawas"].includes(session.role)) {
+    return null;
+  }
+  try {
+    const teachers = await getTeachersRosterUncensored();
+    if (!Array.isArray(teachers) || teachers.length === 0) return null;
+    const targetId = String(session.actorId || "").trim().toLowerCase();
+    const matched = teachers.find((t) => {
+      if (!t || typeof t !== "object") return false;
+      const tid = String(t.id || "").trim().toLowerCase();
+      const tnip = String(t.nip || "").trim().toLowerCase();
+      return (tid && tid === targetId) || (tnip && tnip === targetId);
+    });
+    if (!matched) return null;
+    const actualRole = String(matched.role || (matched.id === "admin" ? "admin" : "guru"))
+      .trim()
+      .toLowerCase();
+    if (!["admin", "guru", "pengawas"].includes(actualRole)) return null;
+    return {
+      ...session,
+      role: actualRole,
+      actorName: String(matched.name || session.actorName || ""),
+      teacher: {
+        id: matched.id || matched.nip || session.actorId,
+        name: matched.name || session.actorName,
+        nip: matched.nip || "",
+        role: actualRole,
+        subject: matched.subject || "",
+        classLevel: matched.classLevel || "",
+        examRoom: matched.examRoom || "",
+      },
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function isTeachersListSeeded() {
+  try {
+    const list = await getTeachersRosterUncensored();
+    return Array.isArray(list) && list.length > 0;
+  } catch (e) {
+    return true;
+  }
+}
+
+function sanitizeConfigObject(val) {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return val;
+  const copy = { ...val };
+  delete copy.examToken;
+  delete copy.adminPin;
+  delete copy.fallbackProxyUrl;
+  return copy;
+}
+
+function sanitizeSchedulesArray(val) {
+  if (!Array.isArray(val)) return val;
+  return val.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const copy = { ...item };
+    delete copy.token;
+    return copy;
+  });
+}
+
+function sanitizeTeachersArray(val) {
+  if (!Array.isArray(val)) return [];
+  return val.map((t) => {
+    if (!t || typeof t !== "object") return t;
+    const copy = { ...t };
+    delete copy.pin;
+    return copy;
+  });
+}
+
+function sanitizeStudentsArray(val) {
+  if (!Array.isArray(val)) return [];
+  return val.map((s) => {
+    if (!s || typeof s !== "object") return s;
+    const copy = { ...s };
+    delete copy.password;
+    return copy;
+  });
+}
+
+function sanitizeQuestionRawForStudent(raw) {
+  if (!raw || typeof raw !== "object") return raw;
+  const clean = { ...raw };
+  delete clean.correctAnswer;
+  if (Array.isArray(clean.statements)) {
+    clean.statements = clean.statements.map((st) => {
+      if (!st || typeof st !== "object") return st;
+      return { id: st.id, text: st.text };
+    });
+  }
+  return clean;
+}
+
+function sanitizeStateRowForRole(row, role) {
+  if (!row || typeof row !== "object") return null;
+  const k = String(row.key || "");
+  if (INTERNAL_BLOCKED_STATE_KEYS.has(k)) return null;
+
+  if (role === "admin") {
+    return row;
+  }
+  if (k === "cbt_config") {
+    return { ...row, value: sanitizeConfigObject(row.value) };
+  }
+  if (k === "cbt_exam_schedules") {
+    return { ...row, value: sanitizeSchedulesArray(row.value) };
+  }
+  if (PUBLIC_STATE_KEYS.has(k)) {
+    return row;
+  }
+  if (k === "cbt_students_list" && (role === "guru" || role === "pengawas")) {
+    return { ...row, value: sanitizeStudentsArray(row.value) };
+  }
+  if (k === "cbt_teachers_list" && role === "guru") {
+    return { ...row, value: sanitizeTeachersArray(row.value) };
+  }
+  return null;
+}
+
+// =========================================================================
+// REALTIME SSE & POSTGRES LISTEN/NOTIFY BRIDGE
+// =========================================================================
+
+export function emitCbtRealtimeEvent(evt) {
+  if (!evt || typeof evt !== "object") return;
+  try {
+    globalCache.realtimeEmitter.emit("cbt_event", {
+      ...evt,
+      serverNowMs: Date.now(),
+    });
+  } catch (e) {}
+}
+
+function schedulePgListenerReconnect() {
+  if (globalCache.pgListenerRetryTimer) return;
+  globalCache.pgListenerRetryTimer = setTimeout(() => {
+    globalCache.pgListenerRetryTimer = null;
+    if (globalCache.realtimeEmitter.listenerCount("cbt_event") > 0) {
+      ensurePgRealtimeListener().catch(() => {});
+    }
+  }, 3000);
+}
+
+async function ensurePgRealtimeListener() {
+  if (!hasPgDatabase()) return false;
+  if (globalCache.pgListenerClient) return true;
+  if (globalCache.pgListenerConnecting) return true;
+
+  globalCache.pgListenerConnecting = true;
+  try {
+    const dbUrl = getDatabaseUrl();
+    const sslOpt = globalCache.sslMode !== null ? globalCache.sslMode : resolveInitialSslConfig(dbUrl);
+    const client = new PgClient({
+      connectionString: dbUrl,
+      ssl: sslOpt,
+      connectionTimeoutMillis: 10000,
+    });
+    client.on("notification", (msg) => {
+      if (msg?.channel !== "cbt_realtime_events") return;
+      let parsed = {};
+      try {
+        parsed = msg.payload ? JSON.parse(msg.payload) : {};
+      } catch (e) {
+        parsed = { table: "unknown" };
+      }
+      emitCbtRealtimeEvent(parsed);
+    });
+    client.on("error", () => {
+      try {
+        client.end().catch(() => {});
+      } catch (e) {}
+      if (globalCache.pgListenerClient === client) {
+        globalCache.pgListenerClient = null;
+      }
+      schedulePgListenerReconnect();
+    });
+    client.on("end", () => {
+      if (globalCache.pgListenerClient === client) {
+        globalCache.pgListenerClient = null;
+      }
+      schedulePgListenerReconnect();
+    });
+    await client.connect();
+    await client.query("SET search_path TO public");
+    await client.query("LISTEN cbt_realtime_events");
+    globalCache.pgListenerClient = client;
+    return true;
+  } catch (err) {
+    schedulePgListenerReconnect();
+    return false;
+  } finally {
+    globalCache.pgListenerConnecting = false;
+  }
+}
+
+// =========================================================================
+// HELPER QUERY POSTGREST / POSTGRESQL
+// =========================================================================
 
 function coerceScalarParam(val, colType) {
   if (val === undefined || val === null) return null;
@@ -390,9 +949,9 @@ function parsePostgrestInList(rawInner) {
   return items;
 }
 
-function buildWhereClause(table, searchParams, values) {
+function buildWhereClause(table, searchParams, values, forcedFilters = []) {
   const schema = TABLE_SCHEMAS[table];
-  const clauses = [];
+  const clauses = [...forcedFilters];
 
   for (const [key, rawExpr] of searchParams.entries()) {
     if (RESERVED_QUERY_KEYS.has(key)) continue;
@@ -463,14 +1022,17 @@ function buildSelectClause(table, selectRaw) {
   if (!s || s === "*") return { sql: "*", countOnlyMode: false };
   if (s === "count") return { sql: "1 AS _count_probe", countOnlyMode: true };
 
-  const tokens = s.split(",").map((t) => t.trim()).filter(Boolean);
+  const tokens = s
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
   const parts = [];
   for (const tok of tokens) {
     if (tok === "*") {
       parts.push("*");
       continue;
     }
-    const jsonMatch = tok.match(/^([a-zA-Z0-9_]+):([a-zA-Z0-9_]+)->>([a-zA-Z0-9_]+)$/);
+    const jsonMatch = tok.match(/^([a-zA-Z0-9_]{1,64}):([a-zA-Z0-9_]{1,64})->>([a-zA-Z0-9_]{1,64})$/);
     if (jsonMatch) {
       const [, alias, jsonCol, jsonKey] = jsonMatch;
       if (schema.cols[jsonCol] !== "jsonb") {
@@ -478,7 +1040,8 @@ function buildSelectClause(table, selectRaw) {
         err.httpStatus = 400;
         throw err;
       }
-      parts.push(`"${jsonCol}"->>'${jsonKey}' AS "${alias}"`);
+      const safeJsonKey = jsonKey.replace(/'/g, "''");
+      parts.push(`"${jsonCol}"->>'${safeJsonKey}' AS "${alias}"`);
       continue;
     }
     if (schema.cols[tok]) {
@@ -498,7 +1061,10 @@ function buildOrderClause(table, orderRaw) {
   const schema = TABLE_SCHEMAS[table];
   const raw = String(orderRaw || "").trim();
   if (!raw) return "";
-  const parts = raw.split(",").map((t) => t.trim()).filter(Boolean);
+  const parts = raw
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
   const clauses = [];
   for (const p of parts) {
     const segs = p.split(".");
@@ -566,20 +1132,58 @@ function formatPgError(err) {
   };
 }
 
-export async function verifyTeacherAdminPg(identifier, pin) {
+function parseSessionTimeMsHelper(val) {
+  if (!val) return 0;
+  const n = Number(val);
+  if (Number.isFinite(n) && n > 1e11) return n;
+  const parsed = Date.parse(String(val));
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  const m = String(val).match(
+    /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:,\s*|\s+)(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?/
+  );
+  if (m) {
+    const day = parseInt(m[1], 10);
+    const mon = parseInt(m[2], 10) - 1;
+    const yr = parseInt(m[3], 10);
+    const hr = parseInt(m[4], 10);
+    const mn = parseInt(m[5], 10);
+    const sc = parseInt(m[6] || "0", 10);
+    const ts = new Date(yr, mon, day, hr, mn, sc).getTime();
+    return Number.isFinite(ts) ? ts : 0;
+  }
+  return 0;
+}
+
+export async function verifyTeacherAdminPg(identifier, pin, clientIp = "") {
+  if (clientIp) {
+    const rl = checkAuthRateLimit(clientIp, identifier || "admin_verify");
+    if (rl.limited) {
+      return {
+        ok: false,
+        rateLimited: true,
+        retryAfterSec: rl.retryAfterSec,
+        data: { success: false, message: `Terlalu banyak percobaan login. Coba lagi dalam ${rl.retryAfterSec} detik.` },
+      };
+    }
+  }
   await ensurePgSchemaInitialized(false);
-  return runWithPool(async (pool) => {
-    const res = await pool.query(
+  const res = await runWithPool(async (pool) => {
+    const qRes = await pool.query(
       "SELECT public.cbt_verify_teacher_login($1::text, $2::text) AS result",
       [String(identifier || "").trim(), String(pin || "").trim()]
     );
-    const data = res.rows?.[0]?.result || {};
+    const data = qRes.rows?.[0]?.result || {};
     const role = String(data?.teacher?.role || data?.teacher?.id || "").toLowerCase();
     return {
       ok: Boolean(data.success && role === "admin"),
       data,
     };
   });
+  if (clientIp) {
+    if (res.ok) clearAuthFailure(clientIp, identifier || "admin_verify");
+    else if (!res.data?.not_seeded) recordAuthFailure(clientIp, identifier || "admin_verify");
+  }
+  return res;
 }
 
 export async function handlePgRestRequest({
@@ -589,26 +1193,35 @@ export async function handlePgRestRequest({
   headers,
   bodyBuffer,
   res,
+  req = null,
 }) {
   const cleanMethod = String(method || "GET").toUpperCase();
   const urlObj = new URL(pathname + (search || ""), "http://localhost");
   const searchParams = urlObj.searchParams;
+  const clientIp = getClientIp(headers, req?.socket || null);
 
+  // 0a) Health Check
   if (
     cleanMethod === "GET" &&
-    (pathname === "/" || pathname === "/health" || pathname === "/__cbt-health" || pathname === "/__cbt-pg-health")
+    (pathname === "/" ||
+      pathname === "/health" ||
+      pathname === "/__cbt-health" ||
+      pathname === "/__cbt-pg-health")
   ) {
     let stage = "connect";
     try {
       await runWithPool((pool) => pool.query("SELECT 1"));
       stage = "schema";
       await ensurePgSchemaInitialized(false);
-      await runWithPool((pool) => pool.query('SELECT 1 FROM public."cbt_exam_results" LIMIT 1'));
+      await runWithPool((pool) =>
+        pool.query('SELECT 1 FROM public."cbt_exam_results" LIMIT 1')
+      );
       res.setHeader("Cache-Control", "no-store");
       res.status(200).json({
         ok: true,
         service: "cbt-vercel-postgres-backend",
         engine: "postgresql",
+        schemaVersion: CBT_PG_SCHEMA_VERSION,
         hasDatabaseUrl: true,
         sslEnabled: Boolean(globalCache.sslMode),
         schemaReady: true,
@@ -617,18 +1230,37 @@ export async function handlePgRestRequest({
       const code = String(err?.code || "").toUpperCase();
       const rawMsg = String(err?.message || "Connection error");
       let hintMsg = rawMsg;
-      if (code === "ETIMEDOUT" || code === "ECONNREFUSED" || code === "EHOSTUNREACH" || rawMsg.toLowerCase().includes("timeout")) {
+      if (
+        code === "ETIMEDOUT" ||
+        code === "ECONNREFUSED" ||
+        code === "EHOSTUNREACH" ||
+        rawMsg.toLowerCase().includes("timeout")
+      ) {
         hintMsg = `Server PostgreSQL tidak terjangkau (${code || "TIMEOUT"}). Pastikan akses publik / firewall port DB di VPSMurah mengizinkan koneksi dari Vercel dan host/port URI sudah benar.`;
       } else if (code === "ENOTFOUND") {
         hintMsg = `Host PostgreSQL tidak ditemukan (${code}). Periksa kembali Connection String pada CBT_DATABASE_URL di Vercel.`;
-      } else if (code === "28P01" || rawMsg.toLowerCase().includes("password authentication failed")) {
-        hintMsg = "Username atau password PostgreSQL pada CBT_DATABASE_URL di Vercel salah (kode 28P01).";
-      } else if (code === "3D000" || rawMsg.toLowerCase().includes("does not exist")) {
+      } else if (
+        code === "28P01" ||
+        rawMsg.toLowerCase().includes("password authentication failed")
+      ) {
+        hintMsg =
+          "Username atau password PostgreSQL pada CBT_DATABASE_URL di Vercel salah (kode 28P01).";
+      } else if (
+        code === "3D000" ||
+        rawMsg.toLowerCase().includes("does not exist")
+      ) {
         hintMsg = `Database/relasi belum tersedia atau tidak ditemukan (${code || "3D000"}: ${rawMsg}).`;
-      } else if (code === "42501" || rawMsg.toLowerCase().includes("permission denied")) {
+      } else if (
+        code === "42501" ||
+        rawMsg.toLowerCase().includes("permission denied")
+      ) {
         hintMsg = `Hak akses user PostgreSQL pada schema public kurang (${code || "42501"}: ${rawMsg}). Jalankan: GRANT ALL ON SCHEMA public TO <user_db>; di VPSMurah.`;
-      } else if (rawMsg.toLowerCase().includes("invalid url") || rawMsg.toLowerCase().includes("missing")) {
-        hintMsg = "Format CBT_DATABASE_URL di Vercel tidak valid. Pastikan diawali postgresql://user:pass@host:port/dbname tanpa tanda kutip.";
+      } else if (
+        rawMsg.toLowerCase().includes("invalid url") ||
+        rawMsg.toLowerCase().includes("missing")
+      ) {
+        hintMsg =
+          "Format CBT_DATABASE_URL di Vercel tidak valid. Pastikan diawali postgresql://user:pass@host:port/dbname tanpa tanda kutip.";
       }
       res.setHeader("Cache-Control", "no-store");
       res.status(502).json({
@@ -643,18 +1275,7 @@ export async function handlePgRestRequest({
     return;
   }
 
-  if (pathname === "/__cbt-pg-init") {
-    try {
-      const initRes = await ensurePgSchemaInitialized(true);
-      res.setHeader("Cache-Control", "no-store");
-      res.status(200).json({ ok: true, ...initRes });
-    } catch (err) {
-      res.setHeader("Cache-Control", "no-store");
-      res.status(500).json({ ok: false, message: err?.message || "Gagal inisialisasi schema PostgreSQL." });
-    }
-    return;
-  }
-
+  // 0b) Stats Proxy Legacy
   if (pathname === "/__cbt-egress-stats" || pathname === "/__quota") {
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
@@ -681,6 +1302,586 @@ export async function handlePgRestRequest({
     return;
   }
 
+  // 0c) Auth Me & Logout
+  if (pathname === "/__cbt-auth-me" && cleanMethod === "GET") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const { session } = await resolveVerifiedSessionFromHeaders(headers);
+      if (!session) {
+        res.status(200).json({ authenticated: false, role: null, actor: null });
+        return;
+      }
+      if (session.role === "student") {
+        res.status(200).json({
+          authenticated: true,
+          role: "student",
+          actor: {
+            nisn: session.actorId,
+            name: session.actorName,
+            class: session.className,
+            examRoom: session.examRoom,
+          },
+        });
+        return;
+      }
+      const staff = await refreshVerifiedStaffAccount(session);
+      if (!staff) {
+        res.status(200).json({ authenticated: false, role: null, actor: null });
+        return;
+      }
+      res.status(200).json({
+        authenticated: true,
+        role: staff.role,
+        actor: staff.teacher,
+      });
+    } catch (e) {
+      res.status(200).json({ authenticated: false, role: null, actor: null });
+    }
+    return;
+  }
+
+  if (pathname === "/__cbt-auth-logout" && cleanMethod === "POST") {
+    res.setHeader("Cache-Control", "no-store");
+    appendSetCookie(res, buildSessionCookieHeader(headers, "", 0));
+    res.status(200).json({ ok: true });
+    return;
+  }
+
+  // 0d) PG Schema Init (Hanya Admin Terverifikasi ATAU Setup Awal sebelum teachers seeded)
+  if (pathname === "/__cbt-pg-init") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+      if (viaCookie && !isAllowedCookieCsrfOrigin(headers)) {
+        res.status(403).json({ ok: false, message: "Origin permintaan tidak diizinkan." });
+        return;
+      }
+      const seeded = await isTeachersListSeeded();
+      if (seeded) {
+        const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+        if (!staff || staff.role !== "admin") {
+          res.status(403).json({
+            ok: false,
+            message: "Hanya Super Admin terautentikasi yang dapat menginisialisasi ulang schema PostgreSQL.",
+          });
+          return;
+        }
+      }
+      const initRes = await ensurePgSchemaInitialized(true);
+      res.status(200).json({ ok: true, ...initRes });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        message: err?.message || "Gagal inisialisasi schema PostgreSQL.",
+      });
+    }
+    return;
+  }
+
+  // 0e) Riwayat Percobaan Siswa Tanpa Bocor Nilai/Jawaban (Siswa & Staf)
+  if (pathname === "/__cbt-student-attempts" && cleanMethod === "GET") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session } = await resolveVerifiedSessionFromHeaders(headers);
+      if (!session) {
+        res.status(401).json({ success: false, message: "Sesi belum terautentikasi.", records: [] });
+        return;
+      }
+      let targetNisn = "";
+      if (session.role === "student") {
+        targetNisn = session.actorId;
+      } else {
+        const staff = await refreshVerifiedStaffAccount(session);
+        if (!staff) {
+          res.status(403).json({ success: false, message: "Sesi staf tidak valid.", records: [] });
+          return;
+        }
+        targetNisn = String(searchParams.get("nisn") || "").trim();
+      }
+      if (!targetNisn) {
+        res.status(400).json({ success: false, message: "NISN wajib diisi.", records: [] });
+        return;
+      }
+      const qRes = await runWithPool((pool) =>
+        pool.query(
+          `SELECT id, student_name, student_nisn, student_class, subject, completed_at, raw_data->>'id' AS record_id
+           FROM public.cbt_exam_results
+           WHERE UPPER(BTRIM(student_nisn)) = UPPER(BTRIM($1::text))
+             AND student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+             AND exam_title <> '__CBT_LIVE_SESSION__'
+           ORDER BY id DESC`,
+          [targetNisn]
+        )
+      );
+      const records = (qRes.rows || []).map((r) => ({
+        _cloudRowId: r.id,
+        id: r.record_id || r.id,
+        student: {
+          name: r.student_name,
+          nisn: r.student_nisn,
+          class: r.student_class,
+        },
+        subject: r.subject,
+        completedAt: r.completed_at,
+      }));
+      res.status(200).json({ success: true, records });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err?.message || "Gagal memuat riwayat percobaan.", records: [] });
+    }
+    return;
+  }
+
+  // 0f) Beacon / Keepalive Hapus Status Login Saat Siswa Meninggalkan Halaman Konfirmasi
+  if (pathname === "/__cbt-student-cancel-confirm" && cleanMethod === "POST") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+      if (!session) {
+        res.status(401).json({ ok: false, message: "Autentikasi diperlukan." });
+        return;
+      }
+      if (viaCookie && !isAllowedCookieCsrfOrigin(headers)) {
+        res.status(403).json({ ok: false, message: "Origin tidak diizinkan." });
+        return;
+      }
+      let payload = {};
+      try {
+        const raw = bodyBuffer && bodyBuffer.length > 0 ? bodyBuffer.toString("utf8") : "{}";
+        payload = JSON.parse(raw);
+      } catch (e) {}
+
+      let targetNisn = session.actorId;
+      if (session.role !== "student") {
+        const staff = await refreshVerifiedStaffAccount(session);
+        if (!staff) {
+          res.status(403).json({ ok: false, message: "Sesi staf tidak valid." });
+          return;
+        }
+        targetNisn = String(payload?.nisn || "").trim() || session.actorId;
+      }
+      const sub = String(payload?.subject || "").trim();
+      const delRes = await runWithPool((pool) =>
+        sub
+          ? pool.query(
+              `DELETE FROM public.cbt_student_sessions
+               WHERE UPPER(BTRIM(student_nisn)) = UPPER(BTRIM($1::text))
+                 AND status = 'logged_in'
+                 AND LOWER(BTRIM(subject)) = LOWER(BTRIM($2::text))
+               RETURNING session_key`,
+              [targetNisn, sub]
+            )
+          : pool.query(
+              `DELETE FROM public.cbt_student_sessions
+               WHERE UPPER(BTRIM(student_nisn)) = UPPER(BTRIM($1::text))
+                 AND status = 'logged_in'
+               RETURNING session_key`,
+              [targetNisn]
+            )
+      );
+      if ((delRes.rows || []).length > 0) {
+        emitCbtRealtimeEvent({
+          table: "cbt_student_sessions",
+          op: "DELETE",
+          nisn: targetNisn,
+          subject: sub,
+        });
+      }
+      res.status(200).json({ ok: true, cleared: (delRes.rows || []).length });
+    } catch (err) {
+      res.status(500).json({ ok: false, message: err?.message || "Gagal membersihkan status login." });
+    }
+    return;
+  }
+
+  // 0g) Monitoring Snapshot Real-Time untuk Admin, Guru & Pengawas (Ringan, tanpa nilai untuk Pengawas)
+  if (pathname === "/__cbt-monitoring-snapshot" && cleanMethod === "GET") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session } = await resolveVerifiedSessionFromHeaders(headers);
+      const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+      if (!staff) {
+        res.status(session ? 403 : 401).json({
+          ok: false,
+          message: "Hanya Admin, Guru Mapel, atau Pengawas Ruang yang dapat memantau sesi siswa.",
+        });
+        return;
+      }
+
+      const [sessRes, resRes] = await Promise.all([
+        runWithPool((pool) =>
+          pool.query(`
+            SELECT
+              session_key, student_nisn, student_name, student_class, subject,
+              status, attempt_number, answered_count, total_questions,
+              remaining_seconds, cheat_count, final_score,
+              login_at, started_at, completed_at, updated_at, raw_data
+            FROM public.cbt_student_sessions
+            ORDER BY updated_at DESC NULLS LAST
+            LIMIT 1000
+          `)
+        ),
+        runWithPool((pool) =>
+          pool.query(`
+            SELECT
+              id, student_name, student_nisn, student_class, exam_title,
+              subject, final_score, cheat_count, completed_at, finish_reason,
+              raw_data->>'id' AS record_id,
+              COALESCE(
+                CASE WHEN (raw_data->>'attemptNumber') ~ '^\\d+$' THEN (raw_data->>'attemptNumber')::integer ELSE NULL END,
+                1
+              ) AS attempt_number
+            FROM public.cbt_exam_results
+            WHERE student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+              AND exam_title <> '__CBT_LIVE_SESSION__'
+            ORDER BY id DESC
+            LIMIT 2500
+          `)
+        ),
+      ]);
+
+      const completedByKey = new Map();
+      const completedRefs = (resRes.rows || []).map((r) => {
+        const key = `${String(r.student_nisn || "").trim().toUpperCase()}__${String(r.subject || "").trim().toLowerCase()}`;
+        const att = Number(r.attempt_number || 1);
+        const prev = completedByKey.get(key);
+        if (!prev || att > prev.attemptNumber || (att === prev.attemptNumber && Number(r.id) > prev.id)) {
+          completedByKey.set(key, {
+            id: Number(r.id),
+            attemptNumber: att,
+            completedAt: r.completed_at,
+            finalScore: staff.role === "pengawas" ? null : r.final_score,
+            cheatCount: Number(r.cheat_count || 0),
+          });
+        }
+        return {
+          _cloudRowId: r.id,
+          id: r.record_id || r.id,
+          student: {
+            name: r.student_name,
+            nisn: r.student_nisn,
+            class: r.student_class,
+          },
+          examTitle: r.exam_title,
+          subject: r.subject,
+          attemptNumber: att,
+          finalScore: staff.role === "pengawas" ? null : r.final_score,
+          remedialStatus: staff.role === "pengawas" ? null : (Number(r.final_score || 0) < 75 ? "Remedial" : "Tidak Remedial"),
+          cheatCount: Number(r.cheat_count || 0),
+          completedAt: r.completed_at,
+          finishReason: r.finish_reason,
+        };
+      });
+
+      const keysToAutoComplete = [];
+      const sessions = (sessRes.rows || []).map((row) => {
+        const raw = row.raw_data && typeof row.raw_data === "object" ? row.raw_data : {};
+        const key = `${String(row.student_nisn || "").trim().toUpperCase()}__${String(row.subject || "").trim().toLowerCase()}`;
+        const matchedResult = completedByKey.get(key);
+        let status = String(row.status || "logged_in");
+        const att = Number(row.attempt_number || 1);
+        let completedAt = row.completed_at || raw.completedAt || "";
+        let finalScore = staff.role === "pengawas" ? null : (row.final_score ?? raw.finalScore ?? null);
+
+        // Sinkron otomatis jika hasil ujian sudah masuk di cbt_exam_results untuk attempt yang sama/lebih baru
+        if (
+          matchedResult &&
+          matchedResult.attemptNumber >= att &&
+          status !== "completed"
+        ) {
+          const startedMs = parseSessionTimeMsHelper(row.started_at || row.login_at);
+          const compMs = parseSessionTimeMsHelper(matchedResult.completedAt);
+          if (!startedMs || !compMs || compMs >= startedMs - 60000) {
+            status = "completed";
+            completedAt = matchedResult.completedAt || completedAt;
+            if (staff.role !== "pengawas" && matchedResult.finalScore !== null) {
+              finalScore = matchedResult.finalScore;
+            }
+            keysToAutoComplete.push({
+              sessionKey: row.session_key,
+              completedAt,
+              finalScore: matchedResult.finalScore,
+            });
+          }
+        }
+
+        return {
+          sessionKey: row.session_key,
+          nisn: row.student_nisn,
+          name: row.student_name,
+          class: row.student_class,
+          examRoom: raw.examRoom || "",
+          subject: row.subject,
+          status,
+          attemptNumber: att,
+          answeredCount: Number(row.answered_count ?? raw.answeredCount ?? 0),
+          totalQuestions: Number(row.total_questions ?? raw.totalQuestions ?? 0),
+          remainingSeconds: Number(row.remaining_seconds ?? raw.remainingSeconds ?? 0),
+          cheatCount: Number(row.cheat_count ?? raw.cheatCount ?? 0),
+          finalScore,
+          lastViolationReason: raw.lastViolationReason || "",
+          lastViolationAt: raw.lastViolationAt || "",
+          finishReason: raw.finishReason || "",
+          loginAt: row.login_at,
+          startedAt: row.started_at,
+          completedAt,
+          updatedAt: row.updated_at || raw.updatedAt || "",
+        };
+      });
+
+      // Perbaiki baris cbt_student_sessions yang tertinggal di DB agar konsisten permanen
+      if (keysToAutoComplete.length > 0) {
+        const sKeys = keysToAutoComplete.map((x) => x.sessionKey);
+        runWithPool((pool) =>
+          pool.query(
+            `UPDATE public.cbt_student_sessions
+             SET status = 'completed', updated_at = NOW()
+             WHERE session_key = ANY($1::text[]) AND status <> 'completed'`,
+            [sKeys]
+          )
+        ).catch(() => {});
+      }
+
+      res.status(200).json({
+        ok: true,
+        serverNowMs: Date.now(),
+        actorRole: staff.role,
+        sessions,
+        completedRefs,
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, message: err?.message || "Gagal mengambil snapshot pantauan." });
+    }
+    return;
+  }
+
+  // 0h) Bersihkan Sesi Kedaluwarsa / Menggantung (Admin, Guru & Pengawas)
+  if (pathname === "/__cbt-cleanup-stale-sessions" && cleanMethod === "POST") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+      if (viaCookie && !isAllowedCookieCsrfOrigin(headers)) {
+        res.status(403).json({ ok: false, message: "Origin tidak diizinkan." });
+        return;
+      }
+      const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+      if (!staff) {
+        res.status(session ? 403 : 401).json({ ok: false, message: "Akses ditolak." });
+        return;
+      }
+
+      let body = {};
+      try {
+        const raw = bodyBuffer && bodyBuffer.length > 0 ? bodyBuffer.toString("utf8") : "{}";
+        body = JSON.parse(raw);
+      } catch (e) {}
+
+      const mode = String(body?.mode || "cleanup").toLowerCase();
+      const resSync = await runWithPool((pool) =>
+        pool.query(`
+          UPDATE public.cbt_student_sessions s
+          SET status = 'completed', updated_at = NOW()
+          WHERE s.status <> 'completed'
+            AND EXISTS (
+              SELECT 1 FROM public.cbt_exam_results r
+              WHERE UPPER(BTRIM(r.student_nisn)) = UPPER(BTRIM(s.student_nisn))
+                AND LOWER(BTRIM(r.subject)) = LOWER(BTRIM(s.subject))
+                AND r.student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+                AND r.exam_title <> '__CBT_LIVE_SESSION__'
+                AND COALESCE(
+                  CASE WHEN (r.raw_data->>'attemptNumber') ~ '^\\d+$' THEN (r.raw_data->>'attemptNumber')::integer ELSE 1 END,
+                  1
+                ) >= COALESCE(s.attempt_number, 1)
+            )
+        `)
+      );
+
+      // Hapus sesi 'logged_in' yang diam di lembar konfirmasi > 10 menit
+      const delLoggedRes = await runWithPool((pool) =>
+        pool.query(`
+          DELETE FROM public.cbt_student_sessions
+          WHERE status = 'logged_in'
+            AND COALESCE(updated_at, login_at) < NOW() - INTERVAL '10 minutes'
+        `)
+      );
+
+      // Sesi 'in_progress' yang waktunya pasti sudah habis atau tidak ada detak jantung > 15 menit
+      const staleWhere = `
+        status IN ('in_progress', 'disconnected', 'expired')
+        AND (
+          (COALESCE(remaining_seconds, 0) <= 0 AND updated_at < NOW() - INTERVAL '2 minutes')
+          OR (COALESCE(remaining_seconds, 0) > 0 AND updated_at < NOW() - (COALESCE(remaining_seconds, 0) || ' seconds')::interval - INTERVAL '3 minutes')
+          OR updated_at < NOW() - INTERVAL '15 minutes'
+        )
+      `;
+
+      let affectedStale = 0;
+      if (mode === "purge") {
+        const delStale = await runWithPool((pool) =>
+          pool.query(`DELETE FROM public.cbt_student_sessions WHERE ${staleWhere}`)
+        );
+        affectedStale = delStale.rowCount || 0;
+      } else {
+        const updStale = await runWithPool((pool) =>
+          pool.query(`
+            UPDATE public.cbt_student_sessions
+            SET status = CASE
+              WHEN COALESCE(remaining_seconds, 0) <= 0
+                OR updated_at < NOW() - (GREATEST(COALESCE(remaining_seconds, 0), 0) || ' seconds')::interval
+              THEN 'expired'
+              ELSE 'disconnected'
+            END,
+            remaining_seconds = CASE
+              WHEN updated_at < NOW() - (GREATEST(COALESCE(remaining_seconds, 0), 0) || ' seconds')::interval THEN 0
+              ELSE GREATEST(0, COALESCE(remaining_seconds, 0) - FLOOR(EXTRACT(EPOCH FROM (NOW() - updated_at)))::integer)
+            END,
+            updated_at = NOW()
+            WHERE status = 'in_progress'
+              AND (
+                updated_at < NOW() - INTERVAL '10 minutes'
+                OR updated_at < NOW() - (GREATEST(COALESCE(remaining_seconds, 0), 0) || ' seconds')::interval - INTERVAL '1 minute'
+              )
+          `)
+        );
+        affectedStale = updStale.rowCount || 0;
+      }
+
+      emitCbtRealtimeEvent({ table: "cbt_student_sessions", op: "CLEANUP", by: staff.role });
+      res.status(200).json({
+        ok: true,
+        reconciledCompleted: resSync.rowCount || 0,
+        removedStaleLogin: delLoggedRes.rowCount || 0,
+        cleanedInProgress: affectedStale,
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, message: err?.message || "Gagal membersihkan sesi kedaluwarsa." });
+    }
+    return;
+  }
+
+  // 0i) Izinkan Ulang / Reset Siswa (Admin, Guru Mapel & Pengawas Ruang)
+  if (pathname === "/__cbt-reset-student-attempt" && cleanMethod === "POST") {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+      if (viaCookie && !isAllowedCookieCsrfOrigin(headers)) {
+        res.status(403).json({ success: false, message: "Origin tidak diizinkan." });
+        return;
+      }
+      const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+      if (!staff) {
+        res.status(session ? 403 : 401).json({
+          success: false,
+          message: "Hanya Admin, Guru Mapel, atau Pengawas Ruang yang dapat mereset percobaan siswa.",
+        });
+        return;
+      }
+      let payload = {};
+      try {
+        const raw = bodyBuffer && bodyBuffer.length > 0 ? bodyBuffer.toString("utf8") : "{}";
+        payload = JSON.parse(raw);
+      } catch (e) {}
+      const nisn = String(payload?.nisn || "").trim();
+      const subject = payload?.subject ? String(payload.subject).trim() : null;
+      if (!nisn) {
+        res.status(400).json({ success: false, message: "NISN siswa wajib diisi." });
+        return;
+      }
+      const rpcRes = await runWithPool((pool) =>
+        pool.query(
+          `SELECT public.cbt_reset_student_attempt_by_staff($1::text, $2::text, $3::text) AS result`,
+          [staff.role, nisn, subject]
+        )
+      );
+      const out = rpcRes.rows?.[0]?.result || { success: false };
+      if (out.success) {
+        emitCbtRealtimeEvent({
+          table: "cbt_student_sessions",
+          op: "RESET",
+          nisn,
+          subject: subject || "",
+        });
+      }
+      res.status(200).json(out);
+    } catch (err) {
+      res.status(500).json({ success: false, message: err?.message || "Gagal mengizinkan ulang siswa." });
+    }
+    return;
+  }
+
+  // 0j) Server-Sent Events Stream Real-Time untuk Admin, Guru & Pengawas
+  if (pathname === "/__cbt-realtime-stream" && cleanMethod === "GET") {
+    try {
+      await ensurePgSchemaInitialized(false);
+      const { session } = await resolveVerifiedSessionFromHeaders(headers);
+      const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+      if (!staff) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(session ? 403 : 401).json({
+          ok: false,
+          message: "Autentikasi staf diperlukan untuk stream pantauan real-time.",
+        });
+        return;
+      }
+
+      await ensurePgRealtimeListener();
+
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      if (typeof res.flushHeaders === "function") res.flushHeaders();
+      res.write(`: connected\n\nevent: ready\ndata: ${JSON.stringify({ ok: true, role: staff.role, serverNowMs: Date.now() })}\n\n`);
+
+      let closed = false;
+      const onEvent = (evt) => {
+        if (closed) return;
+        try {
+          res.write(`event: cbt_update\ndata: ${JSON.stringify(evt)}\n\n`);
+        } catch (e) {
+          cleanup();
+        }
+      };
+      const pingTimer = setInterval(() => {
+        if (closed) return;
+        try {
+          res.write(`: keepalive ${Date.now()}\n\n`);
+        } catch (e) {
+          cleanup();
+        }
+      }, 25000);
+
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(pingTimer);
+        globalCache.realtimeEmitter.off("cbt_event", onEvent);
+        try {
+          res.end();
+        } catch (e) {}
+      };
+
+      globalCache.realtimeEmitter.on("cbt_event", onEvent);
+      res.on("close", cleanup);
+      if (req && typeof req.on === "function") {
+        req.on("close", cleanup);
+      }
+    } catch (err) {
+      if (!res.headersSent) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(500).json({ ok: false, message: err?.message || "Gagal membuka stream real-time." });
+      }
+    }
+    return;
+  }
+
+  // 0k) Rescue & Diagnostik PostgreSQL (Admin Sesi atau Admin PIN)
   if (pathname === "/__cbt-pg-rescue") {
     res.setHeader("Cache-Control", "no-store");
     if (cleanMethod !== "POST") {
@@ -699,42 +1900,72 @@ export async function handlePgRestRequest({
     const identifier = String(payload?.identifier || "").trim();
     const pin = String(payload?.pin || "").trim();
     const action = String(payload?.action || "inspect").trim().toLowerCase();
-    if (!identifier || !pin) {
-      res.status(400).json({ ok: false, message: "Kredensial Super Admin wajib diisi." });
-      return;
-    }
 
     try {
       await ensurePgSchemaInitialized(false);
-      const auth = await verifyTeacherAdminPg(identifier, pin);
-      if (!auth || !auth.ok) {
+      const { session, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+      if (viaCookie && !isAllowedCookieCsrfOrigin(headers)) {
+        res.status(403).json({ ok: false, message: "Origin tidak diizinkan." });
+        return;
+      }
+
+      const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+      let isAdminAuthorized = Boolean(staff && staff.role === "admin");
+
+      if (!isAdminAuthorized) {
+        if (!identifier || !pin) {
+          res.status(403).json({ ok: false, message: "Sesi atau kredensial Super Admin wajib diisi." });
+          return;
+        }
+        const auth = await verifyTeacherAdminPg(identifier, pin, clientIp);
+        if (auth.rateLimited) {
+          res.status(429).json({ ok: false, message: auth.data?.message || "Terlalu banyak percobaan login." });
+          return;
+        }
+        isAdminAuthorized = Boolean(auth && auth.ok);
+      }
+
+      if (!isAdminAuthorized) {
         res.status(403).json({
           ok: false,
-          message:
-            "Verifikasi Super Admin ke PostgreSQL ditolak. Pastikan NIP/Username & PIN Admin sesuai data PostgreSQL saat ini (jika tabel guru ter-reset ke bawaan, login menggunakan PIN bawaan 'admin123').",
+          message: "Verifikasi Super Admin ke PostgreSQL ditolak.",
         });
         return;
       }
 
       if (action === "inspect") {
         const report = await runWithPool(async (pool) => {
-          const [stateRows, qCountRes, qSubRes, keysRes, tokRes, sessRes, resBreakdown, fbStateKeys, rosterProbe] =
-            await Promise.all([
-              pool.query(`
+          const [
+            stateRows,
+            qCountRes,
+            qSubRes,
+            keysRes,
+            tokRes,
+            sessRes,
+            resBreakdown,
+            fbStateKeys,
+            rosterProbe,
+          ] = await Promise.all([
+            pool.query(`
                 SELECT
                   key,
                   updated_at,
                   jsonb_typeof(value) AS val_type,
                   CASE WHEN jsonb_typeof(value) = 'array' THEN jsonb_array_length(value) ELSE NULL END AS arr_len
                 FROM public.cbt_school_state
+                WHERE key <> '__cbt_auth_secret'
                 ORDER BY key ASC
               `),
-              pool.query(`SELECT COUNT(*)::integer AS total, MAX(updated_at) AS max_updated FROM public.cbt_questions`),
-              pool.query(`SELECT COALESCE(subject, '-') AS subject, COUNT(*)::integer AS cnt FROM public.cbt_questions GROUP BY subject ORDER BY cnt DESC, subject ASC`),
-              pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_question_keys`),
-              pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_exam_tokens`),
-              pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_student_sessions`),
-              pool.query(`
+            pool.query(
+              `SELECT COUNT(*)::integer AS total, MAX(updated_at) AS max_updated FROM public.cbt_questions`
+            ),
+            pool.query(
+              `SELECT COALESCE(subject, '-') AS subject, COUNT(*)::integer AS cnt FROM public.cbt_questions GROUP BY subject ORDER BY cnt DESC, subject ASC`
+            ),
+            pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_question_keys`),
+            pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_exam_tokens`),
+            pool.query(`SELECT COUNT(*)::integer AS total FROM public.cbt_student_sessions`),
+            pool.query(`
                 SELECT
                   COUNT(*) FILTER (WHERE student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__') AND exam_title <> '__CBT_LIVE_SESSION__')::integer AS real_results,
                   COUNT(*) FILTER (WHERE student_nisn = '__CBT_STATE__')::integer AS fallback_state_rows,
@@ -742,9 +1973,13 @@ export async function handlePgRestRequest({
                   COUNT(*) FILTER (WHERE exam_title = '__CBT_LIVE_SESSION__')::integer AS fallback_session_rows
                 FROM public.cbt_exam_results
               `),
-              pool.query(`SELECT student_name AS key, completed_at FROM public.cbt_exam_results WHERE student_nisn = '__CBT_STATE__' ORDER BY id DESC`),
-              pool.query(`SELECT key, value FROM public.cbt_school_state WHERE key IN ('cbt_teachers_list', 'cbt_students_list', 'cbt_school_config', 'cbt_config')`),
-            ]);
+            pool.query(
+              `SELECT student_name AS key, completed_at FROM public.cbt_exam_results WHERE student_nisn = '__CBT_STATE__' ORDER BY id DESC`
+            ),
+            pool.query(
+              `SELECT key, value FROM public.cbt_school_state WHERE key IN ('cbt_teachers_list', 'cbt_students_list', 'cbt_school_config', 'cbt_config')`
+            ),
+          ]);
 
           let sampleStudentsLikely = false;
           let studentsCount = 0;
@@ -850,7 +2085,13 @@ export async function handlePgRestRequest({
 
           const fallbackState = {};
           (fbStateRes.rows || []).forEach((row) => {
-            if (row && row.key && row.raw_data !== undefined && fallbackState[row.key] === undefined) {
+            if (
+              row &&
+              row.key &&
+              !INTERNAL_BLOCKED_STATE_KEYS.has(row.key) &&
+              row.raw_data !== undefined &&
+              fallbackState[row.key] === undefined
+            ) {
               fallbackState[row.key] = row.raw_data;
             }
           });
@@ -873,7 +2114,9 @@ export async function handlePgRestRequest({
 
       if (action === "repair_question_keys_mirror") {
         const remapRes = await runWithPool(async (pool) => {
-          const r = await pool.query("SELECT public.cbt_migrate_and_remap_question_keys_internal(false) AS result");
+          const r = await pool.query(
+            "SELECT public.cbt_migrate_and_remap_question_keys_internal(false) AS result"
+          );
           return r.rows?.[0]?.result || { success: true };
         });
         res.status(200).json({ ok: true, action: "repair_question_keys_mirror", result: remapRes });
@@ -882,7 +2125,10 @@ export async function handlePgRestRequest({
 
       res.status(400).json({ ok: false, message: "Aksi pemulihan PostgreSQL tidak dikenal." });
     } catch (err) {
-      res.status(500).json({ ok: false, message: err?.message || "Gagal memproses diagnostik PostgreSQL." });
+      res.status(500).json({
+        ok: false,
+        message: err?.message || "Gagal memproses diagnostik PostgreSQL.",
+      });
     }
     return;
   }
@@ -892,6 +2138,21 @@ export async function handlePgRestRequest({
   } catch (initErr) {
     res.setHeader("Cache-Control", "no-store");
     res.status(500).json(formatPgError(initErr));
+    return;
+  }
+
+  const { session: reqSession, viaCookie } = await resolveVerifiedSessionFromHeaders(headers);
+  if (
+    viaCookie &&
+    cleanMethod !== "GET" &&
+    cleanMethod !== "HEAD" &&
+    !isAllowedCookieCsrfOrigin(headers)
+  ) {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(403).json({
+      code: "42501",
+      message: "Cross-origin cookie mutation denied.",
+    });
     return;
   }
 
@@ -924,6 +2185,163 @@ export async function handlePgRestRequest({
       }
     }
 
+    // Rate Limit pemeriksaan kredensial & token
+    if (fnName === "cbt_verify_teacher_login") {
+      const idKey = `teacher:${String(paramsObj.p_identifier || "").trim()}`;
+      const rl = checkAuthRateLimit(clientIp, idKey);
+      if (rl.limited) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(429).json({
+          success: false,
+          message: `Terlalu banyak percobaan login gagal. Tunggu ${rl.retryAfterSec} detik sebelum mencoba kembali.`,
+        });
+        return;
+      }
+    } else if (fnName === "cbt_verify_student_login") {
+      const idKey = `student:${String(paramsObj.p_nisn || "").trim()}`;
+      const rl = checkAuthRateLimit(clientIp, idKey);
+      if (rl.limited) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(429).json({
+          success: false,
+          message: `Terlalu banyak percobaan login gagal. Tunggu ${rl.retryAfterSec} detik sebelum mencoba kembali.`,
+        });
+        return;
+      }
+    } else if (fnName === "cbt_verify_exam_token") {
+      if (!reqSession) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(401).json({
+          success: false,
+          valid: false,
+          message: "Silakan login sebagai peserta terlebih dahulu sebelum memverifikasi token.",
+        });
+        return;
+      }
+      const actorBucket = `token:${reqSession.actorId}`;
+      const rl = checkAuthRateLimit(clientIp, actorBucket);
+      if (rl.limited) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(429).json({
+          success: false,
+          valid: false,
+          message: `Terlalu banyak percobaan token salah. Tunggu ${rl.retryAfterSec} detik.`,
+        });
+        return;
+      }
+    }
+
+    // Privileged session-backed RPC dispatch (hindari mengirim p_pin berulang dari klien)
+    if (
+      fnName === "cbt_sync_question_vault" ||
+      fnName === "cbt_sync_token_vault" ||
+      fnName === "cbt_migrate_and_remap_question_keys"
+    ) {
+      const staff = reqSession ? await refreshVerifiedStaffAccount(reqSession) : null;
+      if (staff) {
+        try {
+          let result = null;
+          if (fnName === "cbt_sync_question_vault") {
+            const qRes = await runWithPool((pool) =>
+              pool.query(
+                `SELECT public.cbt_sync_question_vault_internal($1::text, $2::jsonb, $3::text, $4::boolean) AS result`,
+                [
+                  staff.role,
+                  coerceScalarParam(paramsObj.p_questions ?? null, "jsonb"),
+                  coerceScalarParam(paramsObj.p_delete_key ?? null, "text"),
+                  Boolean(paramsObj.p_replace_all),
+                ]
+              )
+            );
+            result = qRes.rows?.[0]?.result ?? null;
+          } else if (fnName === "cbt_sync_token_vault") {
+            const qRes = await runWithPool((pool) =>
+              pool.query(
+                `SELECT public.cbt_sync_token_vault_internal($1::text, $2::text, $3::jsonb, $4::text) AS result`,
+                [
+                  staff.role,
+                  coerceScalarParam(paramsObj.p_config_token ?? null, "text"),
+                  coerceScalarParam(paramsObj.p_schedule_tokens ?? null, "jsonb"),
+                  String(paramsObj.p_mode || "read"),
+                ]
+              )
+            );
+            result = qRes.rows?.[0]?.result ?? null;
+          } else {
+            if (staff.role === "pengawas") {
+              result = {
+                success: false,
+                unauthorized: true,
+                message: "Akun Pengawas Ruang tidak dapat menjalankan migrasi kunci soal.",
+              };
+            } else {
+              const qRes = await runWithPool((pool) =>
+                pool.query(
+                  `SELECT public.cbt_migrate_and_remap_question_keys_internal($1::boolean) AS result`,
+                  [Boolean(paramsObj.p_dry_run)]
+                )
+              );
+              result = qRes.rows?.[0]?.result ?? null;
+            }
+          }
+          res.setHeader("Cache-Control", "no-store");
+          res.setHeader("Content-Type", "application/json");
+          res.status(200).send(JSON.stringify(result));
+          return;
+        } catch (err) {
+          res.setHeader("Cache-Control", "no-store");
+          res.status(400).json(formatPgError(err));
+          return;
+        }
+      }
+
+      // Tanpa sesi staf, tetap cek rate limit sebelum fallback ke verifikasi PIN RPC
+      const idKey = `staff_rpc:${String(paramsObj.p_identifier || "").trim()}`;
+      const rl = checkAuthRateLimit(clientIp, idKey);
+      if (rl.limited) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(429).json({
+          success: false,
+          unauthorized: true,
+          message: `Terlalu banyak percobaan otorisasi gagal. Tunggu ${rl.retryAfterSec} detik.`,
+        });
+        return;
+      }
+    }
+
+    // Validasi pemilik NISN pada submission ujian
+    if (fnName === "cbt_grade_and_submit_exam") {
+      if (!reqSession) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(401).json({
+          success: false,
+          message: "Sesi peserta telah berakhir atau belum terautentikasi. Harap login kembali.",
+        });
+        return;
+      }
+      const pNisn = String(paramsObj?.p_payload?.student?.nisn || "").trim().toUpperCase();
+      if (reqSession.role === "student") {
+        if (!pNisn || pNisn !== reqSession.actorId.trim().toUpperCase()) {
+          res.setHeader("Cache-Control", "no-store");
+          res.status(403).json({
+            success: false,
+            message: "NISN pengirim tidak cocok dengan sesi login peserta.",
+          });
+          return;
+        }
+      } else {
+        const staff = await refreshVerifiedStaffAccount(reqSession);
+        if (!staff || (staff.role !== "admin" && staff.role !== "guru")) {
+          res.setHeader("Cache-Control", "no-store");
+          res.status(403).json({
+            success: false,
+            message: "Peran akun ini tidak dapat mengirim jawaban ujian.",
+          });
+          return;
+        }
+      }
+    }
+
     const sqlArgs = [];
     const placeholders = [];
     argSpecs.forEach((spec, idx) => {
@@ -936,7 +2354,77 @@ export async function handlePgRestRequest({
     try {
       const rpcSql = `SELECT public."${fnName}"(${placeholders.join(", ")}) AS result`;
       const queryRes = await runWithPool((pool) => pool.query(rpcSql, sqlArgs));
-      const result = queryRes.rows?.[0]?.result ?? null;
+      let result = queryRes.rows?.[0]?.result ?? null;
+
+      // Terbitkan HMAC Cookie + In-Memory Token saat login sukses
+      if (fnName === "cbt_verify_teacher_login" && result && typeof result === "object") {
+        const idKey = `teacher:${String(paramsObj.p_identifier || "").trim()}`;
+        if (result.success && result.teacher) {
+          clearAuthFailure(clientIp, idKey);
+          const { pin: _dropPin, ...cleanTeacher } = result.teacher;
+          const role = String(cleanTeacher.role || (cleanTeacher.id === "admin" ? "admin" : "guru"))
+            .trim()
+            .toLowerCase();
+          const secret = await getCbtAuthSecret();
+          const token = signTokenWithSecret(
+            {
+              role,
+              actorId: cleanTeacher.id || cleanTeacher.nip || paramsObj.p_identifier,
+              actorName: cleanTeacher.name || "",
+              className: cleanTeacher.classLevel || "",
+              examRoom: cleanTeacher.examRoom || "",
+            },
+            secret
+          );
+          appendSetCookie(res, buildSessionCookieHeader(headers, token));
+          result = { ...result, teacher: cleanTeacher, _authToken: token };
+        } else if (!result.not_seeded) {
+          recordAuthFailure(clientIp, idKey);
+        }
+      } else if (fnName === "cbt_verify_student_login" && result && typeof result === "object") {
+        const idKey = `student:${String(paramsObj.p_nisn || "").trim()}`;
+        if (result.success && result.student) {
+          clearAuthFailure(clientIp, idKey);
+          const stu = result.student;
+          const secret = await getCbtAuthSecret();
+          const token = signTokenWithSecret(
+            {
+              role: "student",
+              actorId: stu.nisn || paramsObj.p_nisn,
+              actorName: stu.name || "",
+              className: stu.class || "",
+              examRoom: stu.examRoom || "",
+            },
+            secret
+          );
+          appendSetCookie(res, buildSessionCookieHeader(headers, token));
+          result = { ...result, _authToken: token };
+        } else if (!result.not_seeded) {
+          recordAuthFailure(clientIp, idKey);
+        }
+      } else if (fnName === "cbt_verify_exam_token" && result && typeof result === "object" && reqSession) {
+        const actorBucket = `token:${reqSession.actorId}`;
+        if (result.valid) clearAuthFailure(clientIp, actorBucket);
+        else recordAuthFailure(clientIp, actorBucket);
+      } else if (
+        (fnName === "cbt_sync_question_vault" ||
+          fnName === "cbt_sync_token_vault" ||
+          fnName === "cbt_migrate_and_remap_question_keys") &&
+        result &&
+        typeof result === "object"
+      ) {
+        const idKey = `staff_rpc:${String(paramsObj.p_identifier || "").trim()}`;
+        if (result.success) clearAuthFailure(clientIp, idKey);
+        else if (result.unauthorized) recordAuthFailure(clientIp, idKey);
+      } else if (fnName === "cbt_grade_and_submit_exam" && result && typeof result === "object" && result.success) {
+        emitCbtRealtimeEvent({
+          table: "cbt_exam_results",
+          op: "INSERT",
+          nisn: paramsObj?.p_payload?.student?.nisn || "",
+          subject: paramsObj?.p_payload?.subject || "",
+        });
+      }
+
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Content-Type", "application/json");
       res.status(200).send(JSON.stringify(result));
@@ -975,6 +2463,52 @@ export async function handlePgRestRequest({
     return;
   }
 
+  // Resolve current authoritative role
+  let verifiedActor = null;
+  if (reqSession) {
+    if (reqSession.role === "student") {
+      verifiedActor = reqSession;
+    } else {
+      verifiedActor = await refreshVerifiedStaffAccount(reqSession);
+    }
+  }
+  const actorRole = verifiedActor ? verifiedActor.role : "anon";
+  const isStaff = actorRole === "admin" || actorRole === "guru" || actorRole === "pengawas";
+  const isAdminOrGuru = actorRole === "admin" || actorRole === "guru";
+
+  const deny = (statusCode, msg) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(statusCode).json({ code: statusCode === 401 ? "PGRST301" : "42501", message: msg });
+  };
+
+  // RBAC Enforcement per Table & Method
+  if (table === "cbt_exam_results") {
+    if (!verifiedActor) return deny(401, "Autentikasi diperlukan untuk mengakses hasil ujian.");
+    if (!isAdminOrGuru) return deny(403, "Akses hasil ujian & analisis nilai dibatasi hanya untuk Admin dan Guru Mapel.");
+  } else if (table === "cbt_questions") {
+    if (cleanMethod === "GET" || cleanMethod === "HEAD") {
+      if (!verifiedActor) return deny(401, "Harap login untuk mengakses naskah soal ujian.");
+      if (actorRole !== "admin" && actorRole !== "guru" && actorRole !== "student") {
+        return deny(403, "Akses butir soal ditutup untuk peran ini.");
+      }
+    } else {
+      if (!verifiedActor) return deny(401, "Autentikasi diperlukan.");
+      if (!isAdminOrGuru) return deny(403, "Hanya Admin atau Guru Mapel yang dapat mengubah soal.");
+    }
+  } else if (table === "cbt_student_sessions") {
+    if (!verifiedActor) return deny(401, "Harap login untuk mengakses status sesi ujian.");
+  } else if (table === "cbt_school_state") {
+    if (cleanMethod !== "GET" && cleanMethod !== "HEAD") {
+      const teachersSeeded = await isTeachersListSeeded();
+      if (teachersSeeded) {
+        if (!verifiedActor) return deny(401, "Autentikasi Admin diperlukan.");
+        if (actorRole !== "admin") {
+          return deny(403, "Hanya Super Admin yang dapat mengubah konfigurasi / roster sekolah.");
+        }
+      }
+    }
+  }
+
   const prefer = parsePreferHeader(headers["prefer"]);
   const acceptHdr = String(headers["accept"] || "").toLowerCase();
   const wantsSingle = acceptHdr.includes("application/vnd.pgrst.object+json");
@@ -982,7 +2516,23 @@ export async function handlePgRestRequest({
   if (cleanMethod === "GET" || cleanMethod === "HEAD") {
     try {
       const values = [];
-      const whereSql = buildWhereClause(table, searchParams, values);
+      const forcedFilters = [];
+      if (table === "cbt_student_sessions" && actorRole === "student") {
+        values.push(verifiedActor.actorId);
+        forcedFilters.push(`UPPER(BTRIM("student_nisn")) = UPPER(BTRIM($${values.length}::text))`);
+      }
+      if (table === "cbt_school_state") {
+        forcedFilters.push(`"key" <> '__cbt_auth_secret'`);
+        if (actorRole === "anon" || actorRole === "student") {
+          forcedFilters.push(`"key" IN ('cbt_config', 'cbt_school_config', 'cbt_exam_schedules', 'cbt_questions_migrated_v1')`);
+        } else if (actorRole === "pengawas") {
+          forcedFilters.push(`"key" IN ('cbt_config', 'cbt_school_config', 'cbt_exam_schedules', 'cbt_questions_migrated_v1', 'cbt_students_list')`);
+        } else if (actorRole === "guru") {
+          forcedFilters.push(`"key" IN ('cbt_config', 'cbt_school_config', 'cbt_exam_schedules', 'cbt_questions_migrated_v1', 'cbt_students_list', 'cbt_teachers_list')`);
+        }
+      }
+
+      const whereSql = buildWhereClause(table, searchParams, values, forcedFilters);
       const { sql: selectSql, countOnlyMode } = buildSelectClause(table, searchParams.get("select"));
       const orderSql = buildOrderClause(table, searchParams.get("order"));
       const { limit, offset } = parseRangeAndPagination(headers, searchParams);
@@ -1022,6 +2572,20 @@ export async function handlePgRestRequest({
         rows = qRes.rows || [];
       }
 
+      // Sanitasi kolom sensitif sesuai role pemanggil
+      if (table === "cbt_school_state" && !countOnlyMode) {
+        rows = rows.map((r) => sanitizeStateRowForRole(r, actorRole)).filter(Boolean);
+      } else if (table === "cbt_questions" && actorRole === "student" && !countOnlyMode) {
+        rows = rows.map((r) => {
+          if (r && r.raw_data && typeof r.raw_data === "object") {
+            return { ...r, raw_data: sanitizeQuestionRawForStudent(r.raw_data) };
+          }
+          return r;
+        });
+      } else if (table === "cbt_student_sessions" && actorRole === "pengawas" && !countOnlyMode) {
+        rows = rows.map((r) => ({ ...r, final_score: null }));
+      }
+
       if (totalCount !== null) {
         if (rows.length > 0) {
           res.setHeader("Content-Range", `${offset}-${offset + rows.length - 1}/${totalCount}`);
@@ -1030,18 +2594,8 @@ export async function handlePgRestRequest({
         }
       }
 
-      const bypass =
-        headers["x-cbt-bypass-cache"] === "1" ||
-        String(headers["cache-control"] || "").toLowerCase().includes("no-cache");
-      const isCacheable = !bypass && table === "cbt_questions";
-      if (isCacheable) {
-        res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=120");
-        res.setHeader("X-CBT-Cache", "VERCEL-CDN-EDGE");
-      } else {
-        res.setHeader("Cache-Control", "no-store");
-        res.setHeader("X-CBT-Cache", "BYPASS");
-      }
-
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-CBT-Cache", "BYPASS");
       res.setHeader("Content-Type", "application/json");
       if (wantsSingle) {
         if (rows.length === 0) {
@@ -1075,6 +2629,33 @@ export async function handlePgRestRequest({
       res.setHeader("Cache-Control", "no-store");
       res.status(201).json(prefer.returnRep ? [] : "");
       return;
+    }
+
+    // Validasi ketat payload sesuai role
+    if (table === "cbt_school_state") {
+      for (const item of rowList) {
+        if (item && INTERNAL_BLOCKED_STATE_KEYS.has(String(item.key || ""))) {
+          return deny(403, "Key state internal dilindungi.");
+        }
+      }
+      globalCache.staffCache = { at: 0, teachers: null };
+    } else if (table === "cbt_student_sessions" && actorRole === "student") {
+      const allowedStatuses = new Set(["logged_in", "in_progress", "exited"]);
+      for (const item of rowList) {
+        if (!item || typeof item !== "object") continue;
+        const itemNisn = String(item.student_nisn || "").trim().toUpperCase();
+        if (!itemNisn || itemNisn !== verifiedActor.actorId.trim().toUpperCase()) {
+          return deny(403, "Siswa hanya boleh memperbarui sesi miliknya sendiri.");
+        }
+        const st = String(item.status || "logged_in").trim().toLowerCase();
+        if (!allowedStatuses.has(st)) {
+          return deny(403, "Status 'completed' hanya dapat ditulis melalui server grading.");
+        }
+        delete item.final_score;
+        if (item.raw_data && typeof item.raw_data === "object") {
+          delete item.raw_data.finalScore;
+        }
+      }
     }
 
     const conflictRaw = String(searchParams.get("on_conflict") || schema.pk).trim();
@@ -1141,6 +2722,10 @@ export async function handlePgRestRequest({
         }
       });
 
+      if (table === "cbt_student_sessions" || table === "cbt_exam_results" || table === "cbt_questions") {
+        emitCbtRealtimeEvent({ table, op: "UPSERT" });
+      }
+
       res.setHeader("Cache-Control", "no-store");
       if (prefer.returnRep) {
         res.setHeader("Content-Type", "application/json");
@@ -1166,6 +2751,20 @@ export async function handlePgRestRequest({
       return;
     }
 
+    if (table === "cbt_school_state") {
+      if (INTERNAL_BLOCKED_STATE_KEYS.has(String(bodyJson?.key || ""))) {
+        return deny(403, "Key state internal dilindungi.");
+      }
+      globalCache.staffCache = { at: 0, teachers: null };
+    } else if (table === "cbt_student_sessions" && actorRole === "student") {
+      const allowedStatuses = new Set(["logged_in", "in_progress", "exited"]);
+      if (bodyJson.status !== undefined && !allowedStatuses.has(String(bodyJson.status).toLowerCase())) {
+        return deny(403, "Status 'completed' tidak boleh diubah langsung oleh peserta.");
+      }
+      delete bodyJson.final_score;
+      delete bodyJson.student_nisn;
+    }
+
     const patchCols = Object.keys(bodyJson || {}).filter((k) => Boolean(schema.cols[k]));
     if (patchCols.length === 0) {
       res.setHeader("Cache-Control", "no-store");
@@ -1180,10 +2779,21 @@ export async function handlePgRestRequest({
         values.push(coerceScalarParam(bodyJson[col], colType));
         return `"${col}" = $${values.length}${pgTypeCast(colType)}`;
       });
-      const whereSql = buildWhereClause(table, searchParams, values);
+      const forcedFilters = [];
+      if (table === "cbt_school_state") {
+        forcedFilters.push(`"key" <> '__cbt_auth_secret'`);
+      } else if (table === "cbt_student_sessions" && actorRole === "student") {
+        values.push(verifiedActor.actorId);
+        forcedFilters.push(`UPPER(BTRIM("student_nisn")) = UPPER(BTRIM($${values.length}::text))`);
+      }
+
+      const whereSql = buildWhereClause(table, searchParams, values, forcedFilters);
       const retSql = prefer.returnRep ? " RETURNING *" : "";
       const sql = `UPDATE public."${table}" SET ${setParts.join(", ")} ${whereSql}${retSql}`;
       const updRes = await runTableQueryWithSchemaRetry((pool) => pool.query(sql, values));
+      if (table === "cbt_student_sessions" || table === "cbt_exam_results" || table === "cbt_questions") {
+        emitCbtRealtimeEvent({ table, op: "UPDATE" });
+      }
       res.setHeader("Cache-Control", "no-store");
       if (prefer.returnRep) {
         res.setHeader("Content-Type", "application/json");
@@ -1201,10 +2811,21 @@ export async function handlePgRestRequest({
   if (cleanMethod === "DELETE") {
     try {
       const values = [];
-      const whereSql = buildWhereClause(table, searchParams, values);
+      const forcedFilters = [];
+      if (table === "cbt_school_state") {
+        forcedFilters.push(`"key" <> '__cbt_auth_secret'`);
+        globalCache.staffCache = { at: 0, teachers: null };
+      } else if (table === "cbt_student_sessions" && actorRole === "student") {
+        values.push(verifiedActor.actorId);
+        forcedFilters.push(`UPPER(BTRIM("student_nisn")) = UPPER(BTRIM($${values.length}::text))`);
+      }
+      const whereSql = buildWhereClause(table, searchParams, values, forcedFilters);
       const retSql = prefer.returnRep ? " RETURNING *" : "";
       const delSql = `DELETE FROM public."${table}" ${whereSql}${retSql}`;
       const delRes = await runTableQueryWithSchemaRetry((pool) => pool.query(delSql, values));
+      if (table === "cbt_student_sessions" || table === "cbt_exam_results" || table === "cbt_questions") {
+        emitCbtRealtimeEvent({ table, op: "DELETE" });
+      }
       res.setHeader("Cache-Control", "no-store");
       if (prefer.returnRep) {
         res.setHeader("Content-Type", "application/json");

@@ -47,7 +47,54 @@ class SupabaseSyncManager {
     this._recentlyRemovedSessionKeys = new Map();
     this._proxyBypassUntil = 0;
     this._failoverRoute = null;
+    this._inMemoryAuthToken = '';
+    this._realtimeEventSource = null;
     this.initClient();
+  }
+
+  setInMemoryAuthToken(token) {
+    this._inMemoryAuthToken = String(token || '').trim();
+  }
+
+  getInMemoryAuthToken() {
+    return this._inMemoryAuthToken || '';
+  }
+
+  async fetchAuthMe() {
+    if (!this.isProxyUrl()) return { authenticated: false, role: null, actor: null };
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return { authenticated: false, role: null, actor: null };
+    try {
+      const headers = {};
+      if (this._inMemoryAuthToken) headers['x-cbt-session'] = this._inMemoryAuthToken;
+      const resp = await fetch(`${proxyUrl}/__cbt-auth-me`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers
+      });
+      if (!resp.ok) return { authenticated: false, role: null, actor: null };
+      const data = await resp.json();
+      return (data && typeof data === 'object') ? data : { authenticated: false, role: null, actor: null };
+    } catch (e) {
+      return { authenticated: false, role: null, actor: null };
+    }
+  }
+
+  async logoutServerSession() {
+    this._inMemoryAuthToken = '';
+    this.unsubscribeRealtimeNotifications();
+    if (!this.isProxyUrl()) return { ok: true };
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return { ok: true };
+    try {
+      await fetch(`${proxyUrl}/__cbt-auth-logout`, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store'
+      });
+    } catch (e) {}
+    return { ok: true };
   }
 
   _normalizeUrl(rawUrl) {
@@ -363,17 +410,27 @@ class SupabaseSyncManager {
   }
 
   async verifyTeacherLoginRpc(identifier, pin) {
-    return this.callSecurityRpc('cbt_verify_teacher_login', {
+    const res = await this.callSecurityRpc('cbt_verify_teacher_login', {
       p_identifier: String(identifier || '').trim(),
       p_pin: String(pin || '').trim()
     });
+    if (res && typeof res === 'object' && res._authToken) {
+      this._inMemoryAuthToken = String(res._authToken).trim();
+      delete res._authToken;
+    }
+    return res;
   }
 
   async verifyStudentLoginRpc(nisn, password) {
-    return this.callSecurityRpc('cbt_verify_student_login', {
+    const res = await this.callSecurityRpc('cbt_verify_student_login', {
       p_nisn: String(nisn || '').trim(),
       p_password: String(password || '').trim()
     });
+    if (res && typeof res === 'object' && res._authToken) {
+      this._inMemoryAuthToken = String(res._authToken).trim();
+      delete res._authToken;
+    }
+    return res;
   }
 
   async lookupStudentHintRpc(nisn) {
@@ -627,17 +684,21 @@ class SupabaseSyncManager {
         let timerId = null;
         let onCallerAbort = null;
         const attemptInit = { ...(init || {}) };
+        if (!attemptInit.credentials) attemptInit.credentials = 'include';
         const isStaffLogged = Boolean(self.getPrivilegedCredentials());
         const wantsBypass =
           isStaffLogged ||
           originalUrl.includes('cbt_school_state') ||
           originalUrl.includes('cbt_exam_results') ||
+          originalUrl.includes('cbt_student_sessions') ||
           originalUrl.includes('/rpc/');
-        if (wantsBypass && typeof Headers !== 'undefined') {
+        const hasMemToken = Boolean(self._inMemoryAuthToken);
+        if ((wantsBypass || hasMemToken) && typeof Headers !== 'undefined') {
           try {
             const baseHeaders = attemptInit.headers || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
             const h = new Headers(baseHeaders || {});
-            if (!h.has('x-cbt-bypass-cache')) h.set('x-cbt-bypass-cache', '1');
+            if (wantsBypass && !h.has('x-cbt-bypass-cache')) h.set('x-cbt-bypass-cache', '1');
+            if (hasMemToken && !h.has('x-cbt-session')) h.set('x-cbt-session', self._inMemoryAuthToken);
             attemptInit.headers = h;
           } catch (eHdr) {}
         }
@@ -774,18 +835,28 @@ class SupabaseSyncManager {
         const errMsgLower = String(error?.message || '').toLowerCase();
         const isPermDenied = Boolean(error) && (
           error.code === '42501' ||
+          error.code === 'PGRST301' ||
           status === 401 ||
           status === 403 ||
           errMsgLower.includes('permission denied') ||
           errMsgLower.includes('insufficient_privilege') ||
-          errMsgLower.includes('row-level security')
+          errMsgLower.includes('row-level security') ||
+          errMsgLower.includes('autentikasi') ||
+          errMsgLower.includes('login')
         );
 
+        const protectedLockTables = new Set([
+          'cbt_question_keys',
+          'cbt_exam_tokens',
+          'cbt_exam_results',
+          'cbt_questions',
+          'cbt_student_sessions'
+        ]);
         if (!error) {
           ready = true;
           note = typeof count === 'number' ? `${count} baris` : 'Aktif';
-        } else if ((sp.name === 'cbt_question_keys' || sp.name === 'cbt_exam_tokens') && isPermDenied) {
-          // Tabel cbt_question_keys & cbt_exam_tokens sengaja memblokir SELECT dari anon agar kunci/token aman 100%
+        } else if (protectedLockTables.has(sp.name) && isPermDenied) {
+          // Tabel dilindungi RBAC/RLS ketat agar data/kunci/token/hasil ujian tidak bocor ke publik
           ready = true;
           note = 'Aktif & Terkunci Aman';
         } else if (this.isTableMissingErr(error, sp.name)) {
@@ -817,7 +888,7 @@ class SupabaseSyncManager {
           const rMsg = String(rpcTest.error.message || '').toLowerCase();
           rpcReady = !(rpcTest.error.code === 'PGRST202' || rMsg.includes('could not find the function'));
         }
-        if (!tokRpcTest.error) {
+        if (!tokRpcTest.error || tokRpcTest.status === 401 || tokRpcTest.status === 403 || tokRpcTest.status === 429) {
           tokenRpcReady = true;
         } else {
           const tMsg = String(tokRpcTest.error.message || '').toLowerCase();
@@ -979,7 +1050,17 @@ class SupabaseSyncManager {
         }
       }
 
-      if (error && error.code !== 'PGRST116') {
+      const isProtectedConnOk = Boolean(
+        error && (
+          status === 401 ||
+          status === 403 ||
+          error.code === 'PGRST301' ||
+          error.code === '42501' ||
+          String(error.message || '').toLowerCase().includes('autentikasi')
+        )
+      );
+
+      if (error && error.code !== 'PGRST116' && !isProtectedConnOk) {
         if (this.isTableMissingErr(error, 'cbt_exam_results')) {
           const detailNote = [error.code, error.message].filter(Boolean).join(': ');
           return {
@@ -3644,6 +3725,27 @@ class SupabaseSyncManager {
   async fetchStudentAttemptsStatusFromCloud(nisn) {
     if (!this.client || !this.isConnected || !nisn) return { success: false, records: [] };
     try {
+      const deletedSigs = this._getDeletedResultSignatures();
+      if (this.isProxyUrl()) {
+        const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+        if (proxyUrl) {
+          const hdrs = {};
+          if (this._inMemoryAuthToken) hdrs['x-cbt-session'] = this._inMemoryAuthToken;
+          const resp = await fetch(`${proxyUrl}/__cbt-student-attempts?nisn=${encodeURIComponent(String(nisn).trim())}`, {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store',
+            headers: hdrs
+          });
+          if (resp.ok) {
+            const payload = await resp.json();
+            if (payload && payload.success && Array.isArray(payload.records)) {
+              const filtered = payload.records.filter(r => !deletedSigs.has(`ROW:${r._cloudRowId || r.id}`));
+              return { success: true, records: filtered };
+            }
+          }
+        }
+      }
       const { data, error } = await this.client
         .from('cbt_exam_results')
         .select('id, student_name, student_nisn, student_class, exam_title, subject, completed_at')
@@ -3651,7 +3753,6 @@ class SupabaseSyncManager {
         .neq('exam_title', '__CBT_LIVE_SESSION__');
 
       if (error || !Array.isArray(data)) return { success: false, records: [] };
-      const deletedSigs = this._getDeletedResultSignatures();
       const records = data
         .filter(row => row.student_nisn !== '__CBT_STATE__' && row.student_nisn !== '__CBT_QUESTION_ROW__' && row.exam_title !== '__CBT_LIVE_SESSION__')
         .filter(row => !deletedSigs.has(`ROW:${row.id}`))
@@ -3665,6 +3766,107 @@ class SupabaseSyncManager {
       return { success: true, records };
     } catch (e) {
       return { success: false, records: [] };
+    }
+  }
+
+  async fetchMonitoringSnapshot() {
+    if (!this.isProxyUrl()) return null;
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return null;
+    try {
+      const hdrs = {};
+      if (this._inMemoryAuthToken) hdrs['x-cbt-session'] = this._inMemoryAuthToken;
+      const resp = await fetch(`${proxyUrl}/__cbt-monitoring-snapshot`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: hdrs
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (!data || !data.ok) return null;
+      if (Array.isArray(data.sessions)) {
+        this._lastSessionsCache = { at: Date.now(), res: { success: true, data: data.sessions } };
+      }
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async cleanupStaleSessions(mode = 'cleanup') {
+    if (!this.isProxyUrl()) return { ok: false, message: 'Hanya tersedia di mode backend server.' };
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return { ok: false };
+    try {
+      const hdrs = { 'Content-Type': 'application/json' };
+      if (this._inMemoryAuthToken) hdrs['x-cbt-session'] = this._inMemoryAuthToken;
+      const resp = await fetch(`${proxyUrl}/__cbt-cleanup-stale-sessions`, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: hdrs,
+        body: JSON.stringify({ mode })
+      });
+      const data = await resp.json().catch(() => ({ ok: false }));
+      this._lastSessionsCache = { at: 0, res: null };
+      return data;
+    } catch (e) {
+      return { ok: false, message: e?.message || 'Gagal membersihkan sesi kedaluwarsa.' };
+    }
+  }
+
+  async cancelStudentConfirmSession(nisn, subject) {
+    this.removeLocalStudentSession(nisn, subject);
+    this._lastSessionsCache = { at: 0, res: null };
+    if (!this.isProxyUrl()) {
+      return this.removeStudentSession(nisn, subject);
+    }
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return { ok: false };
+    try {
+      const hdrs = { 'Content-Type': 'application/json' };
+      if (this._inMemoryAuthToken) hdrs['x-cbt-session'] = this._inMemoryAuthToken;
+      await fetch(`${proxyUrl}/__cbt-student-cancel-confirm`, {
+        method: 'POST',
+        credentials: 'include',
+        keepalive: true,
+        cache: 'no-store',
+        headers: hdrs,
+        body: JSON.stringify({ nisn: String(nisn || '').trim(), subject: String(subject || '').trim() })
+      });
+      return { ok: true };
+    } catch (e) {
+      return { ok: false };
+    }
+  }
+
+  async resetStudentAttemptRpc(nisn, subject) {
+    this.removeLocalStudentSession(nisn, subject);
+    this._lastSessionsCache = { at: 0, res: null };
+    if (!this.isProxyUrl()) return null;
+    const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+    if (!proxyUrl) return null;
+    try {
+      const hdrs = { 'Content-Type': 'application/json' };
+      if (this._inMemoryAuthToken) hdrs['x-cbt-session'] = this._inMemoryAuthToken;
+      const resp = await fetch(`${proxyUrl}/__cbt-reset-student-attempt`, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: hdrs,
+        body: JSON.stringify({ nisn: String(nisn || '').trim(), subject: subject ? String(subject).trim() : null })
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data) {
+        this._lastCloudResultsStamp = '';
+        const sessionKey = this.buildSessionKey(String(nisn || '').trim(), String(subject || '').trim());
+        this._recentlyRemovedSessionKeys.set(sessionKey, Date.now());
+        return data;
+      }
+      return data;
+    } catch (e) {
+      return null;
     }
   }
 
@@ -3816,14 +4018,38 @@ class SupabaseSyncManager {
     }
   }
 
-  // Subscribe ke Supabase Realtime (postgres_changes) untuk notifikasi instan pelanggaran, selesai ujian & perubahan soal per-baris
-  subscribeToRealtimeNotifications(onSessionEvent, onResultEvent, onQuestionEvent) {
+  // Subscribe ke Realtime (SSE pada Backend Server VPSMurah atau postgres_changes Supabase)
+  subscribeToRealtimeNotifications(onSessionEvent, onResultEvent, onQuestionEvent, onRawUpdate = null) {
     this.unsubscribeRealtimeNotifications();
-    if (!this.client || !this.isConnected || typeof this.client.channel !== 'function') {
+    if (!this.client || !this.isConnected) {
       return null;
     }
     if (this.isProxyUrl()) {
-      // Saat memakai Cloudflare Worker Proxy, gunakan polling hemat egress tanpa membuka WebSocket persisten
+      const proxyUrl = this._normalizeUrl(this.config?.supabaseUrl);
+      if (proxyUrl && typeof EventSource !== 'undefined') {
+        try {
+          const es = new EventSource(`${proxyUrl}/__cbt-realtime-stream`, { withCredentials: true });
+          es.addEventListener('cbt_update', (ev) => {
+            let parsed = {};
+            try { parsed = ev && ev.data ? JSON.parse(ev.data) : {}; } catch (e) {}
+            if (typeof onRawUpdate === 'function') {
+              onRawUpdate(parsed);
+            } else if (parsed.table === 'cbt_questions' && typeof onQuestionEvent === 'function') {
+              onQuestionEvent(parsed);
+            }
+          });
+          es.addEventListener('error', () => {
+            // EventSource otomatis reconnect + fallback polling tetap aktif
+          });
+          this._realtimeEventSource = es;
+          return es;
+        } catch (e) {
+          return null;
+        }
+      }
+      return null;
+    }
+    if (typeof this.client.channel !== 'function') {
       return null;
     }
 
@@ -3928,6 +4154,12 @@ class SupabaseSyncManager {
   }
 
   unsubscribeRealtimeNotifications() {
+    if (this._realtimeEventSource) {
+      try {
+        this._realtimeEventSource.close();
+      } catch (e) {}
+      this._realtimeEventSource = null;
+    }
     if (this.realtimeChannel && this.client && typeof this.client.removeChannel === 'function') {
       try {
         this.client.removeChannel(this.realtimeChannel);

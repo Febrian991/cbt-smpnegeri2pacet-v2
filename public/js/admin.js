@@ -101,6 +101,18 @@ class CBTAdmin {
     this.schedules = this.loadSchedules();
     this.selectedSubjectFilter = 'ALL';
     this.selectedClassFilter = 'ALL';
+    this._inMemoryPin = '';
+  }
+
+  _stripTeacherSecretForStorage(t) {
+    if (!t || typeof t !== 'object') return t;
+    const { pin: _dropPin, ...clean } = t;
+    return clean;
+  }
+
+  _safeExcelCell(val) {
+    if (typeof val !== 'string') return val;
+    return /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
   }
 
   _sanitizeTeachersListForGuru(list) {
@@ -253,10 +265,11 @@ class CBTAdmin {
     if (this.currentTeacher && this.currentTeacher.id) {
       const updatedSelf = normalized.find(t => t.id === this.currentTeacher.id);
       if (updatedSelf) {
-        this.currentTeacher = updatedSelf;
+        const cleanSelf = this._stripTeacherSecretForStorage(updatedSelf);
+        this.currentTeacher = cleanSelf;
         try {
-          localStorage.setItem('cbt_logged_teacher_session', JSON.stringify(updatedSelf));
-          sessionStorage.setItem('cbt_logged_teacher', JSON.stringify(updatedSelf));
+          localStorage.setItem('cbt_logged_teacher_session', JSON.stringify(cleanSelf));
+          sessionStorage.setItem('cbt_logged_teacher', JSON.stringify(cleanSelf));
         } catch (e) {}
       }
     }
@@ -286,8 +299,9 @@ class CBTAdmin {
   getAuthRpcCredentials() {
     if (!this.isAuthenticated || !this.currentTeacher) return null;
     const identifier = String(this.currentTeacher.nip || this.currentTeacher.id || '').trim();
-    const pin = String(this.currentTeacher.pin || '').trim();
-    if (!identifier || !pin) return null;
+    const pin = String(this._inMemoryPin || this.currentTeacher.pin || '').trim();
+    const isProxy = Boolean(typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.isProxyUrl === 'function' && window.supabaseSync.isProxyUrl());
+    if (!identifier || (!pin && !isProxy)) return null;
     return { identifier, pin };
   }
 
@@ -883,11 +897,15 @@ class CBTAdmin {
     this.saveTeachers(this.teachers);
 
     if (this.currentTeacher && this.currentTeacher.id === teacherId) {
-      this.currentTeacher = this.teachers.find(t => t.id === teacherId);
-      try {
-        localStorage.setItem('cbt_logged_teacher_session', JSON.stringify(this.currentTeacher));
-        sessionStorage.setItem('cbt_logged_teacher', JSON.stringify(this.currentTeacher));
-      } catch (e) {}
+      const freshSelf = this.teachers.find(t => t.id === teacherId);
+      if (freshSelf) {
+        this._inMemoryPin = String(newPin || freshSelf.pin || '').trim();
+        this.currentTeacher = this._stripTeacherSecretForStorage(freshSelf);
+        try {
+          localStorage.setItem('cbt_logged_teacher_session', JSON.stringify(this.currentTeacher));
+          sessionStorage.setItem('cbt_logged_teacher', JSON.stringify(this.currentTeacher));
+        } catch (e) {}
+      }
     }
     return { success: true };
   }
@@ -907,7 +925,10 @@ class CBTAdmin {
 
   _completeStaffLogin(teacher, directoryPool = null) {
     this.isAuthenticated = true;
-    this.currentTeacher = { ...teacher };
+    if (teacher && teacher.pin) {
+      this._inMemoryPin = String(teacher.pin).trim();
+    }
+    this.currentTeacher = this._stripTeacherSecretForStorage({ ...teacher });
     this.selectedSubjectFilter = 'ALL';
     this.selectedClassFilter = 'ALL';
 
@@ -1006,8 +1027,7 @@ class CBTAdmin {
     const matchBuckets = [
       pool.filter(t => String(t.nip || '').trim().toLowerCase() === cleanId),
       pool.filter(t => String(t.id || '').trim().toLowerCase() === cleanId),
-      pool.filter(t => String(t.name || '').trim().toLowerCase() === cleanId),
-      cleanId.length >= 3 ? pool.filter(t => String(t.name || '').toLowerCase().includes(cleanId)) : []
+      pool.filter(t => String(t.name || '').trim().toLowerCase() === cleanId)
     ];
 
     for (const candidates of matchBuckets) {
@@ -1026,9 +1046,7 @@ class CBTAdmin {
         cleanId === 'admin' ||
         cleanId === 'proktor' ||
         cleanId === 'superadmin' ||
-        cleanId === '198501012010011001' ||
-        cleanId.includes('admin') ||
-        cleanId.includes('proktor')
+        cleanId === '198501012010011001'
       )
     ) {
       teacher = pool.find(t => t.id === 'admin' || t.role === 'admin');
@@ -1059,7 +1077,8 @@ class CBTAdmin {
     if (typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
       const rpcRes = await window.supabaseSync.verifyTeacherLoginRpc(cleanId, cleanPin);
       if (rpcRes && rpcRes.success && rpcRes.teacher) {
-        const loggedTeacher = { ...rpcRes.teacher, pin: cleanPin };
+        this._inMemoryPin = cleanPin;
+        const loggedTeacher = this._stripTeacherSecretForStorage({ ...rpcRes.teacher });
         return this._completeStaffLogin(loggedTeacher, null);
       }
       const allowCloudFallback = Boolean(
@@ -1365,9 +1384,13 @@ class CBTAdmin {
 
     this.isAuthenticated = false;
     this.currentTeacher = null;
+    this._inMemoryPin = '';
     this.teachers = [];
     this.selectedSubjectFilter = 'ALL';
     this.selectedClassFilter = 'ALL';
+    if (syncMgr && typeof syncMgr.logoutServerSession === 'function') {
+      syncMgr.logoutServerSession().catch(() => {});
+    }
     try {
       localStorage.removeItem('cbt_logged_teacher_session');
       localStorage.removeItem('cbt_active_admin_tab');
@@ -1406,7 +1429,8 @@ class CBTAdmin {
     this.saveTeachers(this.teachers);
 
     if (this.currentTeacher && this.currentTeacher.id === teacherId) {
-      this.currentTeacher.pin = String(newPin).trim();
+      this._inMemoryPin = String(newPin).trim();
+      this.currentTeacher = this._stripTeacherSecretForStorage(this.currentTeacher);
       try {
         localStorage.setItem('cbt_logged_teacher_session', JSON.stringify(this.currentTeacher));
         sessionStorage.setItem('cbt_logged_teacher', JSON.stringify(this.currentTeacher));
@@ -2677,6 +2701,12 @@ class CBTAdmin {
       if (typeof window.supabaseSync.removeLocalStudentSession === 'function') {
         window.supabaseSync.removeLocalStudentSession(nisn, subject);
       }
+      if (typeof window.supabaseSync.resetStudentAttemptRpc === 'function' && window.supabaseSync.isProxyUrl()) {
+        const rpcOut = await window.supabaseSync.resetStudentAttemptRpc(nisn, subject);
+        if (rpcOut && rpcOut.success) {
+          return { success: true, ...rpcOut };
+        }
+      }
       await window.supabaseSync.deleteStudentResultsFromCloud(nisn, subject);
       await window.supabaseSync.removeStudentSession(nisn, subject);
     }
@@ -2710,14 +2740,14 @@ class CBTAdmin {
       const wb = XLSX.utils.book_new();
 
       const aoaData = [
-        [`LAPORAN REKAPITULASI RESMI HASIL UJIAN SEKOLAH (CBT) - ${cfg.schoolName}`],
-        ["Guru Pengampu / Admin:", cur?.name || 'Panitia Ujian'],
-        ["Mata Pelajaran:", currentSub],
-        ["Titi Mangsa:", `${cfg.city}, ${cfg.date}`],
+        [this._safeExcelCell(`LAPORAN REKAPITULASI RESMI HASIL UJIAN SEKOLAH (CBT) - ${cfg.schoolName}`)],
+        ["Guru Pengampu / Admin:", this._safeExcelCell(cur?.name || 'Panitia Ujian')],
+        ["Mata Pelajaran:", this._safeExcelCell(currentSub)],
+        ["Titi Mangsa:", this._safeExcelCell(`${cfg.city}, ${cfg.date}`)],
         [""],
         ["RINGKASAN STATISTIK:"],
         ["Total Peserta", "Rata-Rata Nilai", "Nilai Tertinggi", "Peraih Tertinggi", "Nilai Terendah", "Peraih Terendah", "Ketuntasan (>=75)"],
-        [analytics.totalStudents, analytics.averageScore, analytics.highestScore, analytics.highestStudent, analytics.lowestScore, analytics.lowestStudent, `${analytics.passRatePercentage}%`],
+        [analytics.totalStudents, analytics.averageScore, analytics.highestScore, this._safeExcelCell(analytics.highestStudent), analytics.lowestScore, this._safeExcelCell(analytics.lowestStudent), `${analytics.passRatePercentage}%`],
         [""],
         ["DAFTAR PERINGKAT & EVALUASI JAWABAN SISWA:"],
         ["Rank", "Nama Siswa", "NISN", "Kelas", "Nilai Akhir", "Poin Bobot", "Status Remedial", "Jawaban Siswa (Benar & Salah per Nomor)", "Waktu Selesai", "B / S / K", "Keterangan Curang"]
@@ -2731,22 +2761,22 @@ class CBTAdmin {
 
         aoaData.push([
           idx + 1,
-          r.student?.name || '-',
-          r.student?.nisn || '-',
-          r.student?.class || 'Umum',
+          this._safeExcelCell(r.student?.name || '-'),
+          this._safeExcelCell(r.student?.nisn || '-'),
+          this._safeExcelCell(r.student?.class || 'Umum'),
           r.finalScore,
-          this.formatResultPointsDisplay(r),
-          remedialLabel,
-          this.formatAnswersPlainText(r),
-          r.completedAt,
-          `${r.correctCount} / ${r.incorrectCount} / ${r.unattemptedCount}`,
-          cheatLabel
+          this._safeExcelCell(this.formatResultPointsDisplay(r)),
+          this._safeExcelCell(remedialLabel),
+          this._safeExcelCell(this.formatAnswersPlainText(r)),
+          this._safeExcelCell(r.completedAt),
+          this._safeExcelCell(`${r.correctCount} / ${r.incorrectCount} / ${r.unattemptedCount}`),
+          this._safeExcelCell(cheatLabel)
         ]);
       });
 
       aoaData.push([""]);
       const footerRowIdx = aoaData.length;
-      aoaData.push([this.getPrintStampText()]);
+      aoaData.push([this._safeExcelCell(this.getPrintStampText())]);
 
       const ws = XLSX.utils.aoa_to_sheet(aoaData);
       ws['!merges'] = [{ s: { r: footerRowIdx, c: 0 }, e: { r: footerRowIdx, c: 10 } }];
@@ -2786,16 +2816,16 @@ class CBTAdmin {
           ${results.map((r, i) => `
             <tr>
               <td>${i + 1}</td>
-              <td>${r.student?.name || '-'}</td>
-              <td>'${r.student?.nisn || '-'}</td>
-              <td>${r.student?.class || '-'}</td>
-              <td><b>${r.finalScore}</b></td>
-              <td>${this.formatResultPointsDisplay(r)}</td>
-              <td><b>${this.getRemedialStatusLabel(r.finalScore)}</b></td>
-              <td>${this.formatAnswersPlainText(r)}</td>
-              <td>${r.completedAt}</td>
-              <td>${r.correctCount} / ${r.incorrectCount} / ${r.unattemptedCount}</td>
-              <td>${(r.cheatCount || 0) > 0 ? r.cheatCount + 'x Tab' : 'Tertib (0)'}</td>
+              <td>${this.escapePrintHtml(this._safeExcelCell(r.student?.name || '-'))}</td>
+              <td>'${this.escapePrintHtml(String(r.student?.nisn || '-'))}</td>
+              <td>${this.escapePrintHtml(this._safeExcelCell(r.student?.class || '-'))}</td>
+              <td><b>${this.escapePrintHtml(String(r.finalScore ?? '-'))}</b></td>
+              <td>${this.escapePrintHtml(this._safeExcelCell(this.formatResultPointsDisplay(r)))}</td>
+              <td><b>${this.escapePrintHtml(this._safeExcelCell(this.getRemedialStatusLabel(r.finalScore)))}</b></td>
+              <td>${this.escapePrintHtml(this._safeExcelCell(this.formatAnswersPlainText(r)))}</td>
+              <td>${this.escapePrintHtml(this._safeExcelCell(r.completedAt || '-'))}</td>
+              <td>${this.escapePrintHtml(`${r.correctCount} / ${r.incorrectCount} / ${r.unattemptedCount}`)}</td>
+              <td>${this.escapePrintHtml((r.cheatCount || 0) > 0 ? `${r.cheatCount}x Tab` : 'Tertib (0)')}</td>
             </tr>
           `).join('')}
         </table>
@@ -3889,11 +3919,11 @@ class CBTAdmin {
     let dataRows = [];
     if (currentRows.length > 0) {
       dataRows = currentRows.map(r => [
-        r.loginId,
-        r.name,
-        r.officialNip || '',
-        r.classes || '',
-        ...days.map(d => (r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : '')
+        this._safeExcelCell(r.loginId),
+        this._safeExcelCell(r.name),
+        this._safeExcelCell(r.officialNip || ''),
+        this._safeExcelCell(r.classes || ''),
+        ...days.map(d => this._safeExcelCell((r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : ''))
       ]);
     } else {
       dataRows = [
@@ -3943,15 +3973,15 @@ class CBTAdmin {
     const cfg = this.getSchoolConfig();
     const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     const aoa = [
-      [`JADWAL PENGAWAS RUANG UJIAN - ${String(cfg.schoolName || 'SMP NEGERI 2 PACET').toUpperCase()}`],
+      [this._safeExcelCell(`JADWAL PENGAWAS RUANG UJIAN - ${String(cfg.schoolName || 'SMP NEGERI 2 PACET').toUpperCase()}`)],
       [`Diekspor pada ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`],
       ["ID Login Pengawas", "Nama Lengkap Pengawas", "NIP Resmi (Berita Acara)", "Ruang Tetap", ...days],
       ...rows.map(r => [
-        r.loginId,
-        r.name,
-        r.officialNip || '-',
-        r.classes || '',
-        ...days.map(d => (r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : '')
+        this._safeExcelCell(r.loginId),
+        this._safeExcelCell(r.name),
+        this._safeExcelCell(r.officialNip || '-'),
+        this._safeExcelCell(r.classes || ''),
+        ...days.map(d => this._safeExcelCell((r.roomSchedule && r.roomSchedule[d]) ? r.roomSchedule[d] : ''))
       ])
     ];
 
@@ -7765,23 +7795,23 @@ class CBTAdmin {
 
     const rows = analysisItems.map(it => ({
       'No': it.index,
-      'Mata Pelajaran': it.subject,
-      'Tingkat/Kelas': it.classLevel,
-      'Tipe Soal': typeLabel(it.type),
-      'Ringkasan Soal': String(it.questionText || '').replace(/\s+/g, ' ').slice(0, 140),
+      'Mata Pelajaran': this._safeExcelCell(it.subject),
+      'Tingkat/Kelas': this._safeExcelCell(it.classLevel),
+      'Tipe Soal': this._safeExcelCell(typeLabel(it.type)),
+      'Ringkasan Soal': this._safeExcelCell(String(it.questionText || '').replace(/\s+/g, ' ').slice(0, 140)),
       'Responden (N)': it.n,
       'Benar': it.correctCount,
       'Parsial': it.partialCount,
       'Salah': it.incorrectCount,
       'Kosong': it.unattemptedCount,
       'Tingkat Kesukaran (P)': it.difficulty !== null ? it.difficulty.toFixed(2) : '-',
-      'Kategori Kesukaran': it.difficultyLabel,
+      'Kategori Kesukaran': this._safeExcelCell(it.difficultyLabel),
       'Proporsi Kelompok Atas (PA)': it.upperRate !== null ? it.upperRate.toFixed(2) : '-',
       'Proporsi Kelompok Bawah (PB)': it.lowerRate !== null ? it.lowerRate.toFixed(2) : '-',
       'Daya Pembeda (D)': it.discrimination !== null ? it.discrimination.toFixed(2) : '-',
-      'Kategori Daya Pembeda': it.discriminationLabel,
-      'Status Kualitas': it.qualityLabel,
-      'Rekomendasi Evaluasi': it.recommendation
+      'Kategori Daya Pembeda': this._safeExcelCell(it.discriminationLabel),
+      'Status Kualitas': this._safeExcelCell(it.qualityLabel),
+      'Rekomendasi Evaluasi': this._safeExcelCell(it.recommendation)
     }));
 
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -8004,14 +8034,14 @@ class CBTAdmin {
 
     const rows = auditItems.map(it => ({
       'No': it.index,
-      'Mata Pelajaran': it.subject,
-      'Tingkat/Kelas': it.classLevel,
-      'Tipe Soal': typeLabel(it.type),
+      'Mata Pelajaran': this._safeExcelCell(it.subject),
+      'Tingkat/Kelas': this._safeExcelCell(it.classLevel),
+      'Tipe Soal': this._safeExcelCell(typeLabel(it.type)),
       'Bobot': it.weight,
-      'Ringkasan Soal': String(it.questionText || '').replace(/\s+/g, ' ').slice(0, 140),
-      'Status Kelayakan': it.statusLabel,
-      'Temuan Kritis (Wajib Perbaiki)': it.errors.length > 0 ? it.errors.join(' | ') : '-',
-      'Catatan Tambahan': it.warnings.length > 0 ? it.warnings.join(' | ') : '-'
+      'Ringkasan Soal': this._safeExcelCell(String(it.questionText || '').replace(/\s+/g, ' ').slice(0, 140)),
+      'Status Kelayakan': this._safeExcelCell(it.statusLabel),
+      'Temuan Kritis (Wajib Perbaiki)': this._safeExcelCell(it.errors.length > 0 ? it.errors.join(' | ') : '-'),
+      'Catatan Tambahan': this._safeExcelCell(it.warnings.length > 0 ? it.warnings.join(' | ') : '-')
     }));
 
     const ws = XLSX.utils.json_to_sheet(rows);

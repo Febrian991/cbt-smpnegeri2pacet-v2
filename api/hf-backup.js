@@ -1,4 +1,11 @@
-import { hasPgDatabase, verifyTeacherAdminPg } from "./pg-backend.js";
+import { URL } from "node:url";
+import {
+  hasPgDatabase,
+  verifyTeacherAdminPg,
+  resolveVerifiedSessionFromHeaders,
+  refreshVerifiedStaffAccount,
+  getClientIp,
+} from "./pg-backend.js";
 
 const HF_TOKEN = (process.env.HF_TOKEN || "").trim();
 const HF_DATASET_REPO = (
@@ -10,11 +17,49 @@ const HF_HUB_ORIGIN = (process.env.HF_HUB_ORIGIN || "https://huggingface.co")
   .trim()
   .replace(/\/+$/, "");
 
-function setCors(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+function isAllowedCorsOrigin(originRaw, reqHeaders) {
+  const origin = String(originRaw || "").trim();
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    const reqHost = String(reqHeaders["x-forwarded-host"] || reqHeaders["host"] || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (reqHost && u.host.toLowerCase() === reqHost) return true;
+    const h = u.hostname.toLowerCase();
+    if (h === "localhost" || h === "127.0.0.1" || h === "smpn2pacet.my.id" || h.endsWith(".smpn2pacet.my.id")) {
+      return true;
+    }
+    if (h.endsWith(".vercel.app")) return true;
+    const allowEnv = String(process.env.CBT_ALLOWED_ORIGINS || "").trim();
+    if (allowEnv) {
+      const items = allowEnv.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (items.includes(origin.toLowerCase()) || items.includes(u.host.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+function setCors(req, res) {
+  const reqHeaders = req.headers || {};
+  const origin = reqHeaders["origin"];
+  if (origin && isAllowedCorsOrigin(origin, reqHeaders)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "apikey, authorization, content-type");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "apikey, authorization, content-type, x-cbt-session"
+  );
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
 }
 
 async function readJsonBody(req) {
@@ -30,7 +75,7 @@ async function readJsonBody(req) {
 }
 
 export default async function handler(req, res) {
-  setCors(res);
+  setCors(req, res);
   const method = String(req.method || "GET").toUpperCase();
   if (method === "OPTIONS") {
     res.status(204).end();
@@ -70,10 +115,6 @@ export default async function handler(req, res) {
   const action = String(payload?.action || "upload").trim().toLowerCase();
   const identifier = String(payload?.identifier || "").trim();
   const pin = String(payload?.pin || "").trim();
-  if (!identifier || !pin) {
-    res.status(400).json({ ok: false, message: "Kredensial Admin belum lengkap." });
-    return;
-  }
   if (action === "upload") {
     const backupObj = payload?.backup;
     if (!backupObj || typeof backupObj !== "object") {
@@ -85,18 +126,42 @@ export default async function handler(req, res) {
   if (!hasPgDatabase()) {
     res.status(503).json({
       ok: false,
-      message: "Database PostgreSQL belum aktif. Pasang CBT_DATABASE_URL di Vercel Environment Variables (Production) lalu Redeploy.",
+      message:
+        "Database PostgreSQL belum aktif. Pasang CBT_DATABASE_URL di Vercel Environment Variables (Production) lalu Redeploy.",
     });
     return;
   }
 
   try {
-    const pgAuth = await verifyTeacherAdminPg(identifier, pin);
-    const isVerifiedAdmin = Boolean(pgAuth && pgAuth.ok);
+    const { session } = await resolveVerifiedSessionFromHeaders(req.headers || {});
+    const staff = session ? await refreshVerifiedStaffAccount(session) : null;
+    let isVerifiedAdmin = Boolean(staff && staff.role === "admin");
+
+    if (!isVerifiedAdmin) {
+      if (!identifier || !pin) {
+        res.status(403).json({
+          ok: false,
+          message: "Sesi atau kredensial Super Admin wajib dilengkapi untuk mengakses backup.",
+        });
+        return;
+      }
+      const clientIp = getClientIp(req.headers || {}, req?.socket || null);
+      const pgAuth = await verifyTeacherAdminPg(identifier, pin, clientIp);
+      if (pgAuth.rateLimited) {
+        res.status(429).json({
+          ok: false,
+          message: pgAuth.data?.message || "Terlalu banyak percobaan otorisasi gagal.",
+        });
+        return;
+      }
+      isVerifiedAdmin = Boolean(pgAuth && pgAuth.ok);
+    }
+
     if (!isVerifiedAdmin) {
       res.status(403).json({
         ok: false,
-        message: "Hanya Super Admin terverifikasi yang dapat mengakses arsip backup Hugging Face Dataset.",
+        message:
+          "Hanya Super Admin terverifikasi yang dapat mengakses arsip backup Hugging Face Dataset.",
       });
       return;
     }
@@ -243,7 +308,8 @@ export default async function handler(req, res) {
     } catch (hfErr) {
       res.status(502).json({
         ok: false,
-        message: "Gagal mengunduh snapshot dari Hugging Face Hub: " + (hfErr?.message || "Network error"),
+        message:
+          "Gagal mengunduh snapshot dari Hugging Face Hub: " + (hfErr?.message || "Network error"),
       });
     }
     return;
@@ -302,7 +368,8 @@ export default async function handler(req, res) {
       path: snapshotPath,
       latestPath: "backups/cbt-backup-latest.json",
       savedAt: new Date().toISOString(),
-      commitUrl: hfData.commitUrl || `https://huggingface.co/datasets/${HF_DATASET_REPO}/tree/main/backups`,
+      commitUrl:
+        hfData.commitUrl || `https://huggingface.co/datasets/${HF_DATASET_REPO}/tree/main/backups`,
     });
   } catch (hfErr) {
     res.status(502).json({

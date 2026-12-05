@@ -27,7 +27,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentLogoRightBase64 = "";
   let currentLogoCbtBase64 = "";
   let monitoringRefreshTimer = null;
+  let monLiveTickerTimer = null;
   let cachedMonitoringSessions = [];
+  let cachedMonitoringCompletedRefs = [];
+  let monitoringServerOffsetMs = 0;
+  let sseRefreshDebounceTimer = null;
   let realtimePollTimer = null;
   let realtimeNotifActive = false;
   let realtimeBaselineReady = false;
@@ -40,6 +44,53 @@ document.addEventListener('DOMContentLoaded', () => {
   let realtimeSoundEnabled = localStorage.getItem('cbt_notif_sound') !== 'off';
   let realtimeControlsInitialized = false;
   let realtimeLastCloudResultPullAt = 0;
+
+  function parseMonitoringTimeMs(val) {
+    if (!val) return 0;
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 1e11) return num;
+    const parsed = Date.parse(String(val));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const m = String(val).match(
+      /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:,\s*|\s+)(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?/
+    );
+    if (m) {
+      const day = parseInt(m[1], 10);
+      const mon = parseInt(m[2], 10) - 1;
+      const yr = parseInt(m[3], 10);
+      const hr = parseInt(m[4], 10);
+      const mn = parseInt(m[5], 10);
+      const sc = parseInt(m[6] || '0', 10);
+      const ts = new Date(yr, mon, day, hr, mn, sc).getTime();
+      return Number.isFinite(ts) ? ts : 0;
+    }
+    return 0;
+  }
+
+  function formatRelativeAgoLabel(lastSeenMs, nowRefMs) {
+    if (!lastSeenMs || lastSeenMs <= 0) return '-';
+    const diffSec = Math.max(0, Math.floor(((nowRefMs || Date.now()) - lastSeenMs) / 1000));
+    if (diffSec < 10) return 'Baru saja';
+    if (diffSec < 60) return `${diffSec} dtk lalu`;
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return `${mins} mnt lalu`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} jam ${mins % 60} mnt lalu`;
+    const days = Math.floor(hrs / 24);
+    return `${days} hari lalu`;
+  }
+
+  function updateMonitoringRealtimeBadge(statusText = 'Live', isOnline = true) {
+    const badge = document.getElementById('monRealtimeBadge');
+    if (!badge) return;
+    if (isOnline) {
+      badge.className = 'px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1.5';
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>${escapeHtmlSafe(statusText)}</span>`;
+    } else {
+      badge.className = 'px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1.5';
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>${escapeHtmlSafe(statusText)}</span>`;
+    }
+  }
 
   function init() {
     renderConfigInfoOnLogin();
@@ -1347,7 +1398,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ]);
         }
 
-        if (nisn.toLowerCase() === 'admin' || nisn.toLowerCase().includes('proktor')) {
+        if (nisn.toLowerCase() === 'admin' || nisn.toLowerCase() === 'proktor') {
           const adminRes = await window.cbtAdmin.loginWithCloud('admin', password);
           if (adminRes && adminRes.success) {
             showView('admin');
@@ -1695,7 +1746,14 @@ document.addEventListener('DOMContentLoaded', () => {
       openLogoutConfirmModal('student_confirm', () => {
         if (tempStudent && window.supabaseSync) {
           const sub = (tempStudent.examConfig && tempStudent.examConfig.subject) || window.examEngine.config.subject;
-          window.supabaseSync.removeStudentSession(tempStudent.nisn, sub);
+          if (typeof window.supabaseSync.cancelStudentConfirmSession === 'function') {
+            window.supabaseSync.cancelStudentConfirmSession(tempStudent.nisn, sub);
+          } else {
+            window.supabaseSync.removeStudentSession(tempStudent.nisn, sub);
+          }
+          if (typeof window.supabaseSync.logoutServerSession === 'function') {
+            window.supabaseSync.logoutServerSession().catch(() => {});
+          }
         }
         tempStudent = null;
         try { localStorage.removeItem('cbt_confirm_student'); } catch (e) {}
@@ -1703,6 +1761,15 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
+
+  window.addEventListener('pagehide', () => {
+    if (tempStudent && viewExamConfirm && !viewExamConfirm.classList.contains('hidden') && !(window.examEngine && window.examEngine.isExamActive)) {
+      const sub = (tempStudent.examConfig && tempStudent.examConfig.subject) || (window.examEngine && window.examEngine.config && window.examEngine.config.subject) || '';
+      if (window.supabaseSync && typeof window.supabaseSync.cancelStudentConfirmSession === 'function') {
+        window.supabaseSync.cancelStudentConfirmSession(tempStudent.nisn, sub);
+      }
+    }
+  });
 
   const btnStartExam = document.getElementById('btnStartExam');
   if (btnStartExam) {
@@ -2281,6 +2348,9 @@ document.addEventListener('DOMContentLoaded', () => {
       openLogoutConfirmModal('student_result', () => {
         tempStudent = null;
         try { localStorage.removeItem('cbt_confirm_student'); } catch (e) {}
+        if (window.supabaseSync && typeof window.supabaseSync.logoutServerSession === 'function') {
+          window.supabaseSync.logoutServerSession().catch(() => {});
+        }
         if (window.studentManager && typeof window.studentManager.scrubSensitiveDataForStudentMode === 'function') {
           window.studentManager.scrubSensitiveDataForStudentMode();
         }
@@ -2352,6 +2422,40 @@ document.addEventListener('DOMContentLoaded', () => {
       clearInterval(monitoringRefreshTimer);
       monitoringRefreshTimer = null;
     }
+    if (monLiveTickerTimer) {
+      clearInterval(monLiveTickerTimer);
+      monLiveTickerTimer = null;
+    }
+  }
+
+  function tickMonitoringVisibleCountdowns() {
+    if (document.hidden) return;
+    const tbody = document.getElementById('adminMonitoringTbody');
+    const tabMonitoringPane = document.getElementById('tabMonitoring');
+    if (!tbody || !viewAdmin || viewAdmin.classList.contains('hidden') || !tabMonitoringPane || tabMonitoringPane.classList.contains('hidden')) {
+      return;
+    }
+    const serverNowApprox = Date.now() + monitoringServerOffsetMs;
+    let shouldResyncForZero = false;
+    tbody.querySelectorAll('[data-mon-countdown]').forEach((el) => {
+      const deadline = Number(el.getAttribute('data-mon-countdown') || 0);
+      if (!deadline) return;
+      const remSec = Math.max(0, Math.floor((deadline - serverNowApprox) / 1000));
+      el.innerText = window.examEngine ? window.examEngine.formatTime(remSec) : `${remSec}s`;
+      if (remSec === 0 && el.getAttribute('data-mon-expired-flagged') !== '1') {
+        el.setAttribute('data-mon-expired-flagged', '1');
+        shouldResyncForZero = true;
+      }
+    });
+    tbody.querySelectorAll('[data-mon-ago]').forEach((el) => {
+      const seenMs = Number(el.getAttribute('data-mon-ago') || 0);
+      if (seenMs > 0) {
+        el.innerText = formatRelativeAgoLabel(seenMs, serverNowApprox);
+      }
+    });
+    if (shouldResyncForZero) {
+      setTimeout(() => renderMonitoringDashboard(false), 600);
+    }
   }
 
   function startMonitoringAutoRefresh() {
@@ -2364,7 +2468,8 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         stopMonitoringAutoRefresh();
       }
-    }, 5000);
+    }, 3000);
+    monLiveTickerTimer = setInterval(tickMonitoringVisibleCountdowns, 1000);
   }
 
   let pendingLogoutAction = null;
@@ -4655,6 +4760,29 @@ document.addEventListener('DOMContentLoaded', () => {
         btnRefreshMon.innerText = '🔄 Refresh Pantauan';
       };
     }
+
+    const btnCleanupStale = document.getElementById('btnCleanupStaleSessions');
+    if (btnCleanupStale) {
+      btnCleanupStale.onclick = async () => {
+        if (!window.supabaseSync || typeof window.supabaseSync.cleanupStaleSessions !== 'function') return;
+        const prevText = btnCleanupStale.innerText;
+        btnCleanupStale.disabled = true;
+        btnCleanupStale.innerText = 'Membersihkan...';
+        try {
+          const cleanRes = await window.supabaseSync.cleanupStaleSessions('cleanup');
+          await renderMonitoringDashboard(true, true);
+          const totalClean = Number(cleanRes?.reconciledCompleted || 0) + Number(cleanRes?.removedStaleLogin || 0) + Number(cleanRes?.cleanedInProgress || 0);
+          btnCleanupStale.innerText = totalClean > 0 ? `✓ ${totalClean} Sesi Dirapikan` : '✓ Sudah Bersih';
+          setTimeout(() => {
+            btnCleanupStale.innerText = prevText;
+            btnCleanupStale.disabled = false;
+          }, 2200);
+        } catch (e) {
+          btnCleanupStale.innerText = prevText;
+          btnCleanupStale.disabled = false;
+        }
+      };
+    }
   }
 
   function renderPengawasActiveTokens(teacherObj = null) {
@@ -4772,23 +4900,52 @@ document.addEventListener('DOMContentLoaded', () => {
       const curRoster = window.studentManager ? window.studentManager.getAllStudents() : [];
       const rosterMissingOrSample = !Array.isArray(curRoster) || curRoster.length === 0 || Boolean(typeof window.isSampleStudentRoster === 'function' && window.isSampleStudentRoster(curRoster));
       const shouldPullPengawasState = isPengawas && typeof window.supabaseSync.pullAllSchoolState === 'function' && (forcePull || rosterMissingOrSample || now - lastPengawasStatePullAt >= 45000);
-      const sessTask = window.supabaseSync.fetchStudentSessions({ force: forcePull });
-      const resTask = isPengawas
-        ? Promise.resolve(null)
-        : window.supabaseSync.fetchCloudResults({ skipIfUnchanged: !forcePull });
-      const stateTask = shouldPullPengawasState
-        ? window.supabaseSync.pullAllSchoolState({ publicOnly: false, includeQuestions: false })
-        : Promise.resolve(null);
-      const [sessRes, , stateRes] = await Promise.all([sessTask, resTask, stateTask]);
-      if (sessRes && Array.isArray(sessRes.data)) {
-        cachedMonitoringSessions = sessRes.data;
+
+      let usedSnapshot = false;
+      if (window.supabaseSync.isProxyUrl() && typeof window.supabaseSync.fetchMonitoringSnapshot === 'function') {
+        const snapTask = window.supabaseSync.fetchMonitoringSnapshot();
+        const stateTask = shouldPullPengawasState
+          ? window.supabaseSync.pullAllSchoolState({ publicOnly: false, includeQuestions: false })
+          : Promise.resolve(null);
+        const [snapRes, stateRes] = await Promise.all([snapTask, stateTask]);
+        if (snapRes && snapRes.ok) {
+          usedSnapshot = true;
+          cachedMonitoringSessions = Array.isArray(snapRes.sessions) ? snapRes.sessions : [];
+          cachedMonitoringCompletedRefs = Array.isArray(snapRes.completedRefs) ? snapRes.completedRefs : [];
+          if (Number.isFinite(snapRes.serverNowMs)) {
+            monitoringServerOffsetMs = snapRes.serverNowMs - Date.now();
+          }
+          updateMonitoringRealtimeBadge('Live Sync', true);
+        }
+        if (stateRes && stateRes.success && stateRes.state) {
+          lastPengawasStatePullAt = Date.now();
+          applyCloudState(stateRes.state);
+          if (isPengawas) {
+            updateStaffHeaderAndPengawasBanner(currentTeacher);
+            setupMonitoringControls();
+          }
+        }
       }
-      if (stateRes && stateRes.success && stateRes.state) {
-        lastPengawasStatePullAt = Date.now();
-        applyCloudState(stateRes.state);
-        if (isPengawas) {
-          updateStaffHeaderAndPengawasBanner(currentTeacher);
-          setupMonitoringControls();
+
+      if (!usedSnapshot) {
+        const sessTask = window.supabaseSync.fetchStudentSessions({ force: forcePull });
+        const resTask = isPengawas
+          ? Promise.resolve(null)
+          : window.supabaseSync.fetchCloudResults({ skipIfUnchanged: !forcePull });
+        const stateTask = shouldPullPengawasState
+          ? window.supabaseSync.pullAllSchoolState({ publicOnly: false, includeQuestions: false })
+          : Promise.resolve(null);
+        const [sessRes, , stateRes] = await Promise.all([sessTask, resTask, stateTask]);
+        if (sessRes && Array.isArray(sessRes.data)) {
+          cachedMonitoringSessions = sessRes.data;
+        }
+        if (stateRes && stateRes.success && stateRes.state) {
+          lastPengawasStatePullAt = Date.now();
+          applyCloudState(stateRes.state);
+          if (isPengawas) {
+            updateStaffHeaderAndPengawasBanner(currentTeacher);
+            setupMonitoringControls();
+          }
         }
       }
     } else if (window.supabaseSync) {
@@ -4815,11 +4972,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const searchQ = (document.getElementById('searchMonitoringInput')?.value || '').trim().toLowerCase();
 
     let allResults = [];
-    try {
-      allResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-      if (!Array.isArray(allResults)) allResults = [];
-    } catch (e) {
-      allResults = [];
+    if (!isPengawas) {
+      try {
+        allResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+        if (!Array.isArray(allResults)) allResults = [];
+      } catch (e) {
+        allResults = [];
+      }
+    }
+    // Gabungkan referensi hasil ujian dari snapshot server (berisi metadata selesai ujian tanpa membebani Pengawas)
+    if (Array.isArray(cachedMonitoringCompletedRefs) && cachedMonitoringCompletedRefs.length > 0) {
+      const seenResIds = new Set(allResults.map(r => String(r._cloudRowId || r.id || '')));
+      cachedMonitoringCompletedRefs.forEach(ref => {
+        const refId = String(ref._cloudRowId || ref.id || '');
+        if (!seenResIds.has(refId)) {
+          allResults.push(ref);
+          seenResIds.add(refId);
+        }
+      });
     }
 
     const allStudents = window.studentManager ? window.studentManager.getAllStudents() : [];
@@ -4861,6 +5031,8 @@ document.addEventListener('DOMContentLoaded', () => {
         remainingSeconds: s.remainingSeconds || 0,
         cheatCount: s.cheatCount || 0,
         finalScore: s.finalScore,
+        startedAt: s.startedAt || '',
+        loginAt: s.loginAt || '',
         updatedAt: s.updatedAt || s.completedAt || s.startedAt || s.loginAt || ''
       });
     });
@@ -4875,7 +5047,7 @@ document.addEventListener('DOMContentLoaded', () => {
         Number(existing.attemptNumber || 1) > attCount
       );
       if (!existing || !isActiveRetake) {
-        const resultAnswered = (r.totalQuestions || 0) - (r.unattemptedCount || 0);
+        const resultAnswered = r.totalQuestions ? ((r.totalQuestions || 0) - (r.unattemptedCount || 0)) : (existing?.answeredCount || 0);
         rowMap.set(key, {
           nisn: rNisn,
           name: r.student?.name || existing?.name || '-',
@@ -4889,7 +5061,7 @@ document.addEventListener('DOMContentLoaded', () => {
           totalQuestions: r.totalQuestions || existing?.totalQuestions || 0,
           remainingSeconds: 0,
           cheatCount: Math.max(Number(r.cheatCount || 0), Number(existing?.cheatCount || 0)),
-          finalScore: r.finalScore,
+          finalScore: isPengawas ? null : r.finalScore,
           updatedAt: r.completedAt || existing?.updatedAt || ''
         });
       } else {
@@ -4936,6 +5108,32 @@ document.addEventListener('DOMContentLoaded', () => {
         cheatCount: 0,
         updatedAt: ''
       });
+    });
+
+    const serverNowApproxMs = Date.now() + monitoringServerOffsetMs;
+    rowMap.forEach(row => {
+      const lastSeenMs = parseMonitoringTimeMs(row.updatedAt || row.completedAt || row.startedAt || row.loginAt);
+      const elapsedSec = lastSeenMs > 0 ? Math.max(0, Math.floor((serverNowApproxMs - lastSeenMs) / 1000)) : 0;
+      const baseRem = Number(row.remainingSeconds || 0);
+      const projectedRem = Math.max(0, baseRem - elapsedSec);
+      let eff = row.status;
+
+      if (row.status === 'in_progress') {
+        if (lastSeenMs > 0 && (projectedRem <= 0 && (baseRem > 0 || elapsedSec >= 45))) {
+          eff = 'expired';
+        } else if (lastSeenMs > 0 && elapsedSec >= 240) {
+          eff = 'disconnected';
+        }
+      } else if (row.status === 'logged_in') {
+        if (lastSeenMs > 0 && elapsedSec >= 600) {
+          eff = 'disconnected';
+        }
+      }
+
+      row.lastSeenMs = lastSeenMs;
+      row.projectedRemainingSeconds = eff === 'in_progress' ? projectedRem : (eff === 'logged_in' ? baseRem : 0);
+      row.effectiveStatus = eff;
+      row.deadlineEpochMs = eff === 'in_progress' ? (serverNowApproxMs + projectedRem * 1000) : 0;
     });
 
     const smMon = window.studentManager;
@@ -4985,10 +5183,10 @@ document.addEventListener('DOMContentLoaded', () => {
       return true;
     });
 
-    const kpiLoggedIn = scopedRows.filter(r => r.status === 'logged_in').length;
-    const kpiInProgress = scopedRows.filter(r => r.status === 'in_progress').length;
-    const kpiCompleted = scopedRows.filter(r => r.status === 'completed').length;
-    const kpiNotLoggedIn = scopedRows.filter(r => r.status === 'not_logged_in').length;
+    const kpiLoggedIn = scopedRows.filter(r => r.effectiveStatus === 'logged_in').length;
+    const kpiInProgress = scopedRows.filter(r => r.effectiveStatus === 'in_progress').length;
+    const kpiCompleted = scopedRows.filter(r => r.effectiveStatus === 'completed').length;
+    const kpiNotLoggedIn = scopedRows.filter(r => r.effectiveStatus === 'not_logged_in').length;
 
     const k1 = document.getElementById('monKpiLoggedIn');
     const k2 = document.getElementById('monKpiInProgress');
@@ -5000,8 +5198,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (k4) k4.innerText = kpiNotLoggedIn;
 
     let displayRows = scopedRows.filter(r => {
-      if (statusFilter === 'ACTIVE') return r.status !== 'not_logged_in';
-      if (statusFilter !== 'ALL') return r.status === statusFilter;
+      if (statusFilter === 'ACTIVE') return r.effectiveStatus !== 'not_logged_in';
+      if (statusFilter !== 'ALL') return r.effectiveStatus === statusFilter;
       return true;
     });
 
@@ -5014,11 +5212,11 @@ document.addEventListener('DOMContentLoaded', () => {
       );
     }
 
-    const statusPriority = { in_progress: 1, logged_in: 2, completed: 3, not_logged_in: 4 };
+    const statusPriority = { in_progress: 1, logged_in: 2, disconnected: 3, expired: 4, completed: 5, not_logged_in: 6 };
     displayRows.sort((a, b) => {
-      const pDiff = (statusPriority[a.status] || 9) - (statusPriority[b.status] || 9);
+      const pDiff = (statusPriority[a.effectiveStatus] || 9) - (statusPriority[b.effectiveStatus] || 9);
       if (pDiff !== 0) return pDiff;
-      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      return (b.lastSeenMs || 0) - (a.lastSeenMs || 0);
     });
 
     tbody.innerHTML = '';
@@ -5032,32 +5230,45 @@ document.addEventListener('DOMContentLoaded', () => {
       const matchedSch = window.cbtAdmin.schedules.find(s => window.examEngine.matchesSubject(s.subject, r.subject));
       const maxAtt = window.examEngine.getMaxAttemptsForSubject(r.subject, matchedSch);
       let badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">⏳ Belum Login</span>`;
-      if (r.status === 'logged_in') {
+      if (r.effectiveStatus === 'logged_in') {
         badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px]">🔑 Sedang Login</span>`;
-      } else if (r.status === 'in_progress') {
-        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10px] inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600"></span>✍️ Sedang Mengerjakan</span>`;
-      } else if (r.status === 'completed') {
+      } else if (r.effectiveStatus === 'in_progress') {
+        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10px] inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>✍️ Sedang Mengerjakan</span>`;
+      } else if (r.effectiveStatus === 'disconnected') {
+        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-orange-100 text-orange-800 border border-orange-200 font-bold text-[10px]">🔌 Terputus / Offline</span>`;
+      } else if (r.effectiveStatus === 'expired') {
+        badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 font-bold text-[10px]">⏰ Waktu Habis</span>`;
+      } else if (r.effectiveStatus === 'completed') {
         badgeHtml = `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px]">✅ Sudah Selesai</span>`;
       }
 
-      const progressText = r.status === 'not_logged_in'
+      const progressText = r.effectiveStatus === 'not_logged_in'
         ? `<span class="text-slate-400">0/${maxAtt}x</span>`
         : `<div class="font-bold text-slate-800">${r.answeredCount}/${r.totalQuestions || '-'} Soal</div><div class="text-[10px] text-slate-500">Percobaan ${Math.max(1, r.attemptsCompleted || r.attemptNumber)} / Maks ${maxAtt}x</div>`;
 
-      const timeStr = r.remainingSeconds > 0 ? window.examEngine.formatTime(r.remainingSeconds) : '-';
+      const timeStr = r.effectiveStatus === 'in_progress'
+        ? window.examEngine.formatTime(r.projectedRemainingSeconds)
+        : (r.effectiveStatus === 'expired' ? '00:00:00' : '-');
       const cheatHtml = (r.cheatCount || 0) > 0
         ? `<span class="text-red-600 font-bold">${r.cheatCount}x Curang</span>`
         : `<span class="text-emerald-600 font-medium">0 Pelanggaran</span>`;
 
       let lastActDisplay = '-';
-      if (r.updatedAt) {
-        const parsedDt = new Date(r.updatedAt);
-        lastActDisplay = isNaN(parsedDt.getTime()) ? r.updatedAt : parsedDt.toLocaleString('id-ID');
+      if (r.lastSeenMs > 0) {
+        lastActDisplay = new Date(r.lastSeenMs).toLocaleString('id-ID');
+      } else if (r.updatedAt) {
+        lastActDisplay = String(r.updatedAt);
       }
+      const relativeAgo = r.lastSeenMs > 0 ? formatRelativeAgoLabel(r.lastSeenMs, serverNowApproxMs) : '';
 
       const roomBadgeHtml = r.examRoom
         ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[10px] ml-1">🏫 ${escapeHtmlSafe(r.examRoom)}</span>`
         : '';
+
+      const countdownAttr = r.effectiveStatus === 'in_progress' && r.deadlineEpochMs > 0
+        ? ` data-mon-countdown="${r.deadlineEpochMs}"`
+        : '';
+      const agoAttr = r.lastSeenMs > 0 ? ` data-mon-ago="${r.lastSeenMs}"` : '';
 
       const tr = document.createElement('tr');
       tr.className = "border-b border-slate-100 hover:bg-slate-50 transition";
@@ -5074,13 +5285,16 @@ document.addEventListener('DOMContentLoaded', () => {
         <td class="p-3 text-center whitespace-nowrap">${badgeHtml}</td>
         <td class="p-3 text-center whitespace-nowrap">${progressText}</td>
         <td class="p-3 text-center whitespace-nowrap">
-          <div class="font-mono font-bold text-slate-700">${r.status === 'in_progress' ? timeStr : '-'}</div>
-          <div class="text-[10px]">${r.status !== 'not_logged_in' ? cheatHtml : '-'}</div>
+          <div class="font-mono font-bold text-slate-700"${countdownAttr}>${timeStr}</div>
+          <div class="text-[10px]">${r.effectiveStatus !== 'not_logged_in' ? cheatHtml : '-'}</div>
         </td>
-        <td class="p-3 text-[11px] text-slate-500 whitespace-nowrap">${lastActDisplay}</td>
+        <td class="p-3 text-[11px] text-slate-500 whitespace-nowrap">
+          <div>${escapeHtmlSafe(lastActDisplay)}</div>
+          ${relativeAgo ? `<div class="text-[10px] font-semibold text-blue-600/80"${agoAttr}>${escapeHtmlSafe(relativeAgo)}</div>` : ''}
+        </td>
         <td class="p-3 text-center whitespace-nowrap">
-          ${r.status !== 'not_logged_in'
-            ? `<button type="button" class="btn-reset-student-attempt px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] cursor-pointer transition" title="Hapus riwayat selesai agar siswa bisa ujian ulang">🔄 Izinkan Ulang</button>`
+          ${r.effectiveStatus !== 'not_logged_in'
+            ? `<button type="button" class="btn-reset-student-attempt px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] cursor-pointer transition" title="Hapus riwayat selesai & sesi agar siswa bisa ujian ulang">🔄 Izinkan Ulang</button>`
             : `<span class="text-[10px] text-slate-400">—</span>`
           }
         </td>
@@ -5088,21 +5302,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const resetBtn = tr.querySelector('.btn-reset-student-attempt');
       if (resetBtn) {
+        let armTimer = null;
         resetBtn.addEventListener('click', async () => {
-          if (confirm(`Izinkan siswa "${r.name}" (${r.nisn}) mengulang ujian "${r.subject}"?\nRiwayat selesai sebelumnya untuk mapel ini akan direset.`)) {
-            resetBtn.disabled = true;
-            resetBtn.innerText = 'Mereset...';
-            await window.cbtAdmin.resetStudentAttempts(r.nisn, r.subject);
-            cachedMonitoringSessions = cachedMonitoringSessions.filter(s =>
-              !(String(s.nisn || '').trim().toUpperCase() === r.nisn && window.examEngine.matchesSubject(s.subject, r.subject))
-            );
-            const snapKey = window.supabaseSync
-              ? window.supabaseSync.buildSessionKey(r.nisn, r.subject)
-              : `${String(r.nisn || '').trim().toUpperCase()}__${String(r.subject || '').trim().toLowerCase()}`;
-            realtimeSessionSnapshot.delete(snapKey);
-            await renderMonitoringDashboard(true, true);
-            renderAdminAnalyticsAndResults();
+          if (resetBtn.dataset.armed !== '1') {
+            resetBtn.dataset.armed = '1';
+            resetBtn.innerText = '⚠️ Klik Lagi Konfirmasi';
+            resetBtn.classList.add('ring-2', 'ring-amber-400', 'bg-amber-100');
+            if (armTimer) clearTimeout(armTimer);
+            armTimer = setTimeout(() => {
+              resetBtn.dataset.armed = '';
+              resetBtn.innerText = '🔄 Izinkan Ulang';
+              resetBtn.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-100');
+            }, 4000);
+            return;
           }
+          if (armTimer) clearTimeout(armTimer);
+          resetBtn.dataset.armed = '';
+          resetBtn.disabled = true;
+          resetBtn.innerText = 'Mereset...';
+          await window.cbtAdmin.resetStudentAttempts(r.nisn, r.subject);
+          cachedMonitoringSessions = cachedMonitoringSessions.filter(s =>
+            !(String(s.nisn || '').trim().toUpperCase() === r.nisn && window.examEngine.matchesSubject(s.subject, r.subject))
+          );
+          cachedMonitoringCompletedRefs = cachedMonitoringCompletedRefs.filter(c =>
+            !(String(c.student?.nisn || '').trim().toUpperCase() === r.nisn && window.examEngine.matchesSubject(c.subject, r.subject))
+          );
+          const snapKey = window.supabaseSync
+            ? window.supabaseSync.buildSessionKey(r.nisn, r.subject)
+            : `${String(r.nisn || '').trim().toUpperCase()}__${String(r.subject || '').trim().toLowerCase()}`;
+          realtimeSessionSnapshot.delete(snapKey);
+          await renderMonitoringDashboard(true, true);
+          if (!isPengawas) renderAdminAnalyticsAndResults();
         });
       }
 
@@ -16754,8 +16984,24 @@ document.addEventListener('DOMContentLoaded', () => {
   async function pollRealtimeStudentEvents(isBaseline = false) {
     if (!window.supabaseSync || !viewAdmin || viewAdmin.classList.contains('hidden')) return;
     try {
-      const res = await window.supabaseSync.fetchStudentSessions({ force: true });
-      const sessions = res && Array.isArray(res.data) ? res.data : [];
+      let sessions = [];
+      let fetchOk = false;
+      if (window.supabaseSync.isProxyUrl() && typeof window.supabaseSync.fetchMonitoringSnapshot === 'function') {
+        const snap = await window.supabaseSync.fetchMonitoringSnapshot();
+        if (snap && snap.ok) {
+          fetchOk = true;
+          sessions = Array.isArray(snap.sessions) ? snap.sessions : [];
+          cachedMonitoringCompletedRefs = Array.isArray(snap.completedRefs) ? snap.completedRefs : [];
+          if (Number.isFinite(snap.serverNowMs)) {
+            monitoringServerOffsetMs = snap.serverNowMs - Date.now();
+          }
+        }
+      }
+      if (!fetchOk) {
+        const res = await window.supabaseSync.fetchStudentSessions({ force: true });
+        fetchOk = Boolean(res && res.success);
+        sessions = res && Array.isArray(res.data) ? res.data : [];
+      }
       const liveKeys = new Set();
       let anyChanged = false;
       sessions.forEach(sess => {
@@ -16767,7 +17013,7 @@ document.addEventListener('DOMContentLoaded', () => {
           anyChanged = true;
         }
       });
-      if (res && res.success) {
+      if (fetchOk) {
         for (const existingKey of Array.from(realtimeSessionSnapshot.keys())) {
           if (!liveKeys.has(existingKey)) {
             realtimeSessionSnapshot.delete(existingKey);
@@ -16808,7 +17054,20 @@ document.addEventListener('DOMContentLoaded', () => {
       window.supabaseSync.subscribeToRealtimeNotifications(
         (sess) => processSessionDelta(sess, true),
         (resObj) => processResultInsertDelta(resObj),
-        () => scheduleRealtimeQuestionRefresh()
+        () => scheduleRealtimeQuestionRefresh(),
+        (rawEvt) => {
+          updateMonitoringRealtimeBadge('Live SSE', true);
+          if (rawEvt && rawEvt.table === 'cbt_questions') {
+            scheduleRealtimeQuestionRefresh();
+          }
+          if (sseRefreshDebounceTimer) clearTimeout(sseRefreshDebounceTimer);
+          sseRefreshDebounceTimer = setTimeout(() => {
+            sseRefreshDebounceTimer = null;
+            if (viewAdmin && !viewAdmin.classList.contains('hidden') && !document.hidden) {
+              pollRealtimeStudentEvents(false);
+            }
+          }, 150);
+        }
       );
     }
 
@@ -16827,11 +17086,15 @@ document.addEventListener('DOMContentLoaded', () => {
       if ((isQuestionsTabOpen && realtimeQuestionPollTick % 8 === 0) || realtimeQuestionPollTick % 15 === 0) {
         syncQuestionsFromCloud(true);
       }
-    }, 10000);
+    }, 6000);
   }
 
   function stopAdminRealtimeNotifications() {
     realtimeNotifActive = false;
+    if (sseRefreshDebounceTimer) {
+      clearTimeout(sseRefreshDebounceTimer);
+      sseRefreshDebounceTimer = null;
+    }
     if (realtimePollTimer) {
       clearInterval(realtimePollTimer);
       realtimePollTimer = null;

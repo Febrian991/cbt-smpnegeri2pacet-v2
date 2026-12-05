@@ -1211,14 +1211,15 @@ class StudentManager {
 
     sourceStudents.forEach((s, idx) => {
       const nisnStr = String(s.nisn || '').trim();
+      const safeCell = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v)) ? `'${v}` : v;
       rows.push([
         idx + 1,
-        nisnStr,
-        String(s.name || '').trim(),
-        String(s.class || '').trim(),
-        String(s.gender || '').trim(),
-        s._exportRoom || '',
-        s._exportSeat || ''
+        safeCell(nisnStr),
+        safeCell(String(s.name || '').trim()),
+        safeCell(String(s.class || '').trim()),
+        safeCell(String(s.gender || '').trim()),
+        safeCell(s._exportRoom || ''),
+        safeCell(s._exportSeat || '')
       ]);
     });
 
