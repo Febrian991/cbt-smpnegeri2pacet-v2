@@ -8939,7 +8939,7 @@ class CBTAdmin {
         </html>
       `;
 
-      const roomSlug = String(options.classLabel || options.serverRoom || 'Semua_Kelas').replace(/[^a-z0-9]+/gi, '_');
+      const roomSlug = String(options.roomLabel || options.classLabel || options.serverRoom || 'Semua_Kelas').replace(/[^a-z0-9]+/gi, '_');
       const blob = await this._prepareWordImagesAndBuildBlob(tempDiv, buildAttWordHtml, (img, dims) => {
         const alt = String(img.getAttribute('alt') || '');
         const natW = dims.width || 800;

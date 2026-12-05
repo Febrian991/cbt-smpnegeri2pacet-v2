@@ -11388,11 +11388,15 @@ document.addEventListener('DOMContentLoaded', () => {
     let students = window.studentManager.getAllStudents();
     if (selectedFilter.startsWith("ROOM:")) {
       const targetRoom = selectedFilter.slice(5);
-      students = students.filter(s =>
-        typeof window.studentManager.matchesRoom === 'function'
-          ? window.studentManager.matchesRoom(s.examRoom, targetRoom)
-          : String(s.examRoom || '').trim().toUpperCase() === targetRoom.trim().toUpperCase()
-      );
+      if (typeof window.studentManager.getStudentsByRoom === 'function') {
+        students = window.studentManager.getStudentsByRoom(targetRoom);
+      } else {
+        students = students.filter(s =>
+          typeof window.studentManager.matchesRoom === 'function'
+            ? window.studentManager.matchesRoom(s.examRoom, targetRoom)
+            : String(s.examRoom || '').trim().toUpperCase() === targetRoom.trim().toUpperCase()
+        );
+      }
     } else if (selectedFilter !== "ALL") {
       students = students.filter(s => String(s.class).trim().toUpperCase() === String(selectedFilter).trim().toUpperCase());
     }
@@ -11621,11 +11625,16 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           );
         }
-        closeCardPreviewModal();
+        btnDownloadCardsPerClassPdf.innerHTML = '<span>✅ PDF Terunduh!</span>';
+        setTimeout(() => {
+          updateCardModalButtonLabels(cardPreviewClassFilter ? cardPreviewClassFilter.value : "ALL");
+        }, 2000);
+      } catch (err) {
+        updateCardModalButtonLabels(cardPreviewClassFilter ? cardPreviewClassFilter.value : "ALL");
+        throw err;
       } finally {
         btnDownloadCardsPerClassPdf.disabled = false;
         if (btnDownloadCardsPdf) btnDownloadCardsPdf.disabled = false;
-        updateCardModalButtonLabels(cardPreviewClassFilter ? cardPreviewClassFilter.value : "ALL");
       }
     });
   }
@@ -11648,11 +11657,16 @@ document.addEventListener('DOMContentLoaded', () => {
             btnDownloadCardsPdf.innerHTML = `<span>⏳ Lembar ${done}/${total} (${pct}%)</span>`;
           }
         });
-        closeCardPreviewModal();
+        btnDownloadCardsPdf.innerHTML = '<span>✅ PDF Terunduh!</span>';
+        setTimeout(() => {
+          btnDownloadCardsPdf.innerHTML = prevHtml;
+        }, 2000);
+      } catch (err) {
+        btnDownloadCardsPdf.innerHTML = prevHtml;
+        throw err;
       } finally {
         btnDownloadCardsPdf.disabled = false;
         if (btnDownloadCardsPerClassPdf) btnDownloadCardsPerClassPdf.disabled = false;
-        btnDownloadCardsPdf.innerHTML = prevHtml;
       }
     });
   }
@@ -12051,11 +12065,16 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           );
         }
-        closeDeskCardPreviewModal();
+        btnDownloadDeskCardsPerGroupPdf.innerHTML = '<span>✅ PDF Terunduh!</span>';
+        setTimeout(() => {
+          updateDeskCardModalButtonLabels(deskCardClassFilter ? deskCardClassFilter.value : "ALL");
+        }, 2000);
+      } catch (err) {
+        updateDeskCardModalButtonLabels(deskCardClassFilter ? deskCardClassFilter.value : "ALL");
+        throw err;
       } finally {
         btnDownloadDeskCardsPerGroupPdf.disabled = false;
         if (btnDownloadDeskCardsPdf) btnDownloadDeskCardsPdf.disabled = false;
-        updateDeskCardModalButtonLabels(deskCardClassFilter ? deskCardClassFilter.value : "ALL");
       }
     });
   }
@@ -12076,11 +12095,16 @@ document.addEventListener('DOMContentLoaded', () => {
             btnDownloadDeskCardsPdf.innerHTML = `<span>⏳ Lembar ${done}/${total} (${pct}%)</span>`;
           }
         });
-        closeDeskCardPreviewModal();
+        btnDownloadDeskCardsPdf.innerHTML = '<span>✅ PDF Terunduh!</span>';
+        setTimeout(() => {
+          btnDownloadDeskCardsPdf.innerHTML = prevHtml;
+        }, 2000);
+      } catch (err) {
+        btnDownloadDeskCardsPdf.innerHTML = prevHtml;
+        throw err;
       } finally {
         btnDownloadDeskCardsPdf.disabled = false;
         if (btnDownloadDeskCardsPerGroupPdf) btnDownloadDeskCardsPerGroupPdf.disabled = false;
-        btnDownloadDeskCardsPdf.innerHTML = prevHtml;
       }
     });
   }
@@ -14109,7 +14133,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (typeof modalAttendanceSheet !== 'undefined' && modalAttendanceSheet && !modalAttendanceSheet.classList.contains('hidden')) {
       populateAttClassFilterOptions(attClassFilter ? attClassFilter.value : null);
-      if (typeof applyPengawasForSelectedClass === 'function') applyPengawasForSelectedClass();
+      if (typeof applyPengawasForSelectedClass === 'function') {
+        applyPengawasForSelectedClass(attClassFilter ? attClassFilter.value : 'ALL');
+      }
       if (typeof refreshAttendancePreview === 'function') refreshAttendancePreview();
     }
     if (typeof modalPengawasWeekly !== 'undefined' && modalPengawasWeekly && !modalPengawasWeekly.classList.contains('hidden')) {
@@ -14117,6 +14143,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (modalPrintCardsPreview && !modalPrintCardsPreview.classList.contains('hidden')) {
       renderCardPreviewContent(cardPreviewClassFilter ? cardPreviewClassFilter.value : 'ALL');
+    }
+    if (modalDeskCardsPreview && !modalDeskCardsPreview.classList.contains('hidden')) {
+      renderDeskCardPreviewContent();
     }
     if (modalPrintTeacherCardsPreview && !modalPrintTeacherCardsPreview.classList.contains('hidden')) {
       renderTeacherCardPreviewContent();
@@ -15301,10 +15330,15 @@ document.addEventListener('DOMContentLoaded', () => {
       btnDownloadTeacherCardsPdf.innerHTML = '<span>⏳ Membuat PDF...</span>';
       try {
         await window.cbtAdmin.downloadTeacherCardsPdf(teachers, window.examEngine.config.examTitle);
-        closeTeacherCardPreviewModal();
+        btnDownloadTeacherCardsPdf.innerHTML = '<span>✅ PDF Terunduh!</span>';
+        setTimeout(() => {
+          btnDownloadTeacherCardsPdf.innerHTML = prevHtml;
+        }, 2000);
+      } catch (err) {
+        btnDownloadTeacherCardsPdf.innerHTML = prevHtml;
+        throw err;
       } finally {
         btnDownloadTeacherCardsPdf.disabled = false;
-        btnDownloadTeacherCardsPdf.innerHTML = prevHtml;
       }
     });
   }
