@@ -323,6 +323,30 @@ class CBTAdmin {
       });
   }
 
+  _getCachedResults() {
+    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function') {
+      const cached = window.supabaseSync.getCachedCloudResults();
+      if (Array.isArray(cached)) return cached;
+    }
+    try {
+      const parsed = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  _saveCachedResults(resultsList) {
+    const arr = Array.isArray(resultsList) ? resultsList : [];
+    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.setCachedCloudResults === 'function') {
+      window.supabaseSync.setCachedCloudResults(arr);
+      return;
+    }
+    try {
+      localStorage.setItem('cbt_exam_results', JSON.stringify(arr));
+    } catch (e) {}
+  }
+
   getAllSubjects() {
     const subjectsSet = new Set();
 
@@ -357,9 +381,9 @@ class CBTAdmin {
     } catch (e) {}
 
     try {
-      const rawResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const rawResults = this._getCachedResults();
       rawResults.forEach(r => {
-        if (r.subject) {
+        if (r && r.subject) {
           this.splitSubjectTokens(r.subject).forEach(p => subjectsSet.add(p));
         }
       });
@@ -977,8 +1001,7 @@ class CBTAdmin {
     if (vault) {
       if (Array.isArray(vault.results) && vault.results.length > 0) {
         try {
-          const curRes = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-          const curArr = Array.isArray(curRes) ? curRes : [];
+          const curArr = this._getCachedResults();
           if (isOffline || curArr.length === 0 || vault.results.length > curArr.length) {
             const mergedMap = new Map();
             [...curArr, ...vault.results].forEach(r => {
@@ -989,7 +1012,7 @@ class CBTAdmin {
                 mergedMap.set(k, r);
               }
             });
-            localStorage.setItem('cbt_exam_results', JSON.stringify(Array.from(mergedMap.values())));
+            this._saveCachedResults(Array.from(mergedMap.values()));
           }
         } catch (e) {}
       }
@@ -1152,7 +1175,7 @@ class CBTAdmin {
   persistOfflineVaultSnapshot() {
     try {
       const prevVault = decodeCbtOfflineVault() || {};
-      const curResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const curResults = this._getCachedResults();
       const curTeachers = (this.isSuperAdminUser() && Array.isArray(this.teachers) && this.teachers.length > 0)
         ? this.teachers
         : [];
@@ -1325,13 +1348,13 @@ class CBTAdmin {
     }
     if (snap.results.length > 0) {
       try {
-        const curRes = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+        const curRes = this._getCachedResults();
         const mapRes = new Map();
-        [...(Array.isArray(curRes) ? curRes : []), ...snap.results].forEach(r => {
+        [...curRes, ...snap.results].forEach(r => {
           if (r && r.id) mapRes.set(String(r.id), r);
         });
         const mergedRes = Array.from(mapRes.values());
-        localStorage.setItem('cbt_exam_results', JSON.stringify(mergedRes));
+        this._saveCachedResults(mergedRes);
         restoredResults = mergedRes.length;
       } catch (e) {}
     }
@@ -1390,6 +1413,9 @@ class CBTAdmin {
     this.selectedClassFilter = 'ALL';
     if (syncMgr && typeof syncMgr.logoutServerSession === 'function') {
       syncMgr.logoutServerSession().catch(() => {});
+    }
+    if (syncMgr && typeof syncMgr.clearCachedCloudResults === 'function') {
+      syncMgr.clearCachedCloudResults();
     }
     try {
       localStorage.removeItem('cbt_logged_teacher_session');
@@ -2494,7 +2520,7 @@ class CBTAdmin {
   getAllResultsSorted(subjectFilter = null, classFilter = null) {
     const sf = subjectFilter || this.selectedSubjectFilter || null;
     const cf = classFilter || this.selectedClassFilter || null;
-    const rawResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+    const rawResults = this._getCachedResults();
     let filtered = rawResults;
 
     const cur = this.getCurrentTeacher();
@@ -2613,9 +2639,9 @@ class CBTAdmin {
     };
 
     try {
-      const localResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const localResults = this._getCachedResults();
       const remaining = (Array.isArray(localResults) ? localResults : []).filter(r => !isMatch(r));
-      localStorage.setItem('cbt_exam_results', JSON.stringify(remaining));
+      this._saveCachedResults(remaining);
     } catch (e) {}
 
     this._removeResultsFromOfflineVault(isMatch);
@@ -2658,9 +2684,9 @@ class CBTAdmin {
         return (cid && matchSet.has(cid)) || matchSet.has(`${r.id || ''}__${nisn}__${sub}__${comp}`);
       };
       try {
-        const localResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+        const localResults = this._getCachedResults();
         const remaining = (Array.isArray(localResults) ? localResults : []).filter(r => !isInTarget(r));
-        localStorage.setItem('cbt_exam_results', JSON.stringify(remaining));
+        this._saveCachedResults(remaining);
       } catch (e) {}
       this._removeResultsFromOfflineVault(isInTarget);
       if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.deleteAllResultsFromCloud === 'function') {
@@ -2669,7 +2695,7 @@ class CBTAdmin {
       return { success: true, deletedCount: targetRecords.length };
     }
 
-    localStorage.setItem('cbt_exam_results', '[]');
+    this._saveCachedResults([]);
     this._removeResultsFromOfflineVault(() => true);
     if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.deleteAllResultsFromCloud === 'function') {
       await window.supabaseSync.deleteAllResultsFromCloud(null);
@@ -2691,9 +2717,9 @@ class CBTAdmin {
     };
 
     try {
-      const localResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const localResults = this._getCachedResults();
       const filtered = (Array.isArray(localResults) ? localResults : []).filter(r => !isMatch(r));
-      localStorage.setItem('cbt_exam_results', JSON.stringify(filtered));
+      this._saveCachedResults(filtered);
     } catch (e) {}
     this._removeResultsFromOfflineVault(isMatch);
 
@@ -5211,7 +5237,7 @@ class CBTAdmin {
         cbt_config: window.examEngine ? window.examEngine.config : {},
         cbt_school_config: this.getSchoolConfig(),
         cbt_supabase_config: window.supabaseSync ? window.supabaseSync.getConfig() : {},
-        cbt_exam_results: JSON.parse(localStorage.getItem('cbt_exam_results') || '[]')
+        cbt_exam_results: this._getCachedResults()
       }
     };
 
@@ -5286,7 +5312,7 @@ class CBTAdmin {
       }
       if (Array.isArray(d.cbt_exam_results)) {
         try {
-          localStorage.setItem('cbt_exam_results', JSON.stringify(d.cbt_exam_results));
+          this._saveCachedResults(d.cbt_exam_results);
         } catch (eRes) {}
       }
 
@@ -7586,7 +7612,7 @@ class CBTAdmin {
 
   // ===================== ANALISIS BUTIR SOAL (TINGKAT KESUKARAN & DAYA PEMBEDA) =====================
   computeItemAnalysis(questionsList = []) {
-    const rawResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+    const rawResults = this._getCachedResults();
     const validResults = Array.isArray(rawResults)
       ? rawResults.filter(r => r && r.student?.nisn !== '__CBT_STATE__' && r.examTitle !== '__CBT_LIVE_SESSION__' && Array.isArray(r.detailedAnswers) && r.detailedAnswers.length > 0)
       : [];

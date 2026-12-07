@@ -1,17 +1,17 @@
 // Service Worker untuk PWA & Caching Responsif + Mode Ujian Offline CBT
-const CACHE_NAME = 'cbt-pwa-v4.57';
+const CACHE_NAME = 'cbt-pwa-v4.58';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/tailwind-built.css?v=4.57',
-  './css/styles.css?v=4.57',
+  './css/tailwind-built.css?v=4.58',
+  './css/styles.css?v=4.58',
   './js/default-questions.js?v=3.51',
   './js/default-teachers.js?v=4.07',
   './js/default-students.js?v=4.51',
-  './js/supabase-config.js?v=4.56',
-  './js/exam-engine.js?v=4.56',
-  './js/admin.js?v=4.56',
-  './js/app.js?v=4.56',
+  './js/supabase-config.js?v=4.58',
+  './js/exam-engine.js?v=4.58',
+  './js/admin.js?v=4.58',
+  './js/app.js?v=4.58',
   './manifest.json',
   './icons/icon.svg',
   './assets/dev-emblem-mf.png'

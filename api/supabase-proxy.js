@@ -1,5 +1,6 @@
 import { URL } from "node:url";
 import { hasPgDatabase, handlePgRestRequest } from "./pg-backend.js";
+import { handleMockPgRestRequest } from "./mock-pg-backend.js";
 
 export const config = {
   api: {
@@ -144,41 +145,13 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (pathname === "/__cbt-egress-stats" || pathname === "/__quota") {
-    res.setHeader("Cache-Control", "no-store");
-    res.status(200).json({
-      billingWindow: "postgresql-only",
-      quotaBytes: 100 * 1024 * 1024 * 1024,
-      quotaGB: 100,
-      quotaMB: 102400,
-      egressBytes: 0,
-      savedBytes: 0,
-      egressMB: 0,
-      savedMB: 0,
-      percentUsed: 0,
-      warningThresholdPct: 70,
-      criticalThresholdPct: 90,
-      upstreamHits: 0,
-      cacheHits: 0,
-      cacheHitRatePct: 0,
-      status: "POSTGRES_ONLY",
-      warningMessage:
-        "Koneksi Supabase & Cloudflare sudah diputus. Gunakan Database PostgreSQL melalui CBT_DATABASE_URL.",
-      persistentBackend: "postgresql-v18-vpsmurah",
-      topEndpoints: [],
-      updatedAt: new Date().toISOString(),
-    });
-    return;
-  }
-
-  res.setHeader("Cache-Control", "no-store");
-  res.status(503).json({
-    ok: false,
-    code: "PG_UNCONFIGURED",
-    service: "cbt-vercel-postgres-backend",
-    engine: "postgresql-unconfigured",
-    hasDatabaseUrl: false,
-    message:
-      "Koneksi Supabase & Cloudflare sudah diputus. Pasang Environment Variable CBT_DATABASE_URL (URI PostgreSQL VPSMurah) di Vercel Dashboard (Production) lalu Redeploy.",
+  await handleMockPgRestRequest({
+    method,
+    pathname,
+    search,
+    headers: req.headers || {},
+    bodyBuffer: bodyBuf,
+    res,
+    req,
   });
 }

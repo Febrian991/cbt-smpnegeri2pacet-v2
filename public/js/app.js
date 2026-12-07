@@ -2585,7 +2585,12 @@ document.addEventListener('DOMContentLoaded', () => {
       openLogoutConfirmModal('student_result', () => {
         tempStudent = null;
         try { localStorage.removeItem('cbt_confirm_student'); } catch (e) {}
-        if (window.supabaseSync && typeof window.supabaseSync.logoutServerSession === 'function') {
+        const hasPendingSubmissions = Boolean(
+          window.examEngine &&
+          typeof window.examEngine.getPendingSubmissions === 'function' &&
+          window.examEngine.getPendingSubmissions().length > 0
+        );
+        if (!hasPendingSubmissions && window.supabaseSync && typeof window.supabaseSync.logoutServerSession === 'function') {
           window.supabaseSync.logoutServerSession().catch(() => {});
         }
         if (window.studentManager && typeof window.studentManager.scrubSensitiveDataForStudentMode === 'function') {
@@ -2895,9 +2900,38 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
   }
 
+  function showResultsSyncErrorBanner(msg) {
+    const tabRes = document.getElementById('tabResults');
+    if (!tabRes) return;
+    let banner = document.getElementById('resultsSyncErrorBanner');
+    const cleanMsg = String(msg || '').trim();
+    if (!cleanMsg) {
+      if (banner) banner.classList.add('hidden');
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'resultsSyncErrorBanner';
+      banner.className = 'rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-800 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-800 dark:text-rose-200 flex items-center justify-between gap-3';
+      tabRes.insertBefore(banner, tabRes.firstElementChild ? tabRes.firstElementChild.nextElementSibling : null);
+    }
+    banner.innerHTML = '';
+    const textSpan = document.createElement('span');
+    textSpan.textContent = `⚠️ Gagal menyinkronkan rekap nilai dari server: ${cleanMsg}`;
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer transition';
+    retryBtn.textContent = 'Coba Lagi';
+    retryBtn.addEventListener('click', () => triggerResultsTabLoadTransition());
+    banner.appendChild(textSpan);
+    banner.appendChild(retryBtn);
+    banner.classList.remove('hidden');
+  }
+
   function triggerResultsTabLoadTransition() {
     const seq = ++cbtResultsLoadSeq;
     showResultsLoadingSkeleton(6);
+    showResultsSyncErrorBanner('');
 
     const hasCloud = Boolean(window.supabaseSync && window.supabaseSync.isCloudConfigured());
     if (!hasCloud) {
@@ -2919,7 +2953,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const fallbackTimer = setTimeout(revealOnce, 650);
 
     Promise.all([
-      window.supabaseSync.fetchCloudResults().catch(() => null),
+      window.supabaseSync.fetchCloudResults().catch((err) => ({
+        success: false,
+        message: (err && err.message) ? err.message : 'Gagal mengambil rekap nilai dari server.'
+      })),
       minDelayPromise
     ]).then(([cloudRes]) => {
       clearTimeout(fallbackTimer);
@@ -2928,6 +2965,18 @@ document.addEventListener('DOMContentLoaded', () => {
         revealOnce();
       } else if (cloudRes && cloudRes.success) {
         renderAdminAnalyticsAndResults({ animateRows: false, _seq: seq });
+      }
+      if (!cloudRes || !cloudRes.success) {
+        const errMsg = (cloudRes && cloudRes.message) ? cloudRes.message : 'Gagal menyinkronkan data rekap nilai dari server.';
+        showResultsSyncErrorBanner(errMsg);
+        if (typeof window.cbtShowNotice === 'function') {
+          window.cbtShowNotice(`Gagal memuat rekap nilai dari server: ${errMsg}`, {
+            title: 'Sinkronisasi Rekap Nilai Gagal',
+            danger: true
+          });
+        }
+      } else {
+        showResultsSyncErrorBanner('');
       }
     });
   }
@@ -5116,13 +5165,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (includeResults) {
             try {
-              const localRes = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+              const localRes = (window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function')
+                ? window.supabaseSync.getCachedCloudResults()
+                : JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
               const nextRes = targetSub === 'ALL'
                 ? []
                 : (Array.isArray(localRes) ? localRes : []).filter(
                     r => String(r?.subject || '').trim().toLowerCase() !== targetSub.toLowerCase()
                   );
-              localStorage.setItem('cbt_exam_results', JSON.stringify(nextRes));
+              if (window.supabaseSync && typeof window.supabaseSync.setCachedCloudResults === 'function') {
+                window.supabaseSync.setCachedCloudResults(nextRes);
+              } else {
+                localStorage.setItem('cbt_exam_results', JSON.stringify(nextRes));
+              }
             } catch (e) {}
             if (window.cbtAdmin && typeof window.cbtAdmin._removeResultsFromOfflineVault === 'function') {
               window.cbtAdmin._removeResultsFromOfflineVault(r =>
@@ -5346,11 +5401,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let allResults = [];
     if (!isPengawas) {
-      try {
-        allResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-        if (!Array.isArray(allResults)) allResults = [];
-      } catch (e) {
-        allResults = [];
+      if (window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function') {
+        const cached = window.supabaseSync.getCachedCloudResults();
+        allResults = Array.isArray(cached) ? [...cached] : [];
+      } else {
+        try {
+          allResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+          if (!Array.isArray(allResults)) allResults = [];
+        } catch (e) {
+          allResults = [];
+        }
       }
     }
     // Gabungkan referensi hasil ujian dari snapshot server (berisi metadata selesai ujian tanpa membebani Pengawas)
@@ -16330,13 +16390,16 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const res = await window.supabaseSync.fetchCloudResults();
         if (res.success) {
+          showResultsSyncErrorBanner('');
           renderAdminAnalyticsAndResults({ animateRows: true });
           alert(`Sinkronisasi sukses! Mengambil ${res.count} data hasil ujian dari cloud.`);
         } else {
+          showResultsSyncErrorBanner(res.message || 'Gagal sinkron cloud.');
           renderAdminAnalyticsAndResults({ animateRows: false });
           alert(`Gagal sinkron cloud: ${res.message}`);
         }
       } catch (err) {
+        showResultsSyncErrorBanner(err?.message || String(err || 'Gagal sinkron cloud.'));
         renderAdminAnalyticsAndResults({ animateRows: false });
         alert(`Gagal sinkron cloud: ${err.message || err}`);
       } finally {
@@ -17224,6 +17287,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }).catch(() => {});
   }
+
+  window.addEventListener('cbt-cloud-results-hydrated', () => {
+    scheduleActiveAdminViewsRefresh();
+  });
 
   let activeAdminViewRefreshTimer = null;
   function scheduleActiveAdminViewsRefresh() {

@@ -41,6 +41,8 @@ class SupabaseSyncManager {
     this.inflightDeletes = new Set();
     this._lastQuestionsRemoteStamp = '';
     this._lastCloudResultsStamp = '';
+    this._memoryCloudResults = null;
+    this._resultsIdbHydratePromise = null;
     this._lastSessionsCache = { at: 0, res: null };
     this._fetchSessionsPromise = null;
     this._inflightSessionHeartbeats = new Map();
@@ -50,6 +52,9 @@ class SupabaseSyncManager {
     this._inMemoryAuthToken = '';
     this._realtimeEventSource = null;
     this.initClient();
+    if (typeof indexedDB !== 'undefined') {
+      this.hydrateCachedCloudResults().catch(() => {});
+    }
   }
 
   setInMemoryAuthToken(token) {
@@ -3661,6 +3666,7 @@ class SupabaseSyncManager {
           .eq('status', 'completed');
       }
 
+      this._lastCloudResultsStamp = '';
       return { success: true, deletedCount };
     } catch (err) {
       console.warn('Gagal hapus hasil tunggal di cloud:', err);
@@ -3734,6 +3740,7 @@ class SupabaseSyncManager {
           .delete()
           .eq('status', 'completed');
       }
+      this._lastCloudResultsStamp = '';
       return { success: true };
     } catch (err) {
       console.warn('Gagal hapus hasil di cloud:', err);
@@ -3851,6 +3858,12 @@ class SupabaseSyncManager {
     this._lastSessionsCache = { at: 0, res: null };
     if (includeResults) {
       this._lastResultsCache = { at: 0, res: null };
+      this._lastCloudResultsStamp = '';
+      const currentCached = this.getCachedCloudResults();
+      const nextCached = targetSub
+        ? currentCached.filter(r => String(r?.subject || '').trim().toLowerCase() !== targetSub.toLowerCase())
+        : [];
+      this.setCachedCloudResults(nextCached);
     }
 
     if (!this.isProxyUrl()) {
@@ -4015,15 +4028,186 @@ class SupabaseSyncManager {
     }
   }
 
-  async fetchCloudResults(options = {}) {
-    const localCached = (() => {
+  _openResultsCacheIdb() {
+    return new Promise((resolve) => {
       try {
-        const parsed = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-        return Array.isArray(parsed) ? parsed : [];
+        if (typeof indexedDB === 'undefined') {
+          resolve(null);
+          return;
+        }
+        const req = indexedDB.open('cbt_local_cache_v1', 1);
+        req.onupgradeneeded = () => {
+          try {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('kv')) {
+              db.createObjectStore('kv');
+            }
+          } catch (e) {}
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
       } catch (e) {
-        return [];
+        resolve(null);
       }
+    });
+  }
+
+  _idbPutResultsCache(val) {
+    return this._openResultsCacheIdb().then((db) => {
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          const store = tx.objectStore('kv');
+          store.put(val, 'cbt_exam_results_full');
+          tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(true); };
+          tx.onerror = () => { try { db.close(); } catch (e) {} resolve(false); };
+          tx.onabort = () => { try { db.close(); } catch (e) {} resolve(false); };
+        } catch (e) {
+          try { db.close(); } catch (e2) {}
+          resolve(false);
+        }
+      });
+    });
+  }
+
+  _idbGetResultsCache() {
+    return this._openResultsCacheIdb().then((db) => {
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readonly');
+          const store = tx.objectStore('kv');
+          const req = store.get('cbt_exam_results_full');
+          req.onsuccess = () => { try { db.close(); } catch (e) {} resolve(req.result ?? null); };
+          req.onerror = () => { try { db.close(); } catch (e) {} resolve(null); };
+        } catch (e) {
+          try { db.close(); } catch (e2) {}
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  _idbDeleteResultsCache() {
+    return this._openResultsCacheIdb().then((db) => {
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          const store = tx.objectStore('kv');
+          store.delete('cbt_exam_results_full');
+          tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(true); };
+          tx.onerror = () => { try { db.close(); } catch (e) {} resolve(false); };
+          tx.onabort = () => { try { db.close(); } catch (e) {} resolve(false); };
+        } catch (e) {
+          try { db.close(); } catch (e2) {}
+          resolve(false);
+        }
+      });
+    });
+  }
+
+  _compactResultsForLocalStorage(results) {
+    if (!Array.isArray(results)) return [];
+    return results.map(rec => {
+      if (!rec || typeof rec !== 'object') return rec;
+      const copy = { ...rec };
+      if (Array.isArray(copy.detailedAnswers)) {
+        copy.detailedAnswers = copy.detailedAnswers.map(d => {
+          if (!d || typeof d !== 'object') return d;
+          const { questionText, ...rest } = d;
+          return rest;
+        });
+      }
+      return copy;
+    });
+  }
+
+  _writeCompactResultsToLocalStorage(results) {
+    const arr = Array.isArray(results) ? results : [];
+    const compact = this._compactResultsForLocalStorage(arr);
+    try {
+      localStorage.setItem('cbt_exam_results', JSON.stringify(compact));
+      return true;
+    } catch (err) {
+      try {
+        const slimOnly = compact.map(rec => {
+          if (!rec || typeof rec !== 'object') return rec;
+          const { detailedAnswers, cheatLogs, ...summaryRest } = rec;
+          return summaryRest;
+        });
+        localStorage.setItem('cbt_exam_results', JSON.stringify(slimOnly));
+        return true;
+      } catch (err2) {
+        return false;
+      }
+    }
+  }
+
+  getCachedCloudResults() {
+    if (Array.isArray(this._memoryCloudResults)) {
+      return this._memoryCloudResults;
+    }
+    try {
+      const parsed = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  setCachedCloudResults(results, options = {}) {
+    const arr = Array.isArray(results) ? results : [];
+    this._memoryCloudResults = arr;
+    if (options.backupIdb !== false) {
+      this._idbPutResultsCache(arr).catch(() => false);
+    }
+    if (options.syncLocalStorage !== false) {
+      this._writeCompactResultsToLocalStorage(arr);
+    }
+    return arr;
+  }
+
+  clearCachedCloudResults(options = {}) {
+    this._memoryCloudResults = null;
+    this._lastCloudResultsStamp = '';
+    this._idbDeleteResultsCache().catch(() => false);
+    if (options.removeLocalStorage !== false) {
+      try { localStorage.removeItem('cbt_exam_results'); } catch (e) {}
+    }
+  }
+
+  async hydrateCachedCloudResults() {
+    if (Array.isArray(this._memoryCloudResults)) {
+      return this._memoryCloudResults;
+    }
+    if (this._resultsIdbHydratePromise) {
+      return this._resultsIdbHydratePromise;
+    }
+    this._resultsIdbHydratePromise = (async () => {
+      try {
+        const idbRows = await this._idbGetResultsCache();
+        if (Array.isArray(idbRows) && this._memoryCloudResults === null) {
+          this._memoryCloudResults = idbRows;
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('cbt-cloud-results-hydrated', { detail: { count: idbRows.length } }));
+          }
+          return idbRows;
+        }
+      } catch (e) {}
+      return Array.isArray(this._memoryCloudResults) ? this._memoryCloudResults : [];
     })();
+    try {
+      return await this._resultsIdbHydratePromise;
+    } finally {
+      this._resultsIdbHydratePromise = null;
+    }
+  }
+
+  async fetchCloudResults(options = {}) {
+    await this.hydrateCachedCloudResults();
+    const localCached = this.getCachedCloudResults();
 
     if (!this.client || !this.isConnected) {
       return { success: false, message: "Klien Supabase belum terhubung.", data: localCached };
@@ -4032,8 +4216,8 @@ class SupabaseSyncManager {
     try {
       const skipIfUnchanged = Boolean(options && options.skipIfUnchanged);
       const stamp = await this.getCloudResultsRemoteStamp();
-      if (skipIfUnchanged && stamp && stamp === this._lastCloudResultsStamp && localCached.length > 0) {
-        return { success: true, count: localCached.length, data: localCached, cached: true };
+      if (skipIfUnchanged && stamp && stamp === this._lastCloudResultsStamp && Array.isArray(this._memoryCloudResults) && this._memoryCloudResults.length > 0) {
+        return { success: true, count: this._memoryCloudResults.length, data: this._memoryCloudResults, cached: true };
       }
 
       const { data, error } = await this.client
@@ -4081,7 +4265,9 @@ class SupabaseSyncManager {
           return !deletedSigs.has(`ROW:${rec._cloudRowId}`) && (!sig || !deletedSigs.has(sig));
         });
 
-      localStorage.setItem('cbt_exam_results', JSON.stringify(formatted));
+      this._memoryCloudResults = formatted;
+      this._idbPutResultsCache(formatted).catch(() => false);
+      this._writeCompactResultsToLocalStorage(formatted);
       if (stamp) this._lastCloudResultsStamp = stamp;
       return { success: true, count: formatted.length, data: formatted };
     } catch (err) {

@@ -416,6 +416,10 @@ class ExamEngine {
       _clearKvSeal();
     }
     _idbDeleteValue('cbt_questions_full');
+    _idbDeleteValue('cbt_exam_results_full');
+    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.clearCachedCloudResults === 'function') {
+      window.supabaseSync.clearCachedCloudResults({ removeLocalStorage: false });
+    }
     if (Array.isArray(this.questions)) {
       this.questions = this.questions.map(q => this.stripQuestionKeys(q));
       const activeSub = (this.activeExamConfig && this.activeExamConfig.subject) || (this.config && this.config.subject) || '';
@@ -545,11 +549,15 @@ class ExamEngine {
     if (!targetNisn || !targetSub) return { count: 0, records: [] };
 
     let localResults = [];
-    try {
-      localResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-      if (!Array.isArray(localResults)) localResults = [];
-    } catch (e) {
-      localResults = [];
+    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function') {
+      localResults = window.supabaseSync.getCachedCloudResults();
+    } else {
+      try {
+        localResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+        if (!Array.isArray(localResults)) localResults = [];
+      } catch (e) {
+        localResults = [];
+      }
     }
 
     let cloudResults = [];
@@ -601,7 +609,11 @@ class ExamEngine {
 
       if (prunedLocal.length !== localResults.length) {
         localResults = prunedLocal;
-        try { localStorage.setItem('cbt_exam_results', JSON.stringify(prunedLocal)); } catch (e) {}
+        if (typeof window !== 'undefined' && window.supabaseSync && Array.isArray(window.supabaseSync._memoryCloudResults) && typeof window.supabaseSync.setCachedCloudResults === 'function') {
+          window.supabaseSync.setCachedCloudResults(prunedLocal);
+        } else {
+          try { localStorage.setItem('cbt_exam_results', JSON.stringify(prunedLocal)); } catch (e) {}
+        }
       }
     }
 
@@ -2321,12 +2333,18 @@ class ExamEngine {
 
   _saveStudentReceiptLocal(receiptOrRecord, isStaff) {
     try {
-      const allResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const allResults = (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function')
+        ? window.supabaseSync.getCachedCloudResults()
+        : JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
       const list = Array.isArray(allResults) ? allResults : [];
       const toStore = isStaff ? receiptOrRecord : this._buildRedactedReceipt(receiptOrRecord);
       const filtered = list.filter(r => r && String(r.id) !== String(toStore.id));
       filtered.unshift(toStore);
-      localStorage.setItem('cbt_exam_results', JSON.stringify(filtered));
+      if (isStaff && typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.setCachedCloudResults === 'function') {
+        window.supabaseSync.setCachedCloudResults(filtered);
+      } else {
+        localStorage.setItem('cbt_exam_results', JSON.stringify(filtered));
+      }
     } catch (e) {}
   }
 
