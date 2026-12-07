@@ -506,10 +506,50 @@ class ExamEngine {
   }
 
   getActiveExamConfig() {
-    return {
+    const merged = {
       ...this.config,
       ...(this.activeExamConfig || {})
     };
+    const stuSub = this.student && this.student.examConfig && this.student.examConfig.subject
+      ? String(this.student.examConfig.subject).trim()
+      : '';
+    if ((!this.activeExamConfig || !this.activeExamConfig.subject) && stuSub) {
+      merged.subject = stuSub;
+    }
+    return merged;
+  }
+
+  _resolveAuthoritativeSubject(activeCfg, questionsList = []) {
+    const cfgSub = String((activeCfg && activeCfg.subject) || '').trim();
+    const list = Array.isArray(questionsList) ? questionsList : [];
+    const counts = new Map();
+    let totalNonUmum = 0;
+
+    list.forEach(q => {
+      if (!q || this.isPassageItem(q)) return;
+      const qs = String(q.subject || '').trim();
+      if (!qs || qs.toLowerCase() === 'umum' || qs === '-' || qs === '—') return;
+      totalNonUmum++;
+      const prev = counts.get(qs) || 0;
+      counts.set(qs, prev + 1);
+    });
+
+    if (totalNonUmum > 0 && counts.size > 0) {
+      let topSub = '';
+      let topCnt = 0;
+      for (const [sub, cnt] of counts.entries()) {
+        if (cnt > topCnt) {
+          topCnt = cnt;
+          topSub = sub;
+        }
+      }
+      if (topSub && topCnt * 2 > totalNonUmum) {
+        if (!cfgSub || cfgSub.toLowerCase() === 'umum' || !this.matchesSubject(cfgSub, topSub)) {
+          return topSub;
+        }
+      }
+    }
+    return cfgSub || 'Umum';
   }
 
   getMaxAttemptsForSubject(subject, scheduleObj = null) {
@@ -519,7 +559,7 @@ class ExamEngine {
       : {};
 
     for (const [k, v] of Object.entries(map)) {
-      if (String(k).trim().toLowerCase() === cleanSub) {
+      if (String(k).trim().toLowerCase() === cleanSub || this.matchesSubject(k, subject)) {
         const parsed = parseInt(v, 10);
         if (parsed >= 1) return parsed;
       }
@@ -1166,11 +1206,67 @@ class ExamEngine {
     this._persistQuestionsSafe(this.questions);
   }
 
+  _canonicalSubjectGroup(rawSub) {
+    const clean = String(rawSub || '')
+      .trim()
+      .toLowerCase()
+      .replace(/&/g, ' dan ')
+      .replace(/[.,:/()\-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || clean === 'umum') return '';
+    if (
+      clean === 'paibp' ||
+      clean === 'pai' ||
+      clean === 'agama' ||
+      clean === 'agama islam' ||
+      /^pendidikan agama(\s+islam)?(\s+dan|\s+budi|\s*$)/.test(clean)
+    ) {
+      return 'paibp';
+    }
+    if (
+      clean === 'ppkn' ||
+      clean === 'pkn' ||
+      /^pendidikan pancasila(\s+dan)?(\s+kewarganegaraan)?$/.test(clean) ||
+      clean === 'pendidikan kewarganegaraan'
+    ) {
+      return 'ppkn';
+    }
+    if (
+      clean === 'pjok' ||
+      clean === 'penjas' ||
+      clean === 'penjasorkes' ||
+      clean.startsWith('pendidikan jasmani')
+    ) {
+      return 'pjok';
+    }
+    if (clean === 'ipa' || clean.includes('ilmu pengetahuan alam')) return 'ipa';
+    if (clean === 'ips' || clean.includes('ilmu pengetahuan sosial')) return 'ips';
+    if (
+      clean === 'bahasa indonesia' ||
+      clean === 'b indonesia' ||
+      clean === 'b indo' ||
+      clean === 'bindo' ||
+      clean === 'bin'
+    ) {
+      return 'bindo';
+    }
+    if (clean === 'bahasa inggris' || clean === 'b inggris' || clean === 'bing') return 'bing';
+    if (clean === 'bahasa jawa' || clean === 'b jawa' || clean === 'basa jawa') return 'bjawa';
+    if (clean === 'matematika' || clean === 'mtk') return 'mtk';
+    if (clean === 'informatika' || clean === 'tik') return 'informatika';
+    if (clean === 'seni budaya' || clean === 'sbk') return 'seni_budaya';
+    return '';
+  }
+
   matchesSubject(qSub, targetSub) {
     const a = String(qSub || '').trim().toLowerCase();
     const b = String(targetSub || '').trim().toLowerCase();
     if (!a || !b || a === '-' || b === '-' || a === '—' || b === '—') return false;
     if (a === b) return true;
+    const grpA = this._canonicalSubjectGroup(a);
+    const grpB = this._canonicalSubjectGroup(b);
+    if (grpA && grpB && grpA === grpB) return true;
     // Cocokkan akronim resmi dalam tanda kurung (mis. "Ilmu Pengetahuan Alam (IPA)" <-> "IPA")
     const acronymA = (a.match(/\(([^)]+)\)/) || [])[1] || '';
     const acronymB = (b.match(/\(([^)]+)\)/) || [])[1] || '';
@@ -1692,6 +1788,14 @@ class ExamEngine {
     const targetClass = (studentData && studentData.class) || activeCfg.targetClass || 'Semua Kelas';
     const examQResult = this.getQuestionsForExam(activeCfg.subject, targetClass, activeCfg.questionCategory || 'ALL');
     const selectedRaw = Array.isArray(examQResult.questions) ? examQResult.questions : [];
+    const authSubStart = this._resolveAuthoritativeSubject(activeCfg, selectedRaw);
+    if (authSubStart) {
+      if (!this.activeExamConfig) this.activeExamConfig = { ...activeCfg };
+      this.activeExamConfig.subject = authSubStart;
+      if (this.student && this.student.examConfig) {
+        this.student.examConfig.subject = authSubStart;
+      }
+    }
     selectedRaw.forEach(q => _stashQuestionKey(q));
     if (!(typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured())) {
       _hydrateOfflineFallbackKeys();
@@ -1757,6 +1861,15 @@ class ExamEngine {
         : freshPool;
     } else {
       restoredList = this.getQuestionsForExam(activeCfg.subject, this.student && this.student.class, activeCfg.questionCategory || 'ALL').questions;
+    }
+
+    const authSubResume = this._resolveAuthoritativeSubject(activeCfg, restoredList);
+    if (authSubResume) {
+      if (!this.activeExamConfig) this.activeExamConfig = { ...activeCfg };
+      this.activeExamConfig.subject = authSubResume;
+      if (this.student && this.student.examConfig) {
+        this.student.examConfig.subject = authSubResume;
+      }
     }
 
     if (!this.isPrivilegedStaffMode()) {
@@ -2516,6 +2629,11 @@ class ExamEngine {
 
       const activeQs = this.getExamQuestions();
       const activeCfg = this.getActiveExamConfig();
+      const authoritativeSub = this._resolveAuthoritativeSubject(activeCfg, activeQs);
+      if (authoritativeSub) {
+        activeCfg.subject = authoritativeSub;
+        if (this.activeExamConfig) this.activeExamConfig.subject = authoritativeSub;
+      }
       const completedAtStr = new Date().toLocaleString('id-ID');
       const finishReasonText = reason || 'Selesai mandiri oleh peserta';
       const totalSec = this.durationSeconds || ((activeCfg.durationMinutes || 80) * 60);

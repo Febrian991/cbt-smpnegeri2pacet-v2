@@ -16,7 +16,7 @@ const AUTH_SESSION_COOKIE = "cbt_session_v1";
 const AUTH_SESSION_TTL_SEC = 12 * 60 * 60;
 const HINT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const HINT_RATE_LIMIT_MAX_REQUESTS = 35;
-const CBT_PG_SCHEMA_VERSION = "v4.50";
+const CBT_PG_SCHEMA_VERSION = "v4.52";
 
 const TABLE_SCHEMAS = {
   cbt_exam_results: {
@@ -735,6 +735,241 @@ function cbtMatchesClassLevel(schedClass, studentClass) {
   return false;
 }
 
+function cbtCanonicalSubjectGroup(rawSub) {
+  let clean = String(rawSub || "")
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, " dan ")
+    .replace(/[.,:/()\-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean || clean === "umum") return "";
+  if (
+    ["paibp", "pai", "agama", "agama islam"].includes(clean) ||
+    /^pendidikan agama(\s+islam)?(\s+dan|\s+budi|\s*$)/.test(clean)
+  ) {
+    return "paibp";
+  }
+  if (
+    ["ppkn", "pkn", "pendidikan kewarganegaraan"].includes(clean) ||
+    /^pendidikan pancasila(\s+dan)?(\s+kewarganegaraan)?$/.test(clean)
+  ) {
+    return "ppkn";
+  }
+  if (
+    ["pjok", "penjas", "penjasorkes"].includes(clean) ||
+    clean.startsWith("pendidikan jasmani")
+  ) {
+    return "pjok";
+  }
+  if (clean === "ipa" || clean.includes("ilmu pengetahuan alam")) return "ipa";
+  if (clean === "ips" || clean.includes("ilmu pengetahuan sosial")) return "ips";
+  if (["bahasa indonesia", "b indonesia", "b indo", "bindo", "bin"].includes(clean)) return "bindo";
+  if (["bahasa inggris", "b inggris", "bing"].includes(clean)) return "bing";
+  if (["bahasa jawa", "b jawa", "basa jawa"].includes(clean)) return "bjawa";
+  if (["matematika", "mtk"].includes(clean)) return "mtk";
+  if (["informatika", "tik"].includes(clean)) return "informatika";
+  if (["seni budaya", "sbk"].includes(clean)) return "seni_budaya";
+  return "";
+}
+
+function cbtSubjectsEquivalent(a, b) {
+  const va = String(a || "").trim().toLowerCase();
+  const vb = String(b || "").trim().toLowerCase();
+  if (!va || !vb || va === "-" || vb === "-") return false;
+  if (va === vb) return true;
+  const ga = cbtCanonicalSubjectGroup(va);
+  const gb = cbtCanonicalSubjectGroup(vb);
+  if (ga && gb && ga === gb) return true;
+  const ba = va.replace(/\s*\([^)]*\)/g, "").trim();
+  const bb = vb.replace(/\s*\([^)]*\)/g, "").trim();
+  return Boolean(ba && bb && ba === bb);
+}
+
+function normalizeQuestionMatchTextForRepair(txt) {
+  let clean = String(txt || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  clean = clean.replace(/^\s*\d{1,3}[.)\-]\s+/, "");
+  return clean.trim();
+}
+
+function resolveQuestionSubjectNonUmum(qObj) {
+  const s1 = String(qObj?.subject || "").trim();
+  if (s1 && s1.toLowerCase() !== "umum") return s1;
+  const s2 = String(qObj?.raw_data?.subject || "").trim();
+  if (s2 && s2.toLowerCase() !== "umum") return s2;
+  return "";
+}
+
+function repairMislabeledExamResults(store) {
+  let checkedCount = 0;
+  let repairedCount = 0;
+
+  // Bangun peta ID & teks soal ternormalisasi -> mapel dari seluruh sumber bank soal
+  const qIdToSub = new Map();
+  const qTextToSub = new Map();
+  const registerQuestionMeta = (idCandidates, qSub, qText) => {
+    const cleanSub = String(qSub || "").trim();
+    if (!cleanSub || cleanSub.toLowerCase() === "umum") return;
+    for (const rawId of idCandidates) {
+      const k = String(rawId ?? "").trim();
+      if (k && !qIdToSub.has(k)) {
+        qIdToSub.set(k, cleanSub);
+      }
+    }
+    const ntxt = normalizeQuestionMatchTextForRepair(qText);
+    if (ntxt && !qTextToSub.has(ntxt)) {
+      qTextToSub.set(ntxt, cleanSub);
+    }
+  };
+
+  for (const [qKey, qRow] of store.questions.entries()) {
+    registerQuestionMeta(
+      [qKey, qRow?.question_key, qRow?.raw_data?.id],
+      resolveQuestionSubjectNonUmum(qRow),
+      qRow?.raw_data?.question
+    );
+  }
+  for (const rec of store.examResults) {
+    if (rec && String(rec.student_nisn || "").trim() === "__CBT_QUESTION_ROW__") {
+      registerQuestionMeta(
+        [rec.exam_title, rec.raw_data?.id],
+        resolveQuestionSubjectNonUmum(rec),
+        rec.raw_data?.question
+      );
+    }
+  }
+  const stateQs = getStateValue(store, "cbt_questions");
+  if (Array.isArray(stateQs)) {
+    for (const sq of stateQs) {
+      if (!sq || typeof sq !== "object") continue;
+      registerQuestionMeta([sq.id], sq.subject, sq.question);
+    }
+  }
+
+  for (const rec of store.examResults) {
+    if (!rec) continue;
+    const nisn = String(rec.student_nisn || "").trim();
+    if (
+      ["__CBT_STATE__", "__CBT_QUESTION_ROW__"].includes(nisn) ||
+      String(rec.exam_title || "") === "__CBT_LIVE_SESSION__"
+    ) {
+      continue;
+    }
+    checkedCount++;
+    const details = Array.isArray(rec.raw_data?.detailedAnswers)
+      ? rec.raw_data.detailedAnswers
+      : [];
+
+    let totalMatched = 0;
+    const countsById = new Map();
+    for (const da of details) {
+      const qid = String(da?.questionId ?? "").trim();
+      if (!qid) continue;
+      const qSub = qIdToSub.get(qid) || "";
+      if (qSub && qSub.toLowerCase() !== "umum") {
+        totalMatched++;
+        countsById.set(qSub, (countsById.get(qSub) || 0) + 1);
+      }
+    }
+
+    let trueSub = null;
+    let topCnt = 0;
+    if (totalMatched > 0) {
+      for (const [subName, cnt] of Array.from(countsById.entries()).sort((a, b) =>
+        b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])
+      )) {
+        trueSub = subName;
+        topCnt = cnt;
+        break;
+      }
+    } else if (details.length > 0) {
+      const countsByTxt = new Map();
+      for (const da of details) {
+        const ntxt = normalizeQuestionMatchTextForRepair(da?.questionText);
+        if (!ntxt) continue;
+        const qSub = qTextToSub.get(ntxt);
+        if (qSub) {
+          totalMatched++;
+          countsByTxt.set(qSub, (countsByTxt.get(qSub) || 0) + 1);
+        }
+      }
+      for (const [subName, cnt] of Array.from(countsByTxt.entries()).sort((a, b) =>
+        b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])
+      )) {
+        trueSub = subName;
+        topCnt = cnt;
+        break;
+      }
+    }
+
+    if (trueSub && totalMatched > 0 && topCnt * 2 > totalMatched) {
+      const oldSub = String(rec.subject || "").trim();
+      if (
+        oldSub.toLowerCase() !== trueSub.toLowerCase() &&
+        (!oldSub || oldSub.toLowerCase() === "umum" || !cbtSubjectsEquivalent(oldSub, trueSub))
+      ) {
+        rec.subject = trueSub;
+        if (rec.raw_data && typeof rec.raw_data === "object") {
+          rec.raw_data.subject = trueSub;
+        }
+
+        const oldKey = `${nisn.toUpperCase()}__${oldSub.toLowerCase()}`;
+        const newKey = `${nisn.toUpperCase()}__${trueSub.toLowerCase()}`;
+        if (oldKey !== newKey) {
+          const oldSess = store.studentSessions.get(oldKey);
+          if (
+            oldSess &&
+            String(oldSess.status || "") === "completed" &&
+            (String(oldSess.completed_at || "") === String(rec.completed_at || "") ||
+              Number(oldSess.final_score ?? -1) === Number(rec.final_score ?? -2))
+          ) {
+            const newExists = store.studentSessions.has(newKey);
+            const otherOldRes = store.examResults.filter(
+              (r) =>
+                String(r.student_nisn || "").trim().toUpperCase() === nisn.toUpperCase() &&
+                String(r.subject || "").trim().toLowerCase() === oldSub.toLowerCase() &&
+                !["__CBT_STATE__", "__CBT_QUESTION_ROW__"].includes(r.student_nisn) &&
+                r.exam_title !== "__CBT_LIVE_SESSION__"
+            ).length;
+            if (otherOldRes === 0) {
+              if (!newExists) {
+                store.studentSessions.delete(oldKey);
+                oldSess.session_key = newKey;
+                oldSess.subject = trueSub;
+                if (oldSess.raw_data && typeof oldSess.raw_data === "object") {
+                  oldSess.raw_data.subject = trueSub;
+                }
+                store.studentSessions.set(newKey, oldSess);
+              } else {
+                store.studentSessions.delete(oldKey);
+              }
+            } else if (!newExists) {
+              const cloned = deepClone(oldSess);
+              cloned.session_key = newKey;
+              cloned.subject = trueSub;
+              if (cloned.raw_data && typeof cloned.raw_data === "object") {
+                cloned.raw_data.subject = trueSub;
+              }
+              store.studentSessions.set(newKey, cloned);
+            }
+          }
+        }
+        repairedCount++;
+      } else if (rec.subject && rec.raw_data && typeof rec.raw_data === "object" && rec.raw_data.subject !== rec.subject) {
+        rec.raw_data.subject = rec.subject;
+      }
+    } else if (rec.subject && rec.raw_data && typeof rec.raw_data === "object" && rec.raw_data.subject !== rec.subject) {
+      rec.raw_data.subject = rec.subject;
+    }
+  }
+
+  return { success: true, repairedCount, checkedCount };
+}
+
 // =========================================================================
 // RPC IMPLEMENTATIONS
 // =========================================================================
@@ -1144,7 +1379,7 @@ function rpcGradeAndSubmitExam(store, payload = {}) {
       ? payload.student
       : {};
   const examTitle = String(payload.examTitle || "Ujian CBT");
-  const subject = String(payload.subject || "Umum");
+  let subject = String(payload.subject || "").trim() || "Umum";
   const attempt = Math.max(1, parseInt(String(payload.attemptNumber || 1), 10) || 1);
   const completedAt =
     String(payload.completedAt || "").trim() || formatWibCompletedAt();
@@ -1209,7 +1444,7 @@ function rpcGradeAndSubmitExam(store, payload = {}) {
         id: resId,
         student,
         examTitle,
-        subject,
+        subject: String(existing.subject || "").trim() || subject,
         attemptNumber: attempt,
         completedAt: existing.completed_at || completedAt,
         totalQuestions: existing.total_questions ?? qIds.length,
@@ -1221,6 +1456,53 @@ function rpcGradeAndSubmitExam(store, payload = {}) {
     };
   }
 
+  // Guard Integritas Mapel: verifikasi mapel terhadap butir soal yang benar-benar dikerjakan siswa
+  if (qIds.length > 0) {
+    let totalQSubCnt = 0;
+    const subCounts = new Map();
+    const qSubByAnyId = new Map();
+    for (const [qKey, qRow] of store.questions.entries()) {
+      const qSub = resolveQuestionSubjectNonUmum(qRow);
+      if (!qSub) continue;
+      if (qKey && !qSubByAnyId.has(qKey)) qSubByAnyId.set(qKey, qSub);
+      const rawId = String(qRow?.raw_data?.id ?? "").trim();
+      if (rawId && !qSubByAnyId.has(rawId)) qSubByAnyId.set(rawId, qSub);
+    }
+    for (const rec of store.examResults) {
+      if (rec && String(rec.student_nisn || "").trim() === "__CBT_QUESTION_ROW__") {
+        const qSub = resolveQuestionSubjectNonUmum(rec);
+        if (!qSub) continue;
+        for (const cand of [rec.exam_title, rec.raw_data?.id]) {
+          const cid = String(cand ?? "").trim();
+          if (cid && !qSubByAnyId.has(cid)) qSubByAnyId.set(cid, qSub);
+        }
+      }
+    }
+    for (const qidRaw of qIds) {
+      const qid = String(qidRaw ?? "").trim();
+      const qSub = qSubByAnyId.get(qid) || "";
+      if (qSub && qSub.toLowerCase() !== "umum") {
+        totalQSubCnt++;
+        subCounts.set(qSub, (subCounts.get(qSub) || 0) + 1);
+      }
+    }
+    if (totalQSubCnt > 0) {
+      const sortedSubs = Array.from(subCounts.entries()).sort((a, b) =>
+        b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])
+      );
+      const [dominantSub, dominantCnt] = sortedSubs[0];
+      if (dominantSub && dominantCnt * 2 > totalQSubCnt) {
+        if (
+          !subject ||
+          subject.toLowerCase() === "umum" ||
+          !cbtSubjectsEquivalent(subject, dominantSub)
+        ) {
+          subject = dominantSub;
+        }
+      }
+    }
+  }
+
   // Max attempts check
   const cfg = getStateValue(store, "cbt_config");
   const scheds = getStateValue(store, "cbt_exam_schedules");
@@ -1229,7 +1511,8 @@ function rpcGradeAndSubmitExam(store, payload = {}) {
     if (cfg.subjectMaxAttempts && typeof cfg.subjectMaxAttempts === "object") {
       for (const [k, v] of Object.entries(cfg.subjectMaxAttempts)) {
         if (
-          k.trim().toLowerCase() === subject.trim().toLowerCase() &&
+          (k.trim().toLowerCase() === subject.trim().toLowerCase() ||
+            cbtSubjectsEquivalent(k, subject)) &&
           /^\d+$/.test(String(v))
         ) {
           maxAttempts = Math.max(1, parseInt(String(v), 10));
@@ -1246,8 +1529,9 @@ function rpcGradeAndSubmitExam(store, payload = {}) {
       const isAct = Boolean(sch?.isActive ?? sch?.active);
       if (
         isAct &&
-        String(sch?.subject || "").trim().toLowerCase() ===
-          subject.trim().toLowerCase() &&
+        (String(sch?.subject || "").trim().toLowerCase() ===
+          subject.trim().toLowerCase() ||
+          cbtSubjectsEquivalent(sch?.subject, subject)) &&
         /^\d+$/.test(String(sch?.maxAttempts || ""))
       ) {
         maxAttempts = Math.max(1, parseInt(String(sch.maxAttempts), 10));
@@ -1260,8 +1544,9 @@ function rpcGradeAndSubmitExam(store, payload = {}) {
   const existingAttempts = store.examResults.filter(
     (r) =>
       String(r.student_nisn || "").trim().toUpperCase() === nisn.toUpperCase() &&
-      String(r.subject || "").trim().toLowerCase() ===
-        subject.trim().toLowerCase() &&
+      (String(r.subject || "").trim().toLowerCase() ===
+        subject.trim().toLowerCase() ||
+        cbtSubjectsEquivalent(r.subject, subject)) &&
       !["__CBT_STATE__", "__CBT_QUESTION_ROW__"].includes(r.student_nisn) &&
       r.exam_title !== "__CBT_LIVE_SESSION__"
   ).length;
@@ -1685,9 +1970,13 @@ function rpcVerifyExamToken(
 
   let hasActive = false;
   let selected = null;
+  let explicitSched = null;
+  let explicitTokOk = false;
   let matchedExactId = null;
   let matchedClass = null;
   let matchedAny = null;
+  let matchedClassCount = 0;
+  let matchedAnyCount = 0;
 
   if (Array.isArray(scheds)) {
     for (const sch of scheds) {
@@ -1699,9 +1988,14 @@ function rpcVerifyExamToken(
         String(sch.classLevel || sch.targetClass || "").trim() ||
         "Semua Kelas";
 
+      const sid = String(sch.id || "").trim();
+      if (schedId && sid === schedId) {
+        explicitSched = sch;
+      }
+
       if (
         !selected ||
-        (schedId && String(sch.id || "").trim() === schedId) ||
+        (schedId && sid === schedId) ||
         (stuClass &&
           cbtMatchesClassLevel(schClass, stuClass) &&
           !schedId)
@@ -1709,13 +2003,16 @@ function rpcVerifyExamToken(
         selected = sch;
       }
 
-      const sid = String(sch.id || "").trim();
       let schTok =
         (sid && store.examTokens.get(`schedule:${sid}`)?.token_value) ||
         String(sch.token || "").trim().toUpperCase() ||
         cfgToken;
 
       if (schTok === inputTok) {
+        if (schedId && sid === schedId) {
+          explicitTokOk = true;
+        }
+        matchedAnyCount++;
         if (!matchedAny) matchedAny = sch;
         if (schedId && sid === schedId) {
           if (!stuClass || cbtMatchesClassLevel(schClass, stuClass)) {
@@ -1725,6 +2022,7 @@ function rpcVerifyExamToken(
           }
         }
         if (stuClass && cbtMatchesClassLevel(schClass, stuClass)) {
+          matchedClassCount++;
           if (!matchedClass || (schedId && sid === schedId)) {
             matchedClass = sch;
           }
@@ -1734,7 +2032,33 @@ function rpcVerifyExamToken(
   }
 
   if (hasActive) {
-    const matched = matchedClass || matchedExactId || matchedAny;
+    let matched = null;
+    if (explicitSched) {
+      if (!explicitTokOk) {
+        return {
+          success: false,
+          valid: false,
+          message: `Token ujian "${inputTok}" tidak cocok dengan jadwal ujian (${
+            explicitSched.subject || "-"
+          }). Periksa kembali atau pilih mata pelajaran yang sesuai!`,
+        };
+      }
+      matched = explicitSched;
+    } else {
+      if (
+        (matchedClass && matchedClassCount > 1) ||
+        (!matchedClass && !matchedExactId && matchedAnyCount > 1)
+      ) {
+        return {
+          success: false,
+          valid: false,
+          ambiguous: true,
+          message:
+            "Ada beberapa mata pelajaran aktif dengan token yang sama. Silakan pilih Mata Pelajaran Ujian terlebih dahulu pada daftar di atas!",
+        };
+      }
+      matched = matchedClass || matchedExactId || matchedAny;
+    }
     if (!matched) {
       return {
         success: false,
@@ -2985,6 +3309,16 @@ export async function handleMockPgRestRequest({
         ok: true,
         action: "repair_question_keys_mirror",
         result,
+      });
+      return;
+    }
+
+    if (action === "repair_mislabeled_results") {
+      const result = repairMislabeledExamResults(store);
+      res.status(200).json({
+        ok: true,
+        action: "repair_mislabeled_results",
+        ...result,
       });
       return;
     }

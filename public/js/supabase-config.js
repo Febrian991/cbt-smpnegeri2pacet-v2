@@ -41,6 +41,7 @@ class SupabaseSyncManager {
     this.inflightDeletes = new Set();
     this._lastQuestionsRemoteStamp = '';
     this._lastCloudResultsStamp = '';
+    this._hasAutoRepairedMislabeledResults = false;
     this._memoryCloudResults = null;
     this._resultsIdbHydratePromise = null;
     this._lastSessionsCache = { at: 0, res: null };
@@ -2308,11 +2309,67 @@ class SupabaseSyncManager {
     return this._flushPromise;
   }
 
+  _canonicalSubjectGroup(rawSub) {
+    const clean = String(rawSub || '')
+      .trim()
+      .toLowerCase()
+      .replace(/&/g, ' dan ')
+      .replace(/[.,:/()\-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || clean === 'umum') return '';
+    if (
+      clean === 'paibp' ||
+      clean === 'pai' ||
+      clean === 'agama' ||
+      clean === 'agama islam' ||
+      /^pendidikan agama(\s+islam)?(\s+dan|\s+budi|\s*$)/.test(clean)
+    ) {
+      return 'paibp';
+    }
+    if (
+      clean === 'ppkn' ||
+      clean === 'pkn' ||
+      /^pendidikan pancasila(\s+dan)?(\s+kewarganegaraan)?$/.test(clean) ||
+      clean === 'pendidikan kewarganegaraan'
+    ) {
+      return 'ppkn';
+    }
+    if (
+      clean === 'pjok' ||
+      clean === 'penjas' ||
+      clean === 'penjasorkes' ||
+      clean.startsWith('pendidikan jasmani')
+    ) {
+      return 'pjok';
+    }
+    if (clean === 'ipa' || clean.includes('ilmu pengetahuan alam')) return 'ipa';
+    if (clean === 'ips' || clean.includes('ilmu pengetahuan sosial')) return 'ips';
+    if (
+      clean === 'bahasa indonesia' ||
+      clean === 'b indonesia' ||
+      clean === 'b indo' ||
+      clean === 'bindo' ||
+      clean === 'bin'
+    ) {
+      return 'bindo';
+    }
+    if (clean === 'bahasa inggris' || clean === 'b inggris' || clean === 'bing') return 'bing';
+    if (clean === 'bahasa jawa' || clean === 'b jawa' || clean === 'basa jawa') return 'bjawa';
+    if (clean === 'matematika' || clean === 'mtk') return 'mtk';
+    if (clean === 'informatika' || clean === 'tik') return 'informatika';
+    if (clean === 'seni budaya' || clean === 'sbk') return 'seni_budaya';
+    return '';
+  }
+
   _defaultMatchesSubject(qSub, targetSub) {
     const a = String(qSub || '').trim().toLowerCase();
     const b = String(targetSub || '').trim().toLowerCase();
     if (!a || !b || a === '-' || b === '-') return false;
     if (a === b) return true;
+    const grpA = this._canonicalSubjectGroup(a);
+    const grpB = this._canonicalSubjectGroup(b);
+    if (grpA && grpB && grpA === grpB) return true;
     const acA = (a.match(/\(([^)]+)\)/) || [])[1] || '';
     const acB = (b.match(/\(([^)]+)\)/) || [])[1] || '';
     if (acA && acA.trim() === b) return true;
@@ -4172,6 +4229,7 @@ class SupabaseSyncManager {
   clearCachedCloudResults(options = {}) {
     this._memoryCloudResults = null;
     this._lastCloudResultsStamp = '';
+    this._hasAutoRepairedMislabeledResults = false;
     this._idbDeleteResultsCache().catch(() => false);
     if (options.removeLocalStorage !== false) {
       try { localStorage.removeItem('cbt_exam_results'); } catch (e) {}
@@ -4205,6 +4263,60 @@ class SupabaseSyncManager {
     }
   }
 
+  async repairMislabeledResultsInCloud() {
+    if (!this.client || !this.isConnected || !this.isProxyUrl()) {
+      return { ok: false, skipped: true };
+    }
+    const candidates = [
+      this._normalizeUrl(this.config?.supabaseUrl),
+      this._normalizeUrl(this.config?.fallbackUrl),
+      resolveDefaultCloudProxyUrl()
+    ].filter((u, idx, arr) => u && arr.indexOf(u) === idx && this.isProxyUrl(u));
+    if (candidates.length === 0) {
+      return { ok: false, skipped: true };
+    }
+    const creds = typeof this.getPrivilegedCredentials === 'function'
+      ? this.getPrivilegedCredentials()
+      : null;
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(this.config?.supabaseKey ? { apikey: this.config.supabaseKey } : {}),
+      ...(this._inMemoryAuthToken ? { 'x-cbt-session': this._inMemoryAuthToken } : {})
+    };
+    const payload = {
+      action: 'repair_mislabeled_results',
+      ...(creds && creds.identifier && creds.pin
+        ? { identifier: creds.identifier, pin: creds.pin }
+        : {})
+    };
+
+    let lastMsg = 'Network error';
+    for (const baseUrl of candidates) {
+      try {
+        const resp = await fetch(`${baseUrl}/__cbt-pg-rescue`, {
+          method: 'POST',
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+          body: JSON.stringify(payload)
+        });
+        const json = await resp.json().catch(() => null);
+        if (resp.ok && json && json.ok) {
+          this._lastCloudResultsStamp = '';
+          this._hasAutoRepairedMislabeledResults = true;
+          return json;
+        }
+        if (json && json.message) lastMsg = json.message;
+        if (resp.status === 403 || resp.status === 400) {
+          return { ok: false, status: resp.status, message: lastMsg };
+        }
+      } catch (err) {
+        lastMsg = err && err.message ? err.message : lastMsg;
+      }
+    }
+    return { ok: false, message: lastMsg };
+  }
+
   async fetchCloudResults(options = {}) {
     await this.hydrateCachedCloudResults();
     const localCached = this.getCachedCloudResults();
@@ -4214,26 +4326,56 @@ class SupabaseSyncManager {
     }
 
     try {
-      const skipIfUnchanged = Boolean(options && options.skipIfUnchanged);
+      const isSuperAdmin = Boolean(
+        typeof window !== 'undefined' &&
+        window.cbtAdmin &&
+        window.cbtAdmin.isAuthenticated &&
+        typeof window.cbtAdmin.isSuperAdminUser === 'function' &&
+        window.cbtAdmin.isSuperAdminUser()
+      );
+      if (isSuperAdmin && (!this._hasAutoRepairedMislabeledResults || (options && options.forceRepair))) {
+        const repRes = await this.repairMislabeledResultsInCloud().catch(() => null);
+        if (repRes && repRes.ok && Number(repRes.repairedCount || 0) > 0) {
+          this._lastCloudResultsStamp = '';
+        }
+      }
+
+      let cacheVerOk = false;
+      try {
+        cacheVerOk = localStorage.getItem('cbt_results_cache_ver') === 'v4.60';
+      } catch (e) {}
+      const skipIfUnchanged = Boolean(options && options.skipIfUnchanged) && cacheVerOk;
       const stamp = await this.getCloudResultsRemoteStamp();
       if (skipIfUnchanged && stamp && stamp === this._lastCloudResultsStamp && Array.isArray(this._memoryCloudResults) && this._memoryCloudResults.length > 0) {
         return { success: true, count: this._memoryCloudResults.length, data: this._memoryCloudResults, cached: true };
       }
 
-      const { data, error } = await this.client
-        .from('cbt_exam_results')
-        .select('*')
-        .neq('student_nisn', '__CBT_STATE__')
-        .neq('student_nisn', '__CBT_QUESTION_ROW__')
-        .neq('exam_title', '__CBT_LIVE_SESSION__')
-        .order('final_score', { ascending: false });
+      const data = [];
+      const PAGE = 1000;
+      let from = 0;
+      while (true) {
+        const { data: pageRows, error } = await this.client
+          .from('cbt_exam_results')
+          .select('*')
+          .neq('student_nisn', '__CBT_STATE__')
+          .neq('student_nisn', '__CBT_QUESTION_ROW__')
+          .neq('exam_title', '__CBT_LIVE_SESSION__')
+          .order('final_score', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, from + PAGE - 1);
 
-      if (error) {
-        return { success: false, message: error.message, data: localCached };
+        if (error) {
+          return { success: false, message: error.message, data: localCached };
+        }
+        if (Array.isArray(pageRows) && pageRows.length > 0) {
+          data.push(...pageRows);
+        }
+        if (!Array.isArray(pageRows) || pageRows.length < PAGE) break;
+        from += PAGE;
       }
 
       const deletedSigs = this._getDeletedResultSignatures();
-      const formatted = (data || [])
+      const formatted = data
         .filter(row => row.student_nisn !== '__CBT_STATE__' && row.student_nisn !== '__CBT_QUESTION_ROW__' && row.exam_title !== '__CBT_LIVE_SESSION__')
         .map(row => {
           const base = row.raw_data && typeof row.raw_data === 'object'
@@ -4257,6 +4399,17 @@ class SupabaseSyncManager {
                 finishReason: row.finish_reason,
                 detailedAnswers: []
               };
+          if (!base.student || typeof base.student !== 'object') {
+            base.student = {
+              name: row.student_name,
+              nisn: row.student_nisn,
+              class: row.student_class
+            };
+          }
+          const colSubject = String(row.subject || '').trim();
+          if (colSubject) {
+            base.subject = colSubject;
+          }
           base._cloudRowId = row.id;
           return base;
         })
@@ -4268,6 +4421,7 @@ class SupabaseSyncManager {
       this._memoryCloudResults = formatted;
       this._idbPutResultsCache(formatted).catch(() => false);
       this._writeCompactResultsToLocalStorage(formatted);
+      try { localStorage.setItem('cbt_results_cache_ver', 'v4.60'); } catch (e) {}
       if (stamp) this._lastCloudResultsStamp = stamp;
       return { success: true, count: formatted.length, data: formatted };
     } catch (err) {

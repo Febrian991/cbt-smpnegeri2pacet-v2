@@ -1320,6 +1320,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (pinInput) pinInput.value = '';
             showView('admin');
             if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+              window.supabaseSync._hasAutoRepairedMislabeledResults = false;
+              window.supabaseSync._lastCloudResultsStamp = '';
               syncFromCloud(true, { publicOnly: false })
                 .then(() => typeof window.supabaseSync.fetchCloudResults === 'function' ? window.supabaseSync.fetchCloudResults() : null)
                 .then(() => {
@@ -1409,9 +1411,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const activeList = window.cbtAdmin ? window.cbtAdmin.getActiveSchedules() : [];
     if (selectGroup && selectEl) {
       const prevSelectedId = selectEl.value;
+      const hadUserPick = selectEl.dataset.userSelected === '1';
       selectEl.innerHTML = '';
 
       if (activeList.length > 1) {
+        const placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.innerText = '-- Pilih Mata Pelajaran Ujian --';
+        selectEl.appendChild(placeholderOpt);
+
         activeList.forEach(s => {
           const opt = document.createElement('option');
           opt.value = s.id;
@@ -1419,15 +1427,21 @@ document.addEventListener('DOMContentLoaded', () => {
           opt.innerText = `${s.subject} (${s.classLevel || 'Semua Kelas'})${catSuffix}`;
           selectEl.appendChild(opt);
         });
-        if (prevSelectedId && activeList.some(s => s.id === prevSelectedId)) {
+        if (prevSelectedId && hadUserPick && activeList.some(s => s.id === prevSelectedId)) {
           selectEl.value = prevSelectedId;
+          selectEl.dataset.userSelected = '1';
+        } else {
+          selectEl.value = '';
+          selectEl.dataset.userSelected = '';
         }
         selectGroup.classList.remove('hidden');
         selectEl.onchange = () => {
+          selectEl.dataset.userSelected = selectEl.value ? '1' : '';
           const picked = activeList.find(s => s.id === selectEl.value) || activeList[0];
           updateLoginDisplayForSchedule(picked);
         };
       } else {
+        selectEl.dataset.userSelected = '';
         selectGroup.classList.add('hidden');
       }
     }
@@ -1505,10 +1519,17 @@ document.addEventListener('DOMContentLoaded', () => {
           const activeList = window.cbtAdmin ? window.cbtAdmin.getActiveSchedules() : [];
           const selectEl = document.getElementById('studentScheduleSelect');
           if (activeList.length > 1 && selectEl && window.examEngine) {
-            const matchingSch = activeList.find(s => window.examEngine.matchesClassLevel(s.classLevel || 'Semua Kelas', student.class));
-            if (matchingSch) {
-              selectEl.value = matchingSch.id;
-              updateLoginDisplayForSchedule(matchingSch);
+            const userLocked = selectEl.dataset.userSelected === '1';
+            const currentSch = selectEl.value ? (activeList.find(s => s.id === selectEl.value) || null) : null;
+            const currentMatchesClass = currentSch && window.examEngine.matchesClassLevel(currentSch.classLevel || 'Semua Kelas', student.class);
+            if (!userLocked && !currentMatchesClass) {
+              const matchingList = activeList.filter(s => window.examEngine.matchesClassLevel(s.classLevel || 'Semua Kelas', student.class));
+              if (matchingList.length === 1) {
+                selectEl.value = matchingList[0].id;
+                updateLoginDisplayForSchedule(matchingList[0]);
+              } else if (currentSch) {
+                selectEl.value = '';
+              }
             }
           }
         } else {
@@ -1634,6 +1655,8 @@ document.addEventListener('DOMContentLoaded', () => {
           if (adminRes && adminRes.success) {
             showView('admin');
             if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+              window.supabaseSync._hasAutoRepairedMislabeledResults = false;
+              window.supabaseSync._lastCloudResultsStamp = '';
               syncFromCloud(true, { publicOnly: false })
                 .then(() => typeof window.supabaseSync.fetchCloudResults === 'function' ? window.supabaseSync.fetchCloudResults() : null)
                 .then(() => {
@@ -1677,7 +1700,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const activeSchedules = window.cbtAdmin ? window.cbtAdmin.getActiveSchedules() : [];
         const selectEl = document.getElementById('studentScheduleSelect');
-        const selectedScheduleId = selectEl ? selectEl.value : '';
+        let selectedScheduleId = selectEl ? selectEl.value : '';
+        if (!selectedScheduleId && activeSchedules.length > 1 && window.examEngine) {
+          const matchingForStu = activeSchedules.filter(s =>
+            window.examEngine.matchesClassLevel(s.classLevel || s.targetClass || 'Semua Kelas', authenticatedStudent.class)
+          );
+          if (matchingForStu.length === 1) {
+            selectedScheduleId = matchingForStu[0].id;
+            if (selectEl) selectEl.value = selectedScheduleId;
+          }
+        }
         let matchedSchedule = null;
 
         let serverPublicConfigOverride = null;
@@ -1732,6 +1764,9 @@ document.addEventListener('DOMContentLoaded', () => {
               return;
             }
             if (!tokRes || !tokRes.valid) {
+              if (tokRes && tokRes.ambiguous && selectEl) {
+                try { selectEl.focus(); } catch (e) {}
+              }
               showLoginRejection((tokRes && tokRes.message) || 'Token ujian salah! Periksa kembali atau tanyakan kepada Pengawas Ruang!');
               return;
             }
@@ -1764,19 +1799,33 @@ document.addEventListener('DOMContentLoaded', () => {
             const serverCfg = cloudCfg || window.examEngine.config;
 
             if (serverActiveScheds.length > 0) {
-              const selectedSchObj = serverActiveScheds.find(s => s.id === selectedScheduleId) || serverActiveScheds[0];
-              if (selectedSchObj && String(selectedSchObj.token || '').trim().toUpperCase() === token) {
-                matchedSchedule = selectedSchObj;
+              const explicitSchObj = selectedScheduleId
+                ? (serverActiveScheds.find(s => s.id === selectedScheduleId) || null)
+                : null;
+              if (explicitSchObj) {
+                if (String(explicitSchObj.token || '').trim().toUpperCase() === token) {
+                  matchedSchedule = explicitSchObj;
+                } else {
+                  showLoginRejection(`Token ujian "${token}" tidak cocok dengan jadwal ujian (${explicitSchObj.subject || '-'}). Periksa kembali atau pilih mata pelajaran yang sesuai!`);
+                  return;
+                }
               } else {
                 const tokenMatches = serverActiveScheds.filter(s => String(s.token || '').trim().toUpperCase() === token);
-                if (tokenMatches.length === 1) {
+                const classMatches = tokenMatches.filter(s => window.examEngine.matchesClassLevel(s.classLevel || s.targetClass || 'Semua Kelas', authenticatedStudent.class));
+                if (classMatches.length === 1) {
+                  matchedSchedule = classMatches[0];
+                } else if (classMatches.length > 1) {
+                  if (selectEl) {
+                    try { selectEl.focus(); } catch (e) {}
+                  }
+                  showLoginRejection('Ada beberapa mata pelajaran aktif dengan token yang sama. Silakan pilih Mata Pelajaran Ujian terlebih dahulu pada daftar di atas!');
+                  return;
+                } else if (tokenMatches.length >= 1) {
                   matchedSchedule = tokenMatches[0];
-                } else if (tokenMatches.length > 1) {
-                  matchedSchedule = tokenMatches.find(s => window.examEngine.matchesClassLevel(s.classLevel || 'Semua Kelas', authenticatedStudent.class)) || tokenMatches[0];
                 }
               }
               if (!matchedSchedule) {
-                showLoginRejection(`Token ujian "${token}" tidak cocok dengan jadwal ujian (${selectedSchObj?.subject || '-'}). Periksa kembali atau tanyakan kepada Pengawas Ruang!`);
+                showLoginRejection(`Token ujian "${token}" tidak cocok dengan jadwal ujian aktif. Periksa kembali atau pilih mata pelajaran yang sesuai!`);
                 return;
               }
               if (matchedSchedule.classLevel && !window.examEngine.matchesClassLevel(matchedSchedule.classLevel, authenticatedStudent.class)) {
@@ -1800,20 +1849,34 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           // Mode Offline Lokal (tanpa Supabase Cloud)
           if (activeSchedules.length > 0) {
-            const selectedSchObj = activeSchedules.find(s => s.id === selectedScheduleId) || activeSchedules[0];
-            if (selectedSchObj && String(selectedSchObj.token || '').trim().toUpperCase() === token) {
-              matchedSchedule = selectedSchObj;
+            const explicitSchObj = selectedScheduleId
+              ? (activeSchedules.find(s => s.id === selectedScheduleId) || null)
+              : null;
+            if (explicitSchObj) {
+              if (String(explicitSchObj.token || '').trim().toUpperCase() === token) {
+                matchedSchedule = explicitSchObj;
+              } else {
+                showLoginRejection(`Token ujian "${token}" tidak cocok dengan jadwal ujian (${explicitSchObj.subject || '-'}). Periksa kembali atau pilih mata pelajaran yang sesuai!`);
+                return;
+              }
             } else {
               const tokenMatches = activeSchedules.filter(s => String(s.token || '').trim().toUpperCase() === token);
-              if (tokenMatches.length === 1) {
+              const classMatches = tokenMatches.filter(s => window.examEngine.matchesClassLevel(s.classLevel || s.targetClass || 'Semua Kelas', authenticatedStudent.class));
+              if (classMatches.length === 1) {
+                matchedSchedule = classMatches[0];
+              } else if (classMatches.length > 1) {
+                if (selectEl) {
+                  try { selectEl.focus(); } catch (e) {}
+                }
+                showLoginRejection('Ada beberapa mata pelajaran aktif dengan token yang sama. Silakan pilih Mata Pelajaran Ujian terlebih dahulu pada daftar di atas!');
+                return;
+              } else if (tokenMatches.length >= 1) {
                 matchedSchedule = tokenMatches[0];
-              } else if (tokenMatches.length > 1) {
-                matchedSchedule = tokenMatches.find(s => window.examEngine.matchesClassLevel(s.classLevel || 'Semua Kelas', authenticatedStudent.class)) || tokenMatches[0];
               }
             }
 
             if (!matchedSchedule) {
-              showLoginRejection(`Token ujian "${token}" tidak cocok dengan jadwal ujian (${selectedSchObj?.subject || '-'}). Periksa kembali atau tanyakan kepada Pengawas Ruang!`);
+              showLoginRejection(`Token ujian "${token}" tidak cocok dengan jadwal ujian aktif. Periksa kembali atau pilih mata pelajaran yang sesuai!`);
               return;
             }
 
@@ -1838,7 +1901,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const targetExamConfig = matchedSchedule ? {
           examTitle: window.examEngine.config.examTitle,
-          subject: matchedSchedule.subject,
+          subject: String(matchedSchedule.subject || '').trim() || window.examEngine.config.subject,
           targetClass: matchedSchedule.classLevel || 'Semua Kelas',
           scheduleDay: matchedSchedule.day,
           scheduleDate: matchedSchedule.dateFormatted || (window.cbtAdmin ? window.cbtAdmin.formatIndonesianDate(matchedSchedule.dateIso) : ''),
@@ -2646,6 +2709,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (pinInput) pinInput.value = '';
         showView('admin');
         if (window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+          window.supabaseSync._hasAutoRepairedMislabeledResults = false;
+          window.supabaseSync._lastCloudResultsStamp = '';
           syncFromCloud(true, { publicOnly: false })
             .then(() => typeof window.supabaseSync.fetchCloudResults === 'function' ? window.supabaseSync.fetchCloudResults() : null)
             .then(() => {
@@ -2961,6 +3026,9 @@ document.addEventListener('DOMContentLoaded', () => {
     ]).then(([cloudRes]) => {
       clearTimeout(fallbackTimer);
       if (seq !== cbtResultsLoadSeq) return;
+      if (cloudRes && cloudRes.success) {
+        setupSubjectAndClassFilters();
+      }
       if (!revealed) {
         revealOnce();
       } else if (cloudRes && cloudRes.success) {
@@ -16388,11 +16456,21 @@ document.addEventListener('DOMContentLoaded', () => {
       btnSyncCloudResults.innerText = "Menyinkronkan...";
       showResultsLoadingSkeleton(6);
       try {
+        window.supabaseSync._lastCloudResultsStamp = '';
+        let repairNote = '';
+        if (window.cbtAdmin && typeof window.cbtAdmin.isSuperAdminUser === 'function' && window.cbtAdmin.isSuperAdminUser() && typeof window.supabaseSync.repairMislabeledResultsInCloud === 'function') {
+          window.supabaseSync._hasAutoRepairedMislabeledResults = false;
+          const repRes = await window.supabaseSync.repairMislabeledResultsInCloud().catch(() => null);
+          if (repRes && repRes.ok && Number(repRes.repairedCount || 0) > 0) {
+            repairNote = `\n• Perbaikan otomatis mapel hasil ujian: ${repRes.repairedCount} data diselaraskan dengan soalnya.`;
+          }
+        }
         const res = await window.supabaseSync.fetchCloudResults();
         if (res.success) {
           showResultsSyncErrorBanner('');
+          setupSubjectAndClassFilters();
           renderAdminAnalyticsAndResults({ animateRows: true });
-          alert(`Sinkronisasi sukses! Mengambil ${res.count} data hasil ujian dari cloud.`);
+          alert(`Sinkronisasi sukses! Mengambil ${res.count} data hasil ujian dari cloud.${repairNote}`);
         } else {
           showResultsSyncErrorBanner(res.message || 'Gagal sinkron cloud.');
           renderAdminAnalyticsAndResults({ animateRows: false });
