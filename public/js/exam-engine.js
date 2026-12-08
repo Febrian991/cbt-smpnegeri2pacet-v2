@@ -574,9 +574,34 @@ class ExamEngine {
     this.saveConfig({ subjectMaxAttempts: nextMap }, skipCloudPush);
   }
   async getStudentAttemptStats(nisn, subject) {
-    const targetNisn = String(nisn || "").trim().toUpperCase();
+    const normalizeNisn = (raw) => String(raw || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const targetNisn = normalizeNisn(nisn);
+    const strippedTargetNisn = targetNisn.replace(/^0+/, "");
     const targetSub = String(subject || "").trim().toLowerCase();
     if (!targetNisn || !targetSub) return { count: 0, records: [] };
+    const isSameNisn = (raw) => {
+      const n = normalizeNisn(raw);
+      if (!n) return false;
+      if (n === targetNisn) return true;
+      return Boolean(strippedTargetNisn && n.replace(/^0+/, "") === strippedTargetNisn);
+    };
+    const isSameSub = (rawSub) => {
+      const s = String(rawSub || "").trim().toLowerCase();
+      return Boolean(s && (s === targetSub || this.matchesSubject(s, targetSub)));
+    };
+    if (typeof window !== "undefined" && window.supabaseSync && window.supabaseSync.isCloudConfigured() && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+      const prePending = this.getPendingSubmissions();
+      const hasMatchingPending = prePending.some((item) => {
+        var _a;
+        const p = item && item.payload;
+        if (!p) return false;
+        const pNisn = ((_a = p.student) == null ? void 0 : _a.nisn) || p.student_nisn || "";
+        return isSameNisn(pNisn) && isSameSub(p.subject);
+      });
+      if (hasMatchingPending && typeof this.flushPendingSubmissions === "function") {
+        await this.flushPendingSubmissions().catch(() => null);
+      }
+    }
     let localResults = [];
     try {
       localResults = JSON.parse(localStorage.getItem("cbt_exam_results") || "[]");
@@ -597,33 +622,48 @@ class ExamEngine {
         cloudResults = await window.supabaseSync.fetchStudentAttemptsFromCloud(targetNisn);
       }
     }
-    const pendingEntries = this.getPendingSubmissions().map((item) => item && item.payload).filter(Boolean);
-    const matchingPendingIds = /* @__PURE__ */ new Set();
-    pendingEntries.forEach((p) => {
-      var _a;
-      const pNisn = String(((_a = p == null ? void 0 : p.student) == null ? void 0 : _a.nisn) || (p == null ? void 0 : p.student_nisn) || "").trim().toUpperCase();
-      const pSub = String((p == null ? void 0 : p.subject) || "").trim().toLowerCase();
-      if (pNisn === targetNisn && (pSub === targetSub || this.matchesSubject(pSub, targetSub))) {
-        if (p.id) matchingPendingIds.add(String(p.id));
-      }
-    });
+    let pendingItems = this.getPendingSubmissions();
+    let pendingEntries = pendingItems.map((item) => item && item.payload).filter(Boolean);
     if (cloudAuthoritative) {
       const cloudMatchedIds = /* @__PURE__ */ new Set();
       cloudResults.forEach((c) => {
         var _a;
-        const cNisn = String(((_a = c == null ? void 0 : c.student) == null ? void 0 : _a.nisn) || (c == null ? void 0 : c.student_nisn) || "").trim().toUpperCase();
-        const cSub = String((c == null ? void 0 : c.subject) || "").trim().toLowerCase();
-        if (cNisn === targetNisn && (cSub === targetSub || this.matchesSubject(cSub, targetSub))) {
+        const cNisn = ((_a = c == null ? void 0 : c.student) == null ? void 0 : _a.nisn) || (c == null ? void 0 : c.student_nisn) || "";
+        if (isSameNisn(cNisn) && isSameSub(c == null ? void 0 : c.subject)) {
           if (c.id) cloudMatchedIds.add(String(c.id));
           if (c._cloudRowId) cloudMatchedIds.add(String(c._cloudRowId));
+        }
+      });
+      if (cloudMatchedIds.size === 0 && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+        const cleanedPending = pendingItems.filter((item) => {
+          var _a;
+          const p = item && item.payload;
+          if (!p) return false;
+          const pNisn = ((_a = p.student) == null ? void 0 : _a.nisn) || p.student_nisn || "";
+          return !(isSameNisn(pNisn) && isSameSub(p.subject));
+        });
+        if (cleanedPending.length !== pendingItems.length) {
+          this.savePendingSubmissions(cleanedPending);
+          pendingItems = cleanedPending;
+          pendingEntries = pendingItems.map((item) => item && item.payload).filter(Boolean);
+        }
+        if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.removeLocalStudentSession === "function") {
+          window.supabaseSync.removeLocalStudentSession(nisn, subject);
+        }
+      }
+      const matchingPendingIds = /* @__PURE__ */ new Set();
+      pendingEntries.forEach((p) => {
+        var _a;
+        const pNisn = ((_a = p == null ? void 0 : p.student) == null ? void 0 : _a.nisn) || (p == null ? void 0 : p.student_nisn) || "";
+        if (isSameNisn(pNisn) && isSameSub(p == null ? void 0 : p.subject)) {
+          if (p.id) matchingPendingIds.add(String(p.id));
         }
       });
       const prunedLocal = localResults.filter((r) => {
         var _a;
         if (!r) return false;
-        const rNisn = String(((_a = r.student) == null ? void 0 : _a.nisn) || r.student_nisn || "").trim().toUpperCase();
-        const rSub = String(r.subject || "").trim().toLowerCase();
-        if (rNisn !== targetNisn || !(rSub === targetSub || this.matchesSubject(rSub, targetSub))) {
+        const rNisn = ((_a = r.student) == null ? void 0 : _a.nisn) || r.student_nisn || "";
+        if (!isSameNisn(rNisn) || !isSameSub(r.subject)) {
           return true;
         }
         const rid = r.id ? String(r.id) : "";
@@ -642,11 +682,11 @@ class ExamEngine {
     combined.forEach((r) => {
       var _a;
       if (!r) return;
-      const rNisn = String(((_a = r.student) == null ? void 0 : _a.nisn) || r.student_nisn || "").trim().toUpperCase();
+      const rNisn = ((_a = r.student) == null ? void 0 : _a.nisn) || r.student_nisn || "";
+      if (!isSameNisn(rNisn)) return;
+      if (!isSameSub(r.subject)) return;
       const rSub = String(r.subject || "").trim().toLowerCase();
-      if (rNisn !== targetNisn) return;
-      if (!(rSub === targetSub || this.matchesSubject(rSub, targetSub))) return;
-      const sig = r.id ? String(r.id) : `${rNisn}__${rSub}__${r.completedAt || r.completed_at || ""}`;
+      const sig = r.id ? String(r.id) : `${normalizeNisn(rNisn)}__${rSub}__${r.completedAt || r.completed_at || ""}`;
       if (!deduped.has(sig)) {
         deduped.set(sig, r);
       }
@@ -1439,7 +1479,7 @@ class ExamEngine {
     }
     const wallRemaining = Math.max(0, Math.ceil((deadlineMs - now) / 1e3));
     const storedRem = Math.max(0, Number(data.remainingSeconds || 0));
-    if (storedRem > wallRemaining + 5 || storedRem > durationSec || lastTickMs > now + 1e4) {
+    if (storedRem > wallRemaining + 5 || storedRem > durationSec || lastTickMs > now + 60e3) {
       tampered = true;
     }
     const clampedRem = Math.min(storedRem, wallRemaining, durationSec);
@@ -1677,13 +1717,6 @@ class ExamEngine {
     this.acquireScreenLock();
     this.saveSession(true);
     this.syncLiveStudentProgress(true);
-    if (sessionData._tampered) {
-      setTimeout(() => {
-        if (this.isExamActive) {
-          this.recordViolation("Terdeteksi manipulasi waktu atau data sesi ujian di browser!");
-        }
-      }, 450);
-    }
     if (sessionData._expired || this.remainingSeconds <= 0) {
       setTimeout(() => {
         if (this.isExamActive) {
@@ -1973,13 +2006,14 @@ class ExamEngine {
     };
     const isCoarseTouchDevice = () => {
       try {
-        return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches || typeof navigator !== "undefined" && (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024;
+        const ua = typeof navigator !== "undefined" ? String(navigator.userAgent || "") : "";
+        return typeof window !== "undefined" && (window.innerWidth <= 1024 || window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || typeof navigator !== "undefined" && (navigator.maxTouchPoints || 0) > 0 || /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua);
       } catch (e) {
         return false;
       }
     };
     const triggerScreenshotOrFocusViolation = (shieldReason, violationReason, category) => {
-      if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
+      if (!this.isExamActive || this._isFinishing) return;
       const now = Date.now();
       if (category === "keyboard") {
         if (now - this._lastScreenshotKeyAt < 1e3) {
@@ -1988,7 +2022,7 @@ class ExamEngine {
         }
         this._lastScreenshotKeyAt = now;
       } else if (category === "focus") {
-        if (now - this._lastFocusViolationAt < 1200) {
+        if (now - this._lastFocusViolationAt < 4e3) {
           this.triggerPrivacyShield(shieldReason);
           return;
         }
@@ -2067,39 +2101,38 @@ class ExamEngine {
     });
     window.addEventListener("focus", cancelPendingBlurCheck);
     window.addEventListener("blur", () => {
-      if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
+      if (!this.isExamActive || this._isFinishing) return;
       cancelPendingBlurCheck();
       if (document.hidden || document.visibilityState === "hidden") {
         triggerScreenshotOrFocusViolation(
-          "Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.",
-          "Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!",
+          "Layar soal dikunci sementara karena fokus layar berpindah / meninggalkan ujian.",
+          "Terdeteksi meninggalkan layar ujian (hidden/blur)!",
           "focus"
         );
         return;
       }
+      if (isCoarseTouchDevice()) {
+        return;
+      }
       pendingBlurTimer = setTimeout(() => {
         pendingBlurTimer = null;
-        if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
-        const stillUnfocused = document.hidden || document.visibilityState === "hidden" || typeof document.hasFocus === "function" && !document.hasFocus();
-        if (stillUnfocused) {
+        if (!this.isExamActive || this._isFinishing) return;
+        if (document.hidden || document.visibilityState === "hidden") {
           triggerScreenshotOrFocusViolation(
-            "Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.",
-            "Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!",
+            "Layar soal dikunci sementara karena fokus layar berpindah.",
+            "Terdeteksi meninggalkan layar ujian!",
             "focus"
           );
+        } else if (typeof document.hasFocus === "function" && !document.hasFocus()) {
+          this.triggerPrivacyShield("Layar soal dikunci sementara karena fokus jendela berpindah.");
         }
-      }, 450);
+      }, 900);
     });
     window.addEventListener("pagehide", () => {
       if (this.isExamActive) {
         cancelPendingBlurCheck();
         this.saveSession(true);
         this.syncLiveStudentProgress(true);
-        triggerScreenshotOrFocusViolation(
-          "Layar soal dikunci karena halaman ujian ditinggalkan.",
-          "Terdeteksi meninggalkan halaman ujian (pagehide)!",
-          "focus"
-        );
       }
     });
     document.addEventListener("fullscreenchange", () => {
@@ -2117,7 +2150,7 @@ class ExamEngine {
     });
   }
   recordViolation(reason) {
-    if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
+    if (!this.isExamActive || this._isFinishing) return;
     const maxViolations = Math.max(1, Number(this.config && this.config.maxCheatViolations || 3));
     this.cheatCount++;
     const now = /* @__PURE__ */ new Date();
@@ -2135,14 +2168,6 @@ class ExamEngine {
         reason
       }
     }));
-    if (this.cheatCount >= maxViolations) {
-      this._cheatLimitReached = true;
-      setTimeout(() => {
-        if (this.isExamActive && !this._isFinishing) {
-          this.finishExam(`Ujian dihentikan otomatis karena terdeteksi ${this.cheatCount} kali pelanggaran anti-curang / tangkapan layar.`);
-        }
-      }, 1200);
-    }
   }
   _buildRedactedReceipt(record) {
     const hasScore = record && record.finalScore !== void 0 && record.finalScore !== null;
@@ -2304,6 +2329,8 @@ class ExamEngine {
             };
             this._saveStudentReceiptLocal(receipt, isStaff);
             syncedReceipts.push(receipt);
+          } else if (rpcRes && rpcRes.success === false && !rpcRes.networkError && !rpcRes.cloudRestricted) {
+            // Permanent server rejection (e.g., maxAttemptsReached / reset on server) — drop from retry queue
           } else {
             stillPending.push(entry);
           }

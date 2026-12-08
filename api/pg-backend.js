@@ -139,7 +139,7 @@ const AUTH_SESSION_TTL_SEC = 12 * 60 * 60; // 12 jam
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 menit
 const RATE_LIMIT_MAX_FAILURES = 8;
 const HINT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const HINT_RATE_LIMIT_MAX_REQUESTS = 35;
+const HINT_RATE_LIMIT_MAX_REQUESTS = 400;
 
 const globalCache = globalThis.__cbtPgState || {
   url: "",
@@ -291,7 +291,7 @@ async function runWithPool(fn) {
   }
 }
 
-const CBT_PG_SCHEMA_VERSION = "v4.52";
+const CBT_PG_SCHEMA_VERSION = "v4.53";
 
 function loadPostgresSchemaSql() {
   return POSTGRES_SCHEMA_SQL;
@@ -723,16 +723,23 @@ export async function refreshVerifiedStaffAccount(session) {
     const teachers = await getTeachersRosterUncensored();
     if (!Array.isArray(teachers) || teachers.length === 0) return null;
     const targetId = String(session.actorId || "").trim().toLowerCase();
-    const matched = teachers.find((t) => {
+    const targetRole = String(session.role || "").trim().toLowerCase();
+    const getTeacherRole = (t) =>
+      String((t && t.role) || (t && t.id === "admin" ? "admin" : "guru"))
+        .trim()
+        .toLowerCase();
+    const matchesTarget = (t, requireRoleMatch) => {
       if (!t || typeof t !== "object") return false;
+      if (requireRoleMatch && getTeacherRole(t) !== targetRole) return false;
       const tid = String(t.id || "").trim().toLowerCase();
       const tnip = String(t.nip || "").trim().toLowerCase();
       return (tid && tid === targetId) || (tnip && tnip === targetId);
-    });
+    };
+    const matched =
+      teachers.find((t) => matchesTarget(t, true)) ||
+      teachers.find((t) => matchesTarget(t, false));
     if (!matched) return null;
-    const actualRole = String(matched.role || (matched.id === "admin" ? "admin" : "guru"))
-      .trim()
-      .toLowerCase();
+    const actualRole = getTeacherRole(matched);
     if (!["admin", "guru", "pengawas"].includes(actualRole)) return null;
     return {
       ...session,
@@ -1554,7 +1561,7 @@ export async function handlePgRestRequest({
         return;
       }
 
-      const [sessRes, resRes] = await Promise.all([
+      const [sessRes, resRes, stuRes] = await Promise.all([
         runWithPool((pool) =>
           pool.query(`
             SELECT
@@ -1584,7 +1591,39 @@ export async function handlePgRestRequest({
             LIMIT 2500
           `)
         ),
+        runWithPool((pool) =>
+          pool.query(`SELECT value FROM public.cbt_school_state WHERE key = 'cbt_students_list' LIMIT 1`)
+        ).catch(() => ({ rows: [] })),
       ]);
+
+      const normNisnHelper = (val) =>
+        String(val || "")
+          .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "")
+          .trim()
+          .replace(/\.0+$/, "")
+          .replace(/[^A-Za-z0-9]/g, "")
+          .toUpperCase();
+      const studentRoomMap = new Map();
+      const rosterVal = stuRes?.rows?.[0]?.value;
+      if (Array.isArray(rosterVal)) {
+        rosterVal.forEach((st) => {
+          if (!st || typeof st !== "object") return;
+          const rm = String(st.examRoom || st.room || st.ruang || "").trim();
+          const nk = normNisnHelper(st.nisn);
+          if (nk && rm) {
+            studentRoomMap.set(nk, rm);
+            const stripped = nk.replace(/^0+/, "");
+            if (stripped && !studentRoomMap.has(stripped)) studentRoomMap.set(stripped, rm);
+          }
+        });
+      }
+      const resolveStudentRoom = (rawRoom, nisnVal) => {
+        const direct = String(rawRoom || "").trim();
+        if (direct) return direct;
+        const nk = normNisnHelper(nisnVal);
+        if (!nk) return "";
+        return studentRoomMap.get(nk) || studentRoomMap.get(nk.replace(/^0+/, "")) || "";
+      };
 
       const completedByKey = new Map();
       const completedRefs = (resRes.rows || []).map((r) => {
@@ -1607,6 +1646,7 @@ export async function handlePgRestRequest({
             name: r.student_name,
             nisn: r.student_nisn,
             class: r.student_class,
+            examRoom: resolveStudentRoom("", r.student_nisn),
           },
           examTitle: r.exam_title,
           subject: r.subject,
@@ -1656,7 +1696,7 @@ export async function handlePgRestRequest({
           nisn: row.student_nisn,
           name: row.student_name,
           class: row.student_class,
-          examRoom: raw.examRoom || "",
+          examRoom: resolveStudentRoom(raw.examRoom || raw.room || "", row.student_nisn),
           subject: row.subject,
           status,
           attemptNumber: att,
@@ -1901,10 +1941,10 @@ export async function handlePgRestRequest({
         return;
       }
       const staff = session ? await refreshVerifiedStaffAccount(session) : null;
-      if (!staff) {
+      if (!staff || (staff.role !== "admin" && staff.role !== "pengawas")) {
         res.status(session ? 403 : 401).json({
           success: false,
-          message: "Hanya Admin, Guru Mapel, atau Pengawas Ruang yang dapat mereset percobaan siswa.",
+          message: "Hanya Admin atau Pengawas Ruang yang dapat mereset / mengizinkan ulang siswa.",
         });
         return;
       }
@@ -1929,6 +1969,12 @@ export async function handlePgRestRequest({
       if (out.success) {
         emitCbtRealtimeEvent({
           table: "cbt_student_sessions",
+          op: "RESET",
+          nisn,
+          subject: subject || "",
+        });
+        emitCbtRealtimeEvent({
+          table: "cbt_exam_results",
           op: "RESET",
           nisn,
           subject: subject || "",

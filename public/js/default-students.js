@@ -1557,13 +1557,14 @@ class StudentManager {
       const firstSheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[firstSheetName];
       const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false });
+      const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true });
       if (!rows || rows.length < 3) {
         return { success: false, message: "File Excel kosong atau format tidak sesuai." };
       }
       let headerRowIndex = -1;
       for (let i = 0; i < Math.min(10, rows.length); i++) {
         const rowStr = (rows[i] || []).join(" ").toLowerCase();
-        if (rowStr.includes("nisn")) {
+        if (rowStr.includes("nisn") || rowStr.includes("nomor peserta") || rowStr.includes("no peserta")) {
           headerRowIndex = i;
           break;
         }
@@ -1571,39 +1572,73 @@ class StudentManager {
       if (headerRowIndex === -1) {
         return { success: false, message: "Kolom 'NISN' tidak ditemukan pada file Excel!" };
       }
-      const headerRow = (rows[headerRowIndex] || []).map((c) => String(c || "").toLowerCase());
-      const hasSplitColumns = headerRow.some((h) => h.includes("tempat lahir")) || headerRow.some((h) => h.includes("tanggal lahir")) || headerRow.length >= 8;
-      const roomColIdx = headerRow.findIndex((h) => h.includes("ruang"));
-      const importedStudents = [];
-      const dataRows = rows.slice(headerRowIndex + 1);
-      dataRows.forEach((row) => {
-        if (!row || row.length === 0) return;
-        const rawNisn = row[0];
-        const rawName = row[1];
-        const rawClass = row[2];
-        if (!rawNisn || !rawName) return;
+      const headerRow = (rows[headerRowIndex] || []).map((c) => String(c || "").toLowerCase().trim());
+      const findCol = (matcherFn, fallbackIdx) => {
+        const found = headerRow.findIndex((h) => matcherFn(h));
+        return found >= 0 ? found : fallbackIdx;
+      };
+      const hasNoCol = headerRow[0] === "no" || headerRow[0] === "no." || /^no\b/.test(headerRow[0] || "") && !headerRow[0].includes("nomor") && !headerRow[0].includes("nisn");
+      const offset = hasNoCol ? 1 : 0;
+      const nisnColIdx = findCol((h) => h.includes("nisn") || h.includes("nomor peserta") || h.includes("no peserta") || h.includes("username"), offset);
+      const nameColIdx = findCol((h) => h.includes("nama"), offset + 1);
+      const classColIdx = findCol((h) => h.includes("kelas") || h.includes("rombel"), offset + 2);
+      const birthPlaceColIdx = findCol((h) => h.includes("tempat") && !h.includes("tanggal") && !h.includes("tgl"), -1);
+      const birthDateColIdx = findCol((h) => h.includes("tanggal lahir") || h.includes("tgl lahir") || h === "tanggal", -1);
+      const ttlColIdx = findCol((h) => h === "ttl" || h.includes("tempat, tanggal") || h.includes("tempat/tanggal"), -1);
+      const hasSplitColumns = birthPlaceColIdx >= 0 || birthDateColIdx >= 0 || ttlColIdx < 0 && headerRow.length >= offset + 8;
+      const resolvedBirthPlaceIdx = birthPlaceColIdx >= 0 ? birthPlaceColIdx : offset + 3;
+      const resolvedBirthDateIdx = birthDateColIdx >= 0 ? birthDateColIdx : offset + 4;
+      const resolvedTtlIdx = ttlColIdx >= 0 ? ttlColIdx : offset + 3;
+      const jkColIdx = findCol((h) => h.includes("kelamin") || h === "jk" || h === "gender" || h.includes("l/p"), hasSplitColumns ? offset + 5 : offset + 4);
+      const addrColIdx = findCol((h) => h.includes("alamat"), hasSplitColumns ? offset + 6 : offset + 5);
+      const passColIdx = findCol((h) => h.includes("sandi") || h.includes("password") || h === "pass", hasSplitColumns ? offset + 7 : offset + 6);
+      const roomColIdx = findCol((h) => h.includes("ruang") || h === "room", hasSplitColumns ? offset + 8 : offset + 7);
+      const resolveExcelNisn = (formattedCell, rawCell) => {
+        const txt = String(formattedCell == null ? "" : formattedCell).trim();
+        const isSciTxt = /^[+-]?\d+(?:[.,]\d+)?e[+-]?\d+$/i.test(txt);
+        if (typeof rawCell === "number" && Number.isFinite(rawCell) && (isSciTxt || !txt || /e[+-]?\d+/i.test(txt))) {
+          const rounded = Math.round(rawCell);
+          if (Number.isSafeInteger(rounded)) return String(rounded);
+          return rawCell.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 0 });
+        }
+        if (isSciTxt) {
+          const numVal = Number(txt.replace(",", "."));
+          if (Number.isFinite(numVal)) {
+            const rounded = Math.round(numVal);
+            return Number.isSafeInteger(rounded) ? String(rounded) : numVal.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 0 });
+          }
+        }
+        return cleanNisnString(txt || rawCell) || String(txt || rawCell || "").trim();
+      };
+      const importedByKey = /* @__PURE__ */ new Map();
+      for (let rIdx = headerRowIndex + 1; rIdx < rows.length; rIdx++) {
+        const row = rows[rIdx] || [];
+        const rawRow = rawRows[rIdx] || [];
+        if (!row || row.length === 0) continue;
+        const rawNisn = row[nisnColIdx];
+        const rawNisnOrig = rawRow[nisnColIdx];
+        const rawName = row[nameColIdx];
+        const rawClass = row[classColIdx];
+        const cleanNisn = resolveExcelNisn(rawNisn, rawNisnOrig);
+        const cleanName = String(rawName || "").trim();
+        if (!cleanNisn || !cleanName) continue;
         let birthPlace = "Mojokerto";
         let birthDate = "15 Januari 2011";
-        let rawJk, rawAddress, rawPass, rawRoom;
         if (hasSplitColumns) {
-          birthPlace = row[3] ? String(row[3]).trim() : "Mojokerto";
-          birthDate = row[4] ? String(row[4]).trim() : "15 Januari 2011";
-          rawJk = row[5];
-          rawAddress = row[6];
-          rawPass = row[7];
-          rawRoom = roomColIdx >= 0 ? row[roomColIdx] : row[8];
+          birthPlace = row[resolvedBirthPlaceIdx] ? String(row[resolvedBirthPlaceIdx]).trim() : "Mojokerto";
+          birthDate = row[resolvedBirthDateIdx] ? String(row[resolvedBirthDateIdx]).trim() : "15 Januari 2011";
         } else {
-          const parsedTtl = splitBirthPlaceDate(row[3]);
+          const parsedTtl = splitBirthPlaceDate(row[resolvedTtlIdx]);
           birthPlace = parsedTtl.birthPlace;
           birthDate = parsedTtl.birthDate;
-          rawJk = row[4];
-          rawAddress = row[5];
-          rawPass = row[6];
-          rawRoom = roomColIdx >= 0 ? row[roomColIdx] : row[7];
         }
-        importedStudents.push({
-          nisn: cleanNisnString(rawNisn) || String(rawNisn).trim(),
-          name: String(rawName).trim(),
+        const rawJk = row[jkColIdx];
+        const rawAddress = row[addrColIdx];
+        const rawPass = row[passColIdx] !== void 0 && row[passColIdx] !== null && String(row[passColIdx]).trim() !== "" ? row[passColIdx] : rawRow[passColIdx];
+        const rawRoom = roomColIdx >= 0 ? row[roomColIdx] : "";
+        const nextStudent = {
+          nisn: cleanNisn,
+          name: cleanName,
           class: rawClass ? String(rawClass).trim() : "9A",
           examRoom: normalizeExamRoomDisplay(rawRoom || ""),
           birthPlace,
@@ -1612,8 +1647,21 @@ class StudentManager {
           gender: rawJk ? String(rawJk).trim() : "Laki-laki",
           address: rawAddress ? String(rawAddress).trim() : "Ds. Pacet, Kec. Pacet",
           password: cleanPasswordString(rawPass) || "123"
-        });
-      });
+        };
+        const dedupeKey = cleanNisnString(cleanNisn).toUpperCase() || cleanNisn.toUpperCase();
+        const prev = importedByKey.get(dedupeKey);
+        if (!prev) {
+          importedByKey.set(dedupeKey, nextStudent);
+        } else {
+          importedByKey.set(dedupeKey, {
+            ...prev,
+            ...nextStudent,
+            examRoom: nextStudent.examRoom || prev.examRoom || "",
+            password: nextStudent.password && nextStudent.password !== "123" ? nextStudent.password : prev.password || nextStudent.password || "123"
+          });
+        }
+      }
+      const importedStudents = Array.from(importedByKey.values());
       if (importedStudents.length === 0) {
         return { success: false, message: "Tidak ada baris data siswa yang valid ditemukan." };
       }

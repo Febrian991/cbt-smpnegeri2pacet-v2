@@ -2169,20 +2169,187 @@ BEGIN
 END;
 $$;
 
--- Jalankan migrasi & pemetaan ulang otomatis secara idempoten saat script SQL ini dijalankan di Supabase
+-- RPC 10: Izinkan Ulang / Reset Percobaan Siswa secara atomik (hanya untuk backend Admin & Pengawas Ruang)
+CREATE OR REPLACE FUNCTION cbt_reset_student_attempt_by_staff(
+  p_actor_role TEXT,
+  p_nisn TEXT,
+  p_subject TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT := LOWER(BTRIM(COALESCE(p_actor_role, '')));
+  v_nisn TEXT := cbt_normalize_nisn(p_nisn);
+  v_nisn_nozero TEXT := NULLIF(LTRIM(v_nisn, '0'), '');
+  v_sub TEXT := LOWER(BTRIM(COALESCE(p_subject, '')));
+  v_sub_base TEXT := LOWER(BTRIM(regexp_replace(COALESCE(p_subject, ''), '\s*\([^)]*\)\s*$', '')));
+  v_del_results INTEGER := 0;
+  v_del_sessions INTEGER := 0;
+BEGIN
+  IF v_role NOT IN ('admin', 'pengawas') THEN
+    RETURN jsonb_build_object('success', false, 'unauthorized', true, 'message', 'Hanya Admin atau Pengawas Ruang yang dapat mereset percobaan siswa.');
+  END IF;
+  IF v_nisn = '' THEN
+    RETURN jsonb_build_object('success', false, 'message', 'NISN siswa wajib diisi.');
+  END IF;
+
+  DELETE FROM cbt_exam_results
+  WHERE (
+      cbt_normalize_nisn(student_nisn) = v_nisn
+      OR (v_nisn_nozero IS NOT NULL AND NULLIF(LTRIM(cbt_normalize_nisn(student_nisn), '0'), '') = v_nisn_nozero)
+    )
+    AND student_nisn NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__')
+    AND (
+      v_sub = ''
+      OR LOWER(BTRIM(subject)) = v_sub
+      OR (v_sub_base <> '' AND LOWER(BTRIM(regexp_replace(COALESCE(subject, ''), '\s*\([^)]*\)\s*$', ''))) = v_sub_base)
+    );
+  GET DIAGNOSTICS v_del_results = ROW_COUNT;
+
+  DELETE FROM cbt_student_sessions
+  WHERE (
+      cbt_normalize_nisn(student_nisn) = v_nisn
+      OR (v_nisn_nozero IS NOT NULL AND NULLIF(LTRIM(cbt_normalize_nisn(student_nisn), '0'), '') = v_nisn_nozero)
+    )
+    AND (
+      v_sub = ''
+      OR LOWER(BTRIM(subject)) = v_sub
+      OR (v_sub_base <> '' AND LOWER(BTRIM(regexp_replace(COALESCE(subject, ''), '\s*\([^)]*\)\s*$', ''))) = v_sub_base)
+    );
+  GET DIAGNOSTICS v_del_sessions = ROW_COUNT;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'deletedResults', v_del_results,
+    'deletedSessions', v_del_sessions
+  );
+END;
+$$;
+
+-- Trigger Realtime PostgreSQL LISTEN/NOTIFY untuk dorongan pantauan instan ke Admin, Guru & Pengawas
+CREATE OR REPLACE FUNCTION cbt_notify_realtime_event()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_payload JSONB;
+BEGIN
+  IF TG_TABLE_NAME = 'cbt_student_sessions' THEN
+    IF TG_OP = 'DELETE' THEN
+      v_payload := jsonb_build_object(
+        'table', 'cbt_student_sessions',
+        'op', 'DELETE',
+        'sessionKey', COALESCE(OLD.session_key, ''),
+        'nisn', COALESCE(OLD.student_nisn, ''),
+        'subject', COALESCE(OLD.subject, ''),
+        'at', NOW()
+      );
+    ELSE
+      v_payload := jsonb_build_object(
+        'table', 'cbt_student_sessions',
+        'op', TG_OP,
+        'sessionKey', COALESCE(NEW.session_key, ''),
+        'nisn', COALESCE(NEW.student_nisn, ''),
+        'name', LEFT(COALESCE(NEW.student_name, ''), 64),
+        'status', COALESCE(NEW.status, ''),
+        'cheatCount', COALESCE(NEW.cheat_count, 0),
+        'subject', COALESCE(NEW.subject, ''),
+        'at', COALESCE(NEW.updated_at, NOW())
+      );
+    END IF;
+    PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+  ELSIF TG_TABLE_NAME = 'cbt_exam_results' THEN
+    IF TG_OP = 'INSERT' THEN
+      IF COALESCE(NEW.student_nisn, '') IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__') OR COALESCE(NEW.exam_title, '') = '__CBT_LIVE_SESSION__' THEN
+        RETURN COALESCE(NEW, OLD);
+      END IF;
+      v_payload := jsonb_build_object(
+        'table', 'cbt_exam_results',
+        'op', 'INSERT',
+        'id', NEW.id,
+        'nisn', COALESCE(NEW.student_nisn, ''),
+        'name', LEFT(COALESCE(NEW.student_name, ''), 64),
+        'class', LEFT(COALESCE(NEW.student_class, ''), 32),
+        'subject', COALESCE(NEW.subject, ''),
+        'cheatCount', COALESCE(NEW.cheat_count, 0),
+        'completedAt', COALESCE(NEW.completed_at, ''),
+        'at', NOW()
+      );
+      PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+    ELSIF TG_OP = 'DELETE' THEN
+      IF COALESCE(OLD.student_nisn, '') NOT IN ('__CBT_STATE__', '__CBT_QUESTION_ROW__') AND COALESCE(OLD.exam_title, '') <> '__CBT_LIVE_SESSION__' THEN
+        v_payload := jsonb_build_object(
+          'table', 'cbt_exam_results',
+          'op', 'DELETE',
+          'nisn', COALESCE(OLD.student_nisn, ''),
+          'subject', COALESCE(OLD.subject, ''),
+          'at', NOW()
+        );
+        PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+      END IF;
+    END IF;
+  ELSIF TG_TABLE_NAME = 'cbt_questions' THEN
+    v_payload := jsonb_build_object(
+      'table', 'cbt_questions',
+      'op', TG_OP,
+      'questionKey', CASE WHEN TG_OP = 'DELETE' THEN COALESCE(OLD.question_key, '') ELSE COALESCE(NEW.question_key, '') END,
+      'subject', CASE WHEN TG_OP = 'DELETE' THEN COALESCE(OLD.subject, '') ELSE COALESCE(NEW.subject, '') END,
+      'at', NOW()
+    );
+    PERFORM pg_notify('cbt_realtime_events', v_payload::text);
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_cbt_notify_sessions ON cbt_student_sessions;
+CREATE TRIGGER trg_cbt_notify_sessions
+AFTER INSERT OR UPDATE OR DELETE ON cbt_student_sessions
+FOR EACH ROW EXECUTE FUNCTION cbt_notify_realtime_event();
+
+DROP TRIGGER IF EXISTS trg_cbt_notify_results ON cbt_exam_results;
+CREATE TRIGGER trg_cbt_notify_results
+AFTER INSERT OR DELETE ON cbt_exam_results
+FOR EACH ROW EXECUTE FUNCTION cbt_notify_realtime_event();
+
+DROP TRIGGER IF EXISTS trg_cbt_notify_questions ON cbt_questions;
+CREATE TRIGGER trg_cbt_notify_questions
+AFTER INSERT OR UPDATE OR DELETE ON cbt_questions
+FOR EACH ROW EXECUTE FUNCTION cbt_notify_realtime_event();
+
+-- Jalankan migrasi & pemetaan ulang otomatis secara idempoten saat script SQL ini dijalankan di PostgreSQL
 DO $$
 BEGIN
   PERFORM cbt_migrate_and_remap_question_keys_internal(false);
 END $$;
 
-GRANT EXECUTE ON FUNCTION cbt_verify_teacher_login(TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_verify_student_login(TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_lookup_student_hint(TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_sync_question_vault(TEXT, TEXT, JSONB, TEXT, BOOLEAN) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_grade_and_submit_exam(JSONB) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_get_public_exam_config() TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_sync_token_vault(TEXT, TEXT, TEXT, JSONB, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_verify_exam_token(TEXT, TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_matches_class_level(TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_expand_class_tokens(TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION cbt_migrate_and_remap_question_keys(TEXT, TEXT, BOOLEAN) TO anon, authenticated;
+DO $$
+BEGIN
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_verify_teacher_pin_internal(TEXT, TEXT) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_sync_question_vault_internal(TEXT, JSONB, TEXT, BOOLEAN) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_sync_token_vault_internal(TEXT, TEXT, JSONB, TEXT) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_migrate_and_remap_question_keys_internal(BOOLEAN) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'REVOKE ALL ON FUNCTION cbt_reset_student_attempt_by_staff(TEXT, TEXT, TEXT) FROM anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_verify_teacher_login(TEXT, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_verify_student_login(TEXT, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_lookup_student_hint(TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_sync_question_vault(TEXT, TEXT, JSONB, TEXT, BOOLEAN) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_grade_and_submit_exam(JSONB) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_get_public_exam_config() TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_sync_token_vault(TEXT, TEXT, TEXT, JSONB, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_verify_exam_token(TEXT, TEXT, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_matches_class_level(TEXT, TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_expand_class_tokens(TEXT) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+  BEGIN EXECUTE 'GRANT EXECUTE ON FUNCTION cbt_migrate_and_remap_question_keys(TEXT, TEXT, BOOLEAN) TO anon, authenticated'; EXCEPTION WHEN undefined_object THEN NULL; END;
+END $$;
+
+INSERT INTO cbt_school_state (key, value, updated_at)
+VALUES ('__cbt_schema_version', '{"version":"v4.53"}'::jsonb, NOW())
+ON CONFLICT (key) DO UPDATE SET
+  value = EXCLUDED.value,
+  updated_at = NOW();

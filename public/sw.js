@@ -1,5 +1,5 @@
 // Service Worker untuk PWA & Caching Responsif + Mode Ujian Offline CBT
-const CACHE_NAME = 'cbt-pwa-v4.60';
+const CACHE_NAME = 'cbt-pwa-v4.61';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -8,11 +8,11 @@ const ASSETS_TO_CACHE = [
   './js/supabase-umd-compat.js?v=4.58',
   './js/default-questions.js?v=3.51',
   './js/default-teachers.js?v=4.07',
-  './js/default-students.js?v=4.60',
-  './js/supabase-config.js?v=4.60',
-  './js/exam-engine.js?v=4.58',
-  './js/admin.js?v=4.59',
-  './js/app.js?v=4.60',
+  './js/default-students.js?v=4.61',
+  './js/supabase-config.js?v=4.61',
+  './js/exam-engine.js?v=4.61',
+  './js/admin.js?v=4.61',
+  './js/app.js?v=4.61',
   './manifest.json',
   './icons/icon.svg',
   './assets/dev-emblem-mf.png'

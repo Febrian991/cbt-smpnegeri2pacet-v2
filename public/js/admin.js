@@ -2354,17 +2354,39 @@ class CBTAdmin {
     return { success: true };
   }
   async resetStudentAttempts(nisn, subject) {
-    const cleanNisn = String(nisn || "").trim().toUpperCase();
+    const cleanNisn = String(nisn || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const strippedNisn = cleanNisn.replace(/^0+/, "");
     const cleanSub = String(subject || "").trim().toLowerCase();
-    if (!cleanNisn) return { success: false };
+    if (!cleanNisn) return { success: false, message: "NISN siswa tidak valid." };
+    const isNisnMatch = (rawN) => {
+      const norm = String(rawN || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+      if (!norm) return false;
+      if (norm === cleanNisn) return true;
+      return Boolean(strippedNisn && norm.replace(/^0+/, "") === strippedNisn);
+    };
     const isMatch = (r) => {
       var _a;
-      const rNisn = String(((_a = r == null ? void 0 : r.student) == null ? void 0 : _a.nisn) || (r == null ? void 0 : r.student_nisn) || "").trim().toUpperCase();
-      const rSub = String((r == null ? void 0 : r.subject) || "").trim().toLowerCase();
-      if (rNisn !== cleanNisn) return false;
+      const rNisn = ((_a = r == null ? void 0 : r.student) == null ? void 0 : _a.nisn) || (r == null ? void 0 : r.student_nisn) || "";
+      if (!isNisnMatch(rNisn)) return false;
       if (!cleanSub) return true;
+      const rSub = String((r == null ? void 0 : r.subject) || "").trim().toLowerCase();
       return rSub === cleanSub || Boolean(typeof window !== "undefined" && window.examEngine && typeof window.examEngine.matchesSubject === "function" && window.examEngine.matchesSubject(rSub, cleanSub));
     };
+    if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.resetStudentAttemptRpc === "function" && window.supabaseSync.isProxyUrl()) {
+      const rpcOut = await window.supabaseSync.resetStudentAttemptRpc(nisn, subject);
+      if (!rpcOut || !rpcOut.success) {
+        return {
+          success: false,
+          message: (rpcOut && rpcOut.message) || "Gagal mereset percobaan siswa di server. Muat ulang panel atau login kembali."
+        };
+      }
+    } else if (typeof window !== "undefined" && window.supabaseSync && window.supabaseSync.isCloudConfigured && window.supabaseSync.isCloudConfigured()) {
+      const delRes = await window.supabaseSync.deleteStudentResultsFromCloud(nisn, subject);
+      await window.supabaseSync.removeStudentSession(nisn, subject);
+      if (delRes && delRes.success === false) {
+        return { success: false, message: delRes.message || "Gagal mereset percobaan siswa di cloud." };
+      }
+    }
     try {
       const localResults = this._readResultsCacheSafe();
       const filtered = (Array.isArray(localResults) ? localResults : []).filter((r) => !isMatch(r));
@@ -2372,18 +2394,22 @@ class CBTAdmin {
     } catch (e) {
     }
     this._removeResultsFromOfflineVault(isMatch);
-    if (typeof window !== "undefined" && window.supabaseSync) {
-      if (typeof window.supabaseSync.removeLocalStudentSession === "function") {
-        window.supabaseSync.removeLocalStudentSession(nisn, subject);
-      }
-      if (typeof window.supabaseSync.resetStudentAttemptRpc === "function" && window.supabaseSync.isProxyUrl()) {
-        const rpcOut = await window.supabaseSync.resetStudentAttemptRpc(nisn, subject);
-        if (rpcOut && rpcOut.success) {
-          return { success: true, ...rpcOut };
+    try {
+      if (typeof window !== "undefined" && window.examEngine && typeof window.examEngine.getPendingSubmissions === "function" && typeof window.examEngine.savePendingSubmissions === "function") {
+        const pending = window.examEngine.getPendingSubmissions().filter((item) => !item || !item.payload || !isMatch(item.payload));
+        window.examEngine.savePendingSubmissions(pending);
+      } else {
+        const rawPend = JSON.parse(localStorage.getItem("cbt_pending_submissions_v1") || "[]");
+        if (Array.isArray(rawPend)) {
+          const kept = rawPend.filter((item) => !item || !item.payload || !isMatch(item.payload));
+          if (kept.length === 0) localStorage.removeItem("cbt_pending_submissions_v1");
+          else localStorage.setItem("cbt_pending_submissions_v1", JSON.stringify(kept));
         }
       }
-      await window.supabaseSync.deleteStudentResultsFromCloud(nisn, subject);
-      await window.supabaseSync.removeStudentSession(nisn, subject);
+    } catch (e) {
+    }
+    if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.removeLocalStudentSession === "function") {
+      window.supabaseSync.removeLocalStudentSession(nisn, subject);
     }
     return { success: true };
   }
@@ -2926,17 +2952,13 @@ class CBTAdmin {
     return {
       guru: [
         { key: "guru_tab_results", group: "Menu Sidebar Guru", label: "Menu: Rekap Nilai & Peringkat", selector: "#adminTabBtnResults", tabId: "tabResults" },
-        { key: "guru_tab_monitoring", group: "Menu Sidebar Guru", label: "Menu: Monitoring Login Siswa", selector: "#adminTabBtnMonitoring", tabId: "tabMonitoring" },
         { key: "guru_tab_questions", group: "Menu Sidebar Guru", label: "Menu: Bank Soal", selector: "#adminTabBtnQuestions", tabId: "tabQuestions" },
         { key: "guru_btn_refresh_dashboard", group: "Dashboard Guru", label: "Tombol: \u{1F504} Segarkan Data Dashboard", selector: "#btnRefreshDashboardOverview" },
         { key: "guru_btn_download_dashboard_pdf", group: "Dashboard Guru", label: "Tombol: \u{1F4C4} Download PDF Dashboard", selector: "#btnDownloadDashboardPdf" },
-        { key: "guru_btn_dash_jumps", group: "Dashboard Guru", label: "Tombol Pintas Dashboard (Pantau / Rekap / Cek / Bank Soal)", selector: ".dash-jump-btn, #btnDashOpenPreExam" },
+        { key: "guru_btn_dash_jumps", group: "Dashboard Guru", label: "Tombol Pintas Dashboard (Rekap / Cek / Bank Soal)", selector: ".dash-jump-btn, #btnDashOpenPreExam" },
         { key: "guru_btn_clear_results", group: "Rekap Nilai Guru", label: "Tombol: \u{1F5D1}\uFE0F Hapus Rekap Nilai", selector: "#btnClearAllResults" },
         { key: "guru_btn_export_excel", group: "Rekap Nilai Guru", label: "Tombol: Download Excel (.xlsx)", selector: "#btnExportExcel" },
         { key: "guru_btn_export_pdf", group: "Rekap Nilai Guru", label: "Tombol: Download PDF (.pdf)", selector: "#btnExportPDF" },
-        { key: "guru_btn_save_attempt_rule", group: "Monitoring Guru", label: "Tombol: \u{1F4BE} Simpan Batas Percobaan", selector: "#btnSaveAttemptRule" },
-        { key: "guru_btn_refresh_monitoring", group: "Monitoring Guru", label: "Tombol: \u{1F504} Refresh Pantauan", selector: "#btnRefreshMonitoring" },
-        { key: "guru_btn_reset_student_attempt", group: "Monitoring Guru", label: "Tombol Tabel: \u{1F504} Izinkan Ulang Siswa", selector: ".btn-reset-student-attempt" },
         { key: "guru_btn_add_question", group: "Bank Soal Guru", label: "Tombol: + Tambah Soal", selector: "#btnOpenAddQuestion" },
         { key: "guru_btn_edit_question", group: "Bank Soal Guru", label: "Tombol Kartu: \u270F\uFE0F Edit Soal", selector: ".btn-edit-q" },
         { key: "guru_btn_delete_question", group: "Bank Soal Guru", label: "Tombol Kartu: \u{1F5D1}\uFE0F Hapus Soal", selector: ".btn-delete-q" },
@@ -3022,6 +3044,7 @@ class CBTAdmin {
   isTabDisabledForRole(tabId, isAdmin) {
     if (!tabId || tabId === "tabDashboard" || isAdmin && tabId === "tabSettings") return false;
     if (!isAdmin && this.isPengawasUser() && tabId === "tabMonitoring") return false;
+    if (!isAdmin && !this.isPengawasUser() && tabId === "tabMonitoring") return true;
     const perms = this.getButtonPermissions();
     const list = isAdmin ? this.getButtonPermissionCatalog().admin : this.getButtonPermissionCatalog().guru;
     const matched = list.find((item) => item.tabId === tabId);
@@ -3930,6 +3953,9 @@ class CBTAdmin {
         sessionSelectedRoom = this.getPengawasSessionRoom(cur);
         if (sessionSelectedRoom) assignedRawTokens = this.parseTeacherClasses(sessionSelectedRoom);
       }
+      if (assignedRawTokens.length === 0 && staticClasses.length > 0) {
+        assignedRawTokens = staticClasses;
+      }
     } else if (staticClasses.length > 0) {
       mode = "fixed";
       assignedRawTokens = staticClasses;
@@ -3971,7 +3997,10 @@ class CBTAdmin {
       }
       return explicitSubjects.some((es) => String(es).toLowerCase() === String(schedSubj || "").toLowerCase());
     };
-    const roomMatchedActiveSchedules = displayScopeLabels.length > 0 ? activeSchedules.filter((s) => matchesRoom(s.classLevel || s.targetClass) && matchesExplicitSubject(s.subject)) : [];
+    let roomMatchedActiveSchedules = displayScopeLabels.length > 0 ? activeSchedules.filter((s) => matchesRoom(s.classLevel || s.targetClass) && matchesExplicitSubject(s.subject)) : [];
+    if (displayScopeLabels.length > 0 && roomMatchedActiveSchedules.length === 0 && explicitSubjects.length === 0 && activeSchedules.length > 0) {
+      roomMatchedActiveSchedules = activeSchedules;
+    }
     const subjectMap = /* @__PURE__ */ new Map();
     if (displayScopeLabels.length > 0) {
       if (explicitSubjects.length > 0) {
@@ -3991,9 +4020,10 @@ class CBTAdmin {
           const nm = String(s.subject || "").trim();
           if (nm && !subjectMap.has(nm.toLowerCase())) subjectMap.set(nm.toLowerCase(), nm);
         });
-      } else if (activeSchedules.length === 0 && cfg.subject) {
+      }
+      if (subjectMap.size === 0 && cfg.subject) {
         const cfgSub = String(cfg.subject || "").trim();
-        if (cfgSub && !cfgSub.toLowerCase().includes("semua") && matchesRoom(cfg.targetClass)) {
+        if (cfgSub && !cfgSub.toLowerCase().includes("semua")) {
           subjectMap.set(cfgSub.toLowerCase(), cfgSub);
         }
       }
@@ -4010,6 +4040,7 @@ class CBTAdmin {
       sessionSelectedRoom,
       subjects: Array.from(subjectMap.values()),
       explicitSubjects,
+      unrestrictedSubject: explicitSubjects.length === 0,
       matchedSchedules: roomMatchedActiveSchedules
     };
   }

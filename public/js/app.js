@@ -1863,7 +1863,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         const maxAttempts = window.examEngine.getMaxAttemptsForSubject(targetExamConfig.subject, matchedSchedule);
         if (attemptStats.count >= maxAttempts) {
-          const rejectMsg = `\u26D4 Ujian Ditolak: Anda (${authenticatedStudent.name}) sudah menyelesaikan ujian mata pelajaran "${targetExamConfig.subject}" sebanyak ${attemptStats.count} kali (batas maksimal: ${maxAttempts} kali). Hubungi Admin atau Guru Mapel jika memerlukan izin mengulang.`;
+          const rejectMsg = `\u26D4 Ujian Ditolak: Anda (${authenticatedStudent.name}) sudah menyelesaikan ujian mata pelajaran "${targetExamConfig.subject}" sebanyak ${attemptStats.count} kali (batas maksimal: ${maxAttempts} kali). Hubungi Admin atau Pengawas Ruang jika memerlukan izin mengulang.`;
           showLoginRejection(rejectMsg);
           return;
         }
@@ -2848,7 +2848,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const isPengawas = Boolean(currentTeacher && !isAdmin && window.cbtAdmin && typeof window.cbtAdmin.isPengawasUser === "function" && window.cbtAdmin.isPengawasUser(currentTeacher));
     if (isPengawas) {
       targetTab = "tabMonitoring";
-    } else if (!isAdmin && (targetTab === "tabSchedules" || targetTab === "tabStudents" || targetTab === "tabTeachers" || targetTab === "tabAdministration" || targetTab === "tabSettings" || targetTab === "tabDatabase" || targetTab === "tabBackup")) {
+    } else if (!isAdmin && (targetTab === "tabMonitoring" || targetTab === "tabSchedules" || targetTab === "tabStudents" || targetTab === "tabTeachers" || targetTab === "tabAdministration" || targetTab === "tabSettings" || targetTab === "tabDatabase" || targetTab === "tabBackup")) {
       targetTab = "tabDashboard";
     }
     if (window.cbtAdmin && typeof window.cbtAdmin.isTabDisabledForRole === "function" && window.cbtAdmin.isTabDisabledForRole(targetTab, isAdmin)) {
@@ -3139,7 +3139,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (currentTeacher) {
       updateStaffHeaderAndPengawasBanner(currentTeacher);
-      if (tabMonitoringBtn) tabMonitoringBtn.classList.remove("hidden");
+      const dashJumpMonitoringBtns = document.querySelectorAll('.dash-jump-btn[data-jump-tab="tabMonitoring"]');
+      dashJumpMonitoringBtns.forEach((btn) => {
+        if (isAdmin || isPengawas) btn.classList.remove("hidden");
+        else btn.classList.add("hidden");
+      });
+      if (tabMonitoringBtn) {
+        if (isAdmin || isPengawas) tabMonitoringBtn.classList.remove("hidden");
+        else tabMonitoringBtn.classList.add("hidden");
+      }
       if (isPengawas) {
         if (tabDashboardBtn) tabDashboardBtn.classList.add("hidden");
         if (tabResultsBtn) tabResultsBtn.classList.add("hidden");
@@ -3173,6 +3181,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (tabSettingsBtn) tabSettingsBtn.classList.add("hidden");
         if (tabDatabaseBtn) tabDatabaseBtn.classList.add("hidden");
         if (tabBackupBtn) tabBackupBtn.classList.add("hidden");
+        if (tabMonitoringPane) tabMonitoringPane.classList.add("hidden");
         if (tabSchedulesPane) tabSchedulesPane.classList.add("hidden");
         if (tabStudentsPane) tabStudentsPane.classList.add("hidden");
         if (tabTeachersPane) tabTeachersPane.classList.add("hidden");
@@ -3181,7 +3190,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (tabDatabasePane) tabDatabasePane.classList.add("hidden");
         if (tabBackupPane) tabBackupPane.classList.add("hidden");
         const savedTab = localStorage.getItem("cbt_active_admin_tab") || "tabDashboard";
-        const allowedGuruTabs = ["tabDashboard", "tabResults", "tabMonitoring", "tabQuestions"];
+        const allowedGuruTabs = ["tabDashboard", "tabResults", "tabQuestions"];
         switchAdminTab(allowedGuruTabs.includes(savedTab) ? savedTab : "tabDashboard", { skipSkeleton: true });
       } else {
         if (tabDashboardBtn) tabDashboardBtn.classList.remove("hidden");
@@ -4504,7 +4513,7 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
         if (effectiveClasses.length === 0) {
           monSubjEl.innerHTML = `<option value="__NO_SUBJECT__">${pengawasScope && pengawasScope.mode === "flexible" ? "Pilih Ruang Dulu" : "Belum Ada Mapel Aktif"}</option>`;
         } else if (ownedSubjects.length === 0) {
-          monSubjEl.innerHTML = '<option value="__NO_SUBJECT__">Belum Ada Mapel Aktif</option>';
+          monSubjEl.innerHTML = '<option value="ALL">Semua Mapel Aktif</option>';
         } else if (ownedSubjects.length > 1) {
           monSubjEl.innerHTML = `<option value="ALL">Mapel Diawasi (${escapeHtmlSafe(ownedSubjects.join(", "))})</option>`;
         } else {
@@ -4523,7 +4532,7 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
         monSubjEl.value = prevMonSub;
       } else if (!isAdmin && ownedSubjects.length === 1) {
         monSubjEl.value = ownedSubjects[0];
-      } else if (isPengawas && ownedSubjects.length === 0) {
+      } else if (isPengawas && effectiveClasses.length === 0) {
         monSubjEl.value = "__NO_SUBJECT__";
       } else {
         monSubjEl.value = "ALL";
@@ -4887,11 +4896,22 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
         }
       });
     }
+    const normMonNisn = (raw) => String(raw || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const resolveStudentRoom = (rawNisn) => {
+      const k = normMonNisn(rawNisn);
+      if (!k) return "";
+      return studentRoomByNisn.get(k) || studentRoomByNisn.get(k.replace(/^0+/, "")) || "";
+    };
     const allStudents = window.studentManager ? window.studentManager.getAllStudents() : [];
     const studentRoomByNisn = /* @__PURE__ */ new Map();
     allStudents.forEach((st) => {
-      const k = String(st.nisn || "").trim().toUpperCase();
-      if (k && st.examRoom) studentRoomByNisn.set(k, String(st.examRoom).trim());
+      const k = normMonNisn(st.nisn);
+      if (k && st.examRoom) {
+        const rmVal = String(st.examRoom).trim();
+        studentRoomByNisn.set(k, rmVal);
+        const stripped = k.replace(/^0+/, "");
+        if (stripped) studentRoomByNisn.set(stripped, rmVal);
+      }
     });
     const attemptsMap = /* @__PURE__ */ new Map();
     const latestResultMap = /* @__PURE__ */ new Map();
@@ -4915,7 +4935,7 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
         nisn,
         name: s.name || "-",
         class: s.class || "-",
-        examRoom: s.examRoom || studentRoomByNisn.get(nisn) || "",
+        examRoom: s.examRoom || resolveStudentRoom(nisn) || "",
         subject: sub,
         status: s.status || "logged_in",
         attemptNumber: s.attemptNumber || Math.max(1, attCount),
@@ -4944,7 +4964,7 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
           nisn: rNisn,
           name: ((_b3 = r.student) == null ? void 0 : _b3.name) || (existing == null ? void 0 : existing.name) || "-",
           class: ((_c3 = r.student) == null ? void 0 : _c3.class) || (existing == null ? void 0 : existing.class) || "-",
-          examRoom: ((_d3 = r.student) == null ? void 0 : _d3.examRoom) || (existing == null ? void 0 : existing.examRoom) || studentRoomByNisn.get(rNisn) || "",
+          examRoom: ((_d3 = r.student) == null ? void 0 : _d3.examRoom) || (existing == null ? void 0 : existing.examRoom) || resolveStudentRoom(rNisn) || "",
           subject: r.subject || (existing == null ? void 0 : existing.subject) || "-",
           status: "completed",
           attemptNumber: attCount,
@@ -4958,7 +4978,7 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
         });
       } else {
         existing.attemptsCompleted = attCount;
-        if (!existing.examRoom) existing.examRoom = ((_e2 = r.student) == null ? void 0 : _e2.examRoom) || studentRoomByNisn.get(rNisn) || "";
+        if (!existing.examRoom) existing.examRoom = ((_e2 = r.student) == null ? void 0 : _e2.examRoom) || resolveStudentRoom(rNisn) || "";
       }
     });
     const activeSchedules = window.cbtAdmin.getActiveSchedules();
@@ -5027,14 +5047,17 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
               (rm) => smMon && typeof smMon.matchesRoom === "function" ? smMon.matchesRoom(row.examRoom, rm) : String(row.examRoom || "").trim().toUpperCase() === String(rm || "").trim().toUpperCase()
             );
             const extraClsMatch = (pengawasScope.assignedClassTokens || []).length > 0 && window.examEngine.matchesClassLevel(pengawasScope.assignedClassTokens.join(", "), String(row.class || "").trim());
-            if (!roomMatch && !extraClsMatch) return false;
+            const missingRoomFallback = !String(row.examRoom || "").trim() && (pengawasScope.roomClassLevels || []).length > 0 && window.examEngine.matchesClassLevel(pengawasScope.roomClassLevels.join(", "), String(row.class || "").trim());
+            if (!roomMatch && !extraClsMatch && !missingRoomFallback) return false;
           } else {
             const stuCls = String(row.class || "").trim();
             if (!stuCls || !window.examEngine.matchesClassLevel(pengawasScope.classes.join(", "), stuCls)) return false;
           }
-          if (pengawasScope.subjects.length === 0) return false;
-          const pSubOk = pengawasScope.subjects.some((ps) => window.examEngine.matchesSubject(row.subject, ps));
-          if (!pSubOk) return false;
+          if (pengawasScope.unrestrictedSubject === false) {
+            if (pengawasScope.subjects.length === 0) return false;
+            const pSubOk = pengawasScope.subjects.some((ps) => window.examEngine.matchesSubject(row.subject, ps));
+            if (!pSubOk) return false;
+          }
         } else {
           const subOk = teacherSubjects.length > 0 && teacherSubjects.some((ts) => window.examEngine.matchesSubject(row.subject, ts));
           if (!subOk) return false;
@@ -5167,14 +5190,26 @@ Siswa yang sudah mencapai ${maxVal} kali akan ditolak otomatis oleh sistem.`);
           resetBtn.dataset.armed = "";
           resetBtn.disabled = true;
           resetBtn.innerText = "Mereset...";
-          await window.cbtAdmin.resetStudentAttempts(r.nisn, r.subject);
+          const resetRes = await window.cbtAdmin.resetStudentAttempts(r.nisn, r.subject);
+          if (!resetRes || resetRes.success === false) {
+            resetBtn.disabled = false;
+            resetBtn.innerText = "Izinkan Ulang";
+            alert((resetRes && resetRes.message) || "Gagal mereset percobaan siswa. Silakan segarkan halaman atau login kembali.");
+            return;
+          }
+          const targetNormNisn = normMonNisn(r.nisn);
+          const targetStrippedNisn = targetNormNisn.replace(/^0+/, "");
+          const matchesResetNisn = (rawN) => {
+            const n = normMonNisn(rawN);
+            return n === targetNormNisn || Boolean(targetStrippedNisn && n.replace(/^0+/, "") === targetStrippedNisn);
+          };
           cachedMonitoringSessions = cachedMonitoringSessions.filter(
-            (s) => !(String(s.nisn || "").trim().toUpperCase() === r.nisn && window.examEngine.matchesSubject(s.subject, r.subject))
+            (s) => !(matchesResetNisn(s.nisn) && window.examEngine.matchesSubject(s.subject, r.subject))
           );
           cachedMonitoringCompletedRefs = cachedMonitoringCompletedRefs.filter(
             (c) => {
               var _a3;
-              return !(String(((_a3 = c.student) == null ? void 0 : _a3.nisn) || "").trim().toUpperCase() === r.nisn && window.examEngine.matchesSubject(c.subject, r.subject));
+              return !(matchesResetNisn(((_a3 = c.student) == null ? void 0 : _a3.nisn) || c.student_nisn) && window.examEngine.matchesSubject(c.subject, r.subject));
             }
           );
           const snapKey = window.supabaseSync ? window.supabaseSync.buildSessionKey(r.nisn, r.subject) : `${String(r.nisn || "").trim().toUpperCase()}__${String(r.subject || "").trim().toLowerCase()}`;
@@ -15378,13 +15413,15 @@ Berhasil menarik: ${appliedMsg.join(", ")}.` : "Pemeriksaan selesai: Tidak ada s
         </div>`;
       return;
     }
+    const isAdminNotif = Boolean(window.cbtAdmin && typeof window.cbtAdmin.isSuperAdminUser === "function" && window.cbtAdmin.isSuperAdminUser());
     const isPengawasScope = Boolean(window.cbtAdmin && typeof window.cbtAdmin.isPengawasUser === "function" && window.cbtAdmin.isPengawasUser());
+    const canViewMonitoring = isAdminNotif || isPengawasScope;
     listEl.innerHTML = filtered.map((item) => {
       const isCheat = item.type === "cheat";
       const iconBg = isCheat ? "bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-300" : "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300";
       const badgeCls = isCheat ? "bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300";
-      const targetTab = isCheat || isPengawasScope ? "tabMonitoring" : "tabResults";
-      const actionLabel = isCheat || isPengawasScope ? "Pantau Siswa \u2192" : "Lihat Nilai \u2192";
+      const targetTab = (isCheat && canViewMonitoring) || isPengawasScope ? "tabMonitoring" : "tabResults";
+      const actionLabel = (isCheat && canViewMonitoring) || isPengawasScope ? "Pantau Siswa \u2192" : "Lihat Nilai \u2192";
       return `
         <div class="p-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition flex items-start gap-2.5">
           <div class="w-8 h-8 rounded-xl ${iconBg} flex items-center justify-center shrink-0 text-sm font-bold mt-0.5">
@@ -15428,8 +15465,10 @@ Berhasil menarik: ${appliedMsg.join(", ")}.` : "Pemeriksaan selesai: Tidak ada s
       stack.removeChild(stack.firstElementChild);
     }
     const isCheat = item.type === "cheat";
+    const isAdminToast = Boolean(window.cbtAdmin && typeof window.cbtAdmin.isSuperAdminUser === "function" && window.cbtAdmin.isSuperAdminUser());
     const isPengawasScope = Boolean(window.cbtAdmin && typeof window.cbtAdmin.isPengawasUser === "function" && window.cbtAdmin.isPengawasUser());
-    const targetTab = isCheat || isPengawasScope ? "tabMonitoring" : "tabResults";
+    const canViewMonitoring = isAdminToast || isPengawasScope;
+    const targetTab = (isCheat && canViewMonitoring) || isPengawasScope ? "tabMonitoring" : "tabResults";
     const toast = document.createElement("div");
     toast.className = `pointer-events-auto rounded-2xl border shadow-2xl p-3.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 transition-all duration-300 flex items-start gap-3 ${isCheat ? "border-rose-300 dark:border-rose-700/70 ring-1 ring-rose-500/20" : "border-emerald-300 dark:border-emerald-700/70 ring-1 ring-emerald-500/20"}`;
     toast.innerHTML = `
@@ -15449,7 +15488,7 @@ Berhasil menarik: ${appliedMsg.join(", ")}.` : "Pemeriksaan selesai: Tidak ada s
         <div class="mt-2 flex items-center justify-between">
           <span class="text-[10px] text-slate-400">${escapeHtmlSafe(item.timeLabel)}</span>
           <button type="button" class="toast-action-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-white ${isCheat ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"} transition cursor-pointer">
-            ${isCheat || isPengawasScope ? "Pantau Live \u2192" : "Buka Rekap \u2192"}
+            ${(isCheat && canViewMonitoring) || isPengawasScope ? "Pantau Live \u2192" : "Buka Rekap \u2192"}
           </button>
         </div>
       </div>

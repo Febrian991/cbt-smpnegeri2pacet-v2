@@ -2209,7 +2209,7 @@ Silakan salin Script SQL lalu jalankan (Run) di menu SQL Editor Supabase terlebi
       return { conflict: false };
     }
     const sessionKey = this.buildSessionKey(nisn, subject);
-    const maxStaleMs = 12e4;
+    const maxStaleMs = 6e4;
     try {
       let rowObj = null;
       if (!this.sessionTableMissing) {
@@ -2690,14 +2690,18 @@ Silakan salin Script SQL lalu jalankan (Run) di menu SQL Editor Supabase terlebi
   }
   removeLocalStudentSession(nisn, subject) {
     try {
-      const cleanNisn = String(nisn || "").trim().toUpperCase();
+      const cleanNisn = String(nisn || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+      const strippedNisn = cleanNisn.replace(/^0+/, "");
       const cleanSub = String(subject || "").trim().toLowerCase();
       const key = this.buildSessionKey(nisn, subject);
       this._recentlyRemovedSessionKeys.set(key, Date.now());
+      if (cleanNisn) this._recentlyRemovedSessionKeys.set(`${cleanNisn}__${cleanSub}`, Date.now());
       const list = JSON.parse(localStorage.getItem("cbt_local_student_sessions") || "[]");
       const filtered = Array.isArray(list) ? list.filter((x) => {
-        const xNisn = String((x == null ? void 0 : x.nisn) || "").trim().toUpperCase();
-        if (xNisn !== cleanNisn) return true;
+        const xNisn = String((x == null ? void 0 : x.nisn) || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        const xStripped = xNisn.replace(/^0+/, "");
+        const nisnMatched = xNisn === cleanNisn || (strippedNisn && xStripped === strippedNisn);
+        if (!nisnMatched) return true;
         if (!cleanSub) return false;
         return !this._defaultMatchesSubject(x == null ? void 0 : x.subject, cleanSub) && String((x == null ? void 0 : x.subject) || "").trim().toLowerCase() !== cleanSub;
       }) : [];
@@ -3244,9 +3248,9 @@ Silakan salin Script SQL lalu jalankan (Run) di menu SQL Editor Supabase terlebi
     var _a;
     this.removeLocalStudentSession(nisn, subject);
     this._lastSessionsCache = { at: 0, res: null };
-    if (!this.isProxyUrl()) return null;
+    if (!this.isProxyUrl()) return { success: false, message: "Endpoint reset server tidak tersedia pada mode koneksi ini." };
     const proxyUrl = this._normalizeUrl((_a = this.config) == null ? void 0 : _a.supabaseUrl);
-    if (!proxyUrl) return null;
+    if (!proxyUrl) return { success: false, message: "Alamat server proxy belum terkonfigurasi." };
     try {
       const hdrs = { "Content-Type": "application/json" };
       if (this._inMemoryAuthToken) hdrs["x-cbt-session"] = this._inMemoryAuthToken;
@@ -3258,15 +3262,24 @@ Silakan salin Script SQL lalu jalankan (Run) di menu SQL Editor Supabase terlebi
         body: JSON.stringify({ nisn: String(nisn || "").trim(), subject: subject ? String(subject).trim() : null })
       });
       const data = await resp.json().catch(() => null);
-      if (resp.ok && data) {
+      if (resp.ok && data && data.success) {
         this._lastCloudResultsStamp = "";
         const sessionKey = this.buildSessionKey(String(nisn || "").trim(), String(subject || "").trim());
         this._recentlyRemovedSessionKeys.set(sessionKey, Date.now());
         return data;
       }
-      return data;
+      return {
+        success: false,
+        status: resp.status,
+        ...(data && typeof data === "object" ? data : {}),
+        message: (data && data.message) || `Gagal mereset percobaan siswa di server (HTTP ${resp.status}).`
+      };
     } catch (e) {
-      return null;
+      return {
+        success: false,
+        networkError: true,
+        message: (e && e.message) || "Gagal terhubung ke server saat mereset percobaan siswa."
+      };
     }
   }
   async fetchStudentAttemptsFromCloud(nisn) {
