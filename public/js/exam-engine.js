@@ -1,21 +1,17 @@
-// CBT Engine v3.38: Timer Monotonik, Anti Tab-Switch & Anti-Tamper, Penilaian Aman Multi-Format
-
-const _CBT_ENGINE_SALT = 'SMPN2PACET_CBT_V338';
-const _CBT_KV_SESSION_KEY = 'cbt_exam_kv_seal';
-const _CBT_DEVICE_ID_KEY = 'cbt_device_tab_id';
-const _CBT_OFFLINE_VAULT_KEY = 'cbt_offline_vault_v1';
-const _CBT_OFFLINE_VAULT_HDR = 'CBT_VAULT_V1:';
-const _CBT_PENDING_SUBMISSIONS_KEY = 'cbt_pending_submissions_v1';
-
-const _questionKeyVault = new Map();
+const _CBT_ENGINE_SALT = "SMPN2PACET_CBT_V338";
+const _CBT_KV_SESSION_KEY = "cbt_exam_kv_seal";
+const _CBT_DEVICE_ID_KEY = "cbt_device_tab_id";
+const _CBT_OFFLINE_VAULT_KEY = "cbt_offline_vault_v1";
+const _CBT_OFFLINE_VAULT_HDR = "CBT_VAULT_V1:";
+const _CBT_PENDING_SUBMISSIONS_KEY = "cbt_pending_submissions_v1";
+const _questionKeyVault = /* @__PURE__ */ new Map();
 let _fallbackDeviceId = null;
-
 function _hasStaffSessionToken() {
   try {
-    if (typeof window !== 'undefined' && window.cbtAdmin && typeof window.cbtAdmin.isAuthenticated === 'boolean') {
+    if (typeof window !== "undefined" && window.cbtAdmin && typeof window.cbtAdmin.isAuthenticated === "boolean") {
       return window.cbtAdmin.isAuthenticated && Boolean(window.cbtAdmin.getCurrentTeacher && window.cbtAdmin.getCurrentTeacher());
     }
-    const raw = localStorage.getItem('cbt_logged_teacher_session') || sessionStorage.getItem('cbt_logged_teacher');
+    const raw = localStorage.getItem("cbt_logged_teacher_session") || sessionStorage.getItem("cbt_logged_teacher");
     if (!raw) return false;
     const parsed = JSON.parse(raw);
     return Boolean(parsed && parsed.id);
@@ -23,48 +19,60 @@ function _hasStaffSessionToken() {
     return false;
   }
 }
-
 function _getOrCreateDeviceId() {
   try {
-    let existing = '';
+    let existing = "";
     try {
-      existing = localStorage.getItem(_CBT_DEVICE_ID_KEY) || '';
-    } catch (e) {}
+      existing = localStorage.getItem(_CBT_DEVICE_ID_KEY) || "";
+    } catch (e) {
+    }
     if (!existing || !existing.trim()) {
       try {
-        existing = sessionStorage.getItem(_CBT_DEVICE_ID_KEY) || '';
-      } catch (e) {}
+        existing = sessionStorage.getItem(_CBT_DEVICE_ID_KEY) || "";
+      } catch (e) {
+      }
     }
     if (existing && existing.trim()) {
       const cleanId = existing.trim();
-      try { localStorage.setItem(_CBT_DEVICE_ID_KEY, cleanId); } catch (e) {}
-      try { sessionStorage.setItem(_CBT_DEVICE_ID_KEY, cleanId); } catch (e) {}
+      try {
+        localStorage.setItem(_CBT_DEVICE_ID_KEY, cleanId);
+      } catch (e) {
+      }
+      try {
+        sessionStorage.setItem(_CBT_DEVICE_ID_KEY, cleanId);
+      } catch (e) {
+      }
       return cleanId;
     }
-    const created = 'DEV_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
-    try { localStorage.setItem(_CBT_DEVICE_ID_KEY, created); } catch (e) {}
-    try { sessionStorage.setItem(_CBT_DEVICE_ID_KEY, created); } catch (e) {}
+    const created = "DEV_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8).toUpperCase();
+    try {
+      localStorage.setItem(_CBT_DEVICE_ID_KEY, created);
+    } catch (e) {
+    }
+    try {
+      sessionStorage.setItem(_CBT_DEVICE_ID_KEY, created);
+    } catch (e) {
+    }
     return created;
   } catch (e) {
     if (!_fallbackDeviceId) {
-      _fallbackDeviceId = 'DEV_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      _fallbackDeviceId = "DEV_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8).toUpperCase();
     }
     return _fallbackDeviceId;
   }
 }
-
 function _xorEncode(obj, hdr) {
   try {
     const jsonStr = JSON.stringify(obj);
     let rawBytes;
-    if (typeof TextEncoder !== 'undefined') {
+    if (typeof TextEncoder !== "undefined") {
       rawBytes = new TextEncoder().encode(jsonStr);
     } else {
       const binStr = unescape(encodeURIComponent(jsonStr));
       rawBytes = new Uint8Array(binStr.length);
       for (let i = 0; i < binStr.length; i++) rawBytes[i] = binStr.charCodeAt(i);
     }
-    let out = '';
+    let out = "";
     for (let i = 0; i < rawBytes.length; i++) {
       out += String.fromCharCode(rawBytes[i] ^ _CBT_ENGINE_SALT.charCodeAt(i % _CBT_ENGINE_SALT.length));
     }
@@ -73,73 +81,69 @@ function _xorEncode(obj, hdr) {
     return null;
   }
 }
-
 function _xorDecode(raw, hdr) {
   try {
-    if (!raw || typeof raw !== 'string' || !raw.startsWith(hdr)) return null;
+    if (!raw || typeof raw !== "string" || !raw.startsWith(hdr)) return null;
     const bin = atob(raw.slice(hdr.length));
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) {
       bytes[i] = bin.charCodeAt(i) ^ _CBT_ENGINE_SALT.charCodeAt(i % _CBT_ENGINE_SALT.length);
     }
-    let jsonStr = '';
-    if (typeof TextDecoder !== 'undefined') {
+    let jsonStr = "";
+    if (typeof TextDecoder !== "undefined") {
       jsonStr = new TextDecoder().decode(bytes);
     } else {
-      jsonStr = decodeURIComponent(escape(Array.from(bytes).map(b => String.fromCharCode(b)).join('')));
+      jsonStr = decodeURIComponent(escape(Array.from(bytes).map((b) => String.fromCharCode(b)).join("")));
     }
     const parsed = JSON.parse(jsonStr);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch (e) {
     return null;
   }
 }
-
 function _questionHasKeyMaterial(q) {
-  if (!q || typeof q !== 'object') return false;
-  if (String(q.type || 'single').trim().toLowerCase() === 'passage') return true;
-  if (String(q.type || 'single').trim().toLowerCase() === 'true_false') {
+  if (!q || typeof q !== "object") return false;
+  if (String(q.type || "single").trim().toLowerCase() === "passage") return true;
+  if (String(q.type || "single").trim().toLowerCase() === "true_false") {
     const stmts = Array.isArray(q.statements) ? q.statements : [];
-    return stmts.length > 0 && stmts.every(s => s && ['B', 'S'].includes(String(s.correct || '').trim().toUpperCase()));
+    return stmts.length > 0 && stmts.every((s) => s && ["B", "S"].includes(String(s.correct || "").trim().toUpperCase()));
   }
-  if (q.correctAnswer !== undefined && q.correctAnswer !== null) {
+  if (q.correctAnswer !== void 0 && q.correctAnswer !== null) {
     if (Array.isArray(q.correctAnswer)) {
-      return q.correctAnswer.filter(v => v !== undefined && v !== null && String(v).trim() !== '').length > 0;
+      return q.correctAnswer.filter((v) => v !== void 0 && v !== null && String(v).trim() !== "").length > 0;
     }
-    if (String(q.correctAnswer).trim() !== '') return true;
+    if (String(q.correctAnswer).trim() !== "") return true;
   }
   return false;
 }
-
 function _stashQuestionKey(q) {
-  if (!q || q.id === undefined || q.id === null) return;
+  if (!q || q.id === void 0 || q.id === null) return;
   if (!_questionHasKeyMaterial(q)) return;
   const entry = {
     id: q.id,
-    subject: q.subject || 'Umum',
-    question: q.question || '',
-    options: Array.isArray(q.options) ? q.options : undefined,
+    subject: q.subject || "Umum",
+    question: q.question || "",
+    options: Array.isArray(q.options) ? q.options : void 0,
     sortOrder: q.sortOrder,
-    type: q.type || 'single',
+    type: q.type || "single",
     weight: q.weight || 10,
     correctAnswer: Array.isArray(q.correctAnswer) ? [...q.correctAnswer] : q.correctAnswer
   };
   if (Array.isArray(q.statements)) {
-    entry.statements = q.statements.map(s => ({
-      id: s && s.id !== undefined ? s.id : '',
-      text: s && s.text !== undefined ? s.text : '',
-      correct: s && s.correct !== undefined ? s.correct : undefined
+    entry.statements = q.statements.map((s) => ({
+      id: s && s.id !== void 0 ? s.id : "",
+      text: s && s.text !== void 0 ? s.text : "",
+      correct: s && s.correct !== void 0 ? s.correct : void 0
     }));
   }
   _questionKeyVault.set(String(q.id), entry);
 }
-
 function _sealKvToSession(questionsList) {
   try {
     const bag = {};
     let count = 0;
-    (Array.isArray(questionsList) ? questionsList : []).forEach(q => {
-      if (!q || q.id === undefined || q.id === null) return;
+    (Array.isArray(questionsList) ? questionsList : []).forEach((q) => {
+      if (!q || q.id === void 0 || q.id === null) return;
       const k = String(q.id);
       const v = _questionKeyVault.get(k);
       if (v) {
@@ -152,68 +156,67 @@ function _sealKvToSession(questionsList) {
       }
     });
     if (count > 0) {
-      const sealed = _xorEncode(bag, 'CBT_KV_V1:');
+      const sealed = _xorEncode(bag, "CBT_KV_V1:");
       if (sealed) sessionStorage.setItem(_CBT_KV_SESSION_KEY, sealed);
     }
-  } catch (e) {}
+  } catch (e) {
+  }
 }
-
 function _unsealKvFromSession() {
   try {
     const raw = sessionStorage.getItem(_CBT_KV_SESSION_KEY);
     if (!raw) return;
-    const bag = _xorDecode(raw, 'CBT_KV_V1:');
+    const bag = _xorDecode(raw, "CBT_KV_V1:");
     if (!bag) return;
-    Object.keys(bag).forEach(k => {
+    Object.keys(bag).forEach((k) => {
       if (!_questionKeyVault.has(k) && bag[k]) {
         _questionKeyVault.set(k, bag[k]);
       }
     });
-  } catch (e) {}
+  } catch (e) {
+  }
 }
-
 function _clearKvSeal() {
   try {
     sessionStorage.removeItem(_CBT_KV_SESSION_KEY);
-  } catch (e) {}
+  } catch (e) {
+  }
 }
-
 function _computeSessionSig(data) {
+  var _a;
   try {
     const canonical = [
-      String(data?.student?.nisn || ''),
-      String(data?.startedAtIso || ''),
-      String(data?.startedAtMs || 0),
-      String(data?.durationSeconds || 0),
-      String(data?.deadlineEpochMs || 0),
-      String(data?.attemptNumber || 1),
-      String(data?.remainingSeconds || 0),
-      String(data?.cheatCount || 0),
-      JSON.stringify(data?.answers || {}),
+      String(((_a = data == null ? void 0 : data.student) == null ? void 0 : _a.nisn) || ""),
+      String((data == null ? void 0 : data.startedAtIso) || ""),
+      String((data == null ? void 0 : data.startedAtMs) || 0),
+      String((data == null ? void 0 : data.durationSeconds) || 0),
+      String((data == null ? void 0 : data.deadlineEpochMs) || 0),
+      String((data == null ? void 0 : data.attemptNumber) || 1),
+      String((data == null ? void 0 : data.remainingSeconds) || 0),
+      String((data == null ? void 0 : data.cheatCount) || 0),
+      JSON.stringify((data == null ? void 0 : data.answers) || {}),
       _CBT_ENGINE_SALT
-    ].join('|');
-
+    ].join("|");
     let h1 = 2166136261;
-    let h2 = 0x9e3779b9;
+    let h2 = 2654435769;
     for (let i = 0; i < canonical.length; i++) {
       const ch = canonical.charCodeAt(i);
       h1 ^= ch;
       h1 = Math.imul(h1, 16777619);
-      h2 = Math.imul(h2 ^ ch, 0x85ebca6b) >>> 0;
+      h2 = Math.imul(h2 ^ ch, 2246822507) >>> 0;
     }
-    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+    return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
   } catch (e) {
-    return '';
+    return "";
   }
 }
-
 function _appendOfflineResultToVault(resultRecord) {
   if (!resultRecord || !resultRecord.id) return;
   try {
     const existingRaw = localStorage.getItem(_CBT_OFFLINE_VAULT_KEY);
     const vault = (existingRaw ? _xorDecode(existingRaw, _CBT_OFFLINE_VAULT_HDR) : null) || {};
     const prevResults = Array.isArray(vault.results) ? vault.results : [];
-    const nextResults = [resultRecord, ...prevResults.filter(r => r && String(r.id) !== String(resultRecord.id))];
+    const nextResults = [resultRecord, ...prevResults.filter((r) => r && String(r.id) !== String(resultRecord.id))];
     const updatedVault = {
       teachers: Array.isArray(vault.teachers) ? vault.teachers : [],
       students: Array.isArray(vault.students) ? vault.students : [],
@@ -222,37 +225,38 @@ function _appendOfflineResultToVault(resultRecord) {
     };
     const sealed = _xorEncode(updatedVault, _CBT_OFFLINE_VAULT_HDR);
     if (sealed) localStorage.setItem(_CBT_OFFLINE_VAULT_KEY, sealed);
-  } catch (e) {}
+  } catch (e) {
+  }
 }
-
 function _hydrateOfflineFallbackKeys() {
   try {
     const raw = localStorage.getItem(_CBT_OFFLINE_VAULT_KEY);
     const vault = raw ? _xorDecode(raw, _CBT_OFFLINE_VAULT_HDR) : null;
     if (vault && Array.isArray(vault.questions)) {
-      vault.questions.forEach(q => _stashQuestionKey(q));
+      vault.questions.forEach((q) => _stashQuestionKey(q));
     }
-    if (typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS)) {
-      DEFAULT_QUESTIONS.forEach(q => _stashQuestionKey(q));
+    if (typeof DEFAULT_QUESTIONS !== "undefined" && Array.isArray(DEFAULT_QUESTIONS)) {
+      DEFAULT_QUESTIONS.forEach((q) => _stashQuestionKey(q));
     }
-  } catch (e) {}
+  } catch (e) {
+  }
 }
-
 function _openCbtQuestionsIdb() {
   return new Promise((resolve) => {
     try {
-      if (typeof indexedDB === 'undefined') {
+      if (typeof indexedDB === "undefined") {
         resolve(null);
         return;
       }
-      const req = indexedDB.open('cbt_local_cache_v1', 1);
+      const req = indexedDB.open("cbt_local_cache_v1", 1);
       req.onupgradeneeded = () => {
         try {
           const db = req.result;
-          if (!db.objectStoreNames.contains('kv')) {
-            db.createObjectStore('kv');
+          if (!db.objectStoreNames.contains("kv")) {
+            db.createObjectStore("kv");
           }
-        } catch (e) {}
+        } catch (e) {
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -261,62 +265,110 @@ function _openCbtQuestionsIdb() {
     }
   });
 }
-
 function _idbPutValue(key, val) {
   return _openCbtQuestionsIdb().then((db) => {
     if (!db) return false;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction('kv', 'readwrite');
-        const store = tx.objectStore('kv');
+        const tx = db.transaction("kv", "readwrite");
+        const store = tx.objectStore("kv");
         store.put(val, key);
-        tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(true); };
-        tx.onerror = () => { try { db.close(); } catch (e) {} resolve(false); };
-        tx.onabort = () => { try { db.close(); } catch (e) {} resolve(false); };
+        tx.oncomplete = () => {
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve(true);
+        };
+        tx.onerror = () => {
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve(false);
+        };
+        tx.onabort = () => {
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve(false);
+        };
       } catch (e) {
-        try { db.close(); } catch (e2) {}
+        try {
+          db.close();
+        } catch (e2) {
+        }
         resolve(false);
       }
     });
   });
 }
-
 function _idbGetValue(key) {
   return _openCbtQuestionsIdb().then((db) => {
     if (!db) return null;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction('kv', 'readonly');
-        const store = tx.objectStore('kv');
+        const tx = db.transaction("kv", "readonly");
+        const store = tx.objectStore("kv");
         const req = store.get(key);
-        req.onsuccess = () => { try { db.close(); } catch (e) {} resolve(req.result ?? null); };
-        req.onerror = () => { try { db.close(); } catch (e) {} resolve(null); };
+        req.onsuccess = () => {
+          var _a;
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve((_a = req.result) != null ? _a : null);
+        };
+        req.onerror = () => {
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve(null);
+        };
       } catch (e) {
-        try { db.close(); } catch (e2) {}
+        try {
+          db.close();
+        } catch (e2) {
+        }
         resolve(null);
       }
     });
   });
 }
-
 function _idbDeleteValue(key) {
   return _openCbtQuestionsIdb().then((db) => {
     if (!db) return false;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction('kv', 'readwrite');
-        const store = tx.objectStore('kv');
+        const tx = db.transaction("kv", "readwrite");
+        const store = tx.objectStore("kv");
         store.delete(key);
-        tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(true); };
-        tx.onerror = () => { try { db.close(); } catch (e) {} resolve(false); };
+        tx.oncomplete = () => {
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve(true);
+        };
+        tx.onerror = () => {
+          try {
+            db.close();
+          } catch (e) {
+          }
+          resolve(false);
+        };
       } catch (e) {
-        try { db.close(); } catch (e2) {}
+        try {
+          db.close();
+        } catch (e2) {
+        }
         resolve(false);
       }
     });
   });
 }
-
 class ExamEngine {
   constructor() {
     this.config = this.loadConfig();
@@ -349,19 +401,17 @@ class ExamEngine {
     this._lastScreenshotKeyAt = 0;
     this._lastFocusViolationAt = 0;
     this.fontScaleLevel = 1;
-    this.fontScales = ['0.9rem', '1rem', '1.18rem'];
-    this.connectionState = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'offline' : 'online';
+    this.fontScales = ["0.9rem", "1rem", "1.18rem"];
+    this.connectionState = typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "online";
     this.lastSuccessfulSyncAt = 0;
     this._needsProgressSync = false;
     this._lastIdbSessionSaveAt = 0;
     this._pendingSyncTimer = null;
-
     this.audioCtx = null;
     this.initSecurity();
     this.startPendingSyncWorker();
     this.hydratePendingSubmissionsFromIdb();
   }
-
   getSavedAnswersCount() {
     try {
       const summary = this.getAnswerSummary();
@@ -370,14 +420,13 @@ class ExamEngine {
       return 0;
     }
   }
-
   setConnectionState(state, detail = {}) {
-    const normalized = state === 'offline' || state === 'syncing' ? state : 'online';
+    const normalized = state === "offline" || state === "syncing" ? state : "online";
     this.connectionState = normalized;
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('cbt-connection-status', {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("cbt-connection-status", {
         detail: {
-          online: normalized !== 'offline',
+          online: normalized !== "offline",
           state: normalized,
           savedCount: this.getSavedAnswersCount(),
           pendingCount: this.getPendingSubmissions().length,
@@ -387,81 +436,72 @@ class ExamEngine {
       }));
     }
   }
-
   isPrivilegedStaffMode() {
     return _hasStaffSessionToken();
   }
-
   getDeviceId() {
     return _getOrCreateDeviceId();
   }
-
   stripQuestionKeys(q) {
-    if (!q || typeof q !== 'object') return q;
+    if (!q || typeof q !== "object") return q;
     const clone = { ...q };
     delete clone.correctAnswer;
     if (Array.isArray(clone.statements)) {
-      clone.statements = clone.statements.map(s => ({
-        id: s && s.id !== undefined ? s.id : '',
-        text: s && s.text !== undefined ? s.text : ''
+      clone.statements = clone.statements.map((s) => ({
+        id: s && s.id !== void 0 ? s.id : "",
+        text: s && s.text !== void 0 ? s.text : ""
       }));
     }
     return clone;
   }
-
   enterStudentPrivacyMode() {
     if (!this.isExamActive) {
       this.activeQuestions = null;
       _questionKeyVault.clear();
       _clearKvSeal();
     }
-    _idbDeleteValue('cbt_questions_full');
-    _idbDeleteValue('cbt_exam_results_full');
-    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.clearCachedCloudResults === 'function') {
-      window.supabaseSync.clearCachedCloudResults({ removeLocalStorage: false });
-    }
+    _idbDeleteValue("cbt_questions_full");
     if (Array.isArray(this.questions)) {
-      this.questions = this.questions.map(q => this.stripQuestionKeys(q));
-      const activeSub = (this.activeExamConfig && this.activeExamConfig.subject) || (this.config && this.config.subject) || '';
+      this.questions = this.questions.map((q) => this.stripQuestionKeys(q));
+      const activeSub = this.activeExamConfig && this.activeExamConfig.subject || this.config && this.config.subject || "";
       this._persistQuestionsSafe(this.questions, activeSub);
     }
-    const isCloud = Boolean(typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.isCloudConfigured === 'function' && window.supabaseSync.isCloudConfigured());
-    if (this.config && ('adminPin' in this.config || (isCloud && 'examToken' in this.config))) {
+    const isCloud = Boolean(typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.isCloudConfigured === "function" && window.supabaseSync.isCloudConfigured());
+    if (this.config && ("adminPin" in this.config || isCloud && "examToken" in this.config)) {
       const { adminPin, ...cleanCfg } = this.config;
-      if (isCloud) cleanCfg.examToken = '';
+      if (isCloud) cleanCfg.examToken = "";
       this.config = cleanCfg;
       try {
-        localStorage.setItem('cbt_config', JSON.stringify(this.config));
-      } catch (e) {}
+        localStorage.setItem("cbt_config", JSON.stringify(this.config));
+      } catch (e) {
+      }
     }
     if (isCloud) {
       try {
-        const rawSched = localStorage.getItem('cbt_exam_schedules');
+        const rawSched = localStorage.getItem("cbt_exam_schedules");
         if (rawSched) {
           const parsedSched = JSON.parse(rawSched);
           if (Array.isArray(parsedSched)) {
-            const sanitizedSched = parsedSched.map(s => {
-              if (!s || typeof s !== 'object') return s;
+            const sanitizedSched = parsedSched.map((s) => {
+              if (!s || typeof s !== "object") return s;
               const { token, ...rest } = s;
               return rest;
             });
-            localStorage.setItem('cbt_exam_schedules', JSON.stringify(sanitizedSched));
+            localStorage.setItem("cbt_exam_schedules", JSON.stringify(sanitizedSched));
           }
         }
-      } catch (e) {}
+      } catch (e) {
+      }
     }
   }
-
   restorePrivilegedQuestionsMode() {
     if (!this.isPrivilegedStaffMode()) return;
     _hydrateOfflineFallbackKeys();
     const defaultMap = new Map(
-      (typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : [])
-        .map(q => [String(q.id), q])
+      (typeof DEFAULT_QUESTIONS !== "undefined" && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : []).map((q) => [String(q.id), q])
     );
-
-    const rehydrated = (Array.isArray(this.questions) ? this.questions : []).map(q => {
-      if (!q || q.id === undefined || q.id === null) return q;
+    const rehydrated = (Array.isArray(this.questions) ? this.questions : []).map((q) => {
+      if (!q || q.id === void 0 || q.id === null) return q;
       if (_questionHasKeyMaterial(q)) {
         _stashQuestionKey(q);
         return q;
@@ -470,140 +510,84 @@ class ExamEngine {
       const kv = _questionKeyVault.get(k) || defaultMap.get(k);
       if (!kv) return q;
       const merged = { ...q };
-      if (kv.correctAnswer !== undefined) {
+      if (kv.correctAnswer !== void 0) {
         merged.correctAnswer = Array.isArray(kv.correctAnswer) ? [...kv.correctAnswer] : kv.correctAnswer;
       }
       if (Array.isArray(merged.statements) && Array.isArray(kv.statements)) {
-        const normStmtTxt = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
-        const stmtKeyById = new Map();
-        const stmtKeyByText = new Map();
-        kv.statements.forEach(s => {
-          if (!s || s.correct === undefined || s.correct === null || String(s.correct).trim() === '') return;
-          if (s.id !== undefined && s.id !== null) stmtKeyById.set(String(s.id), s.correct);
+        const normStmtTxt = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+        const stmtKeyById = /* @__PURE__ */ new Map();
+        const stmtKeyByText = /* @__PURE__ */ new Map();
+        kv.statements.forEach((s) => {
+          if (!s || s.correct === void 0 || s.correct === null || String(s.correct).trim() === "") return;
+          if (s.id !== void 0 && s.id !== null) stmtKeyById.set(String(s.id), s.correct);
           const nt = normStmtTxt(s.text);
           if (nt && !stmtKeyByText.has(nt)) stmtKeyByText.set(nt, s.correct);
         });
         const sameLen = merged.statements.length === kv.statements.length;
         merged.statements = merged.statements.map((s, sIdx) => {
-          if (s && s.correct !== undefined && s.correct !== null && String(s.correct).trim() !== '') {
+          var _a, _b;
+          if (s && s.correct !== void 0 && s.correct !== null && String(s.correct).trim() !== "") {
             return s;
           }
-          const sid = s && s.id !== undefined && s.id !== null ? String(s.id) : '';
+          const sid = s && s.id !== void 0 && s.id !== null ? String(s.id) : "";
           const stxt = normStmtTxt(s && s.text);
-          const corr = (sid && stmtKeyById.has(sid) ? stmtKeyById.get(sid) : undefined)
-            ?? (stxt && stmtKeyByText.has(stxt) ? stmtKeyByText.get(stxt) : undefined)
-            ?? (sameLen && kv.statements[sIdx] ? kv.statements[sIdx].correct : undefined);
-          return corr !== undefined ? { ...s, correct: corr } : s;
+          const corr = (_b = (_a = sid && stmtKeyById.has(sid) ? stmtKeyById.get(sid) : void 0) != null ? _a : stxt && stmtKeyByText.has(stxt) ? stmtKeyByText.get(stxt) : void 0) != null ? _b : sameLen && kv.statements[sIdx] ? kv.statements[sIdx].correct : void 0;
+          return corr !== void 0 ? { ...s, correct: corr } : s;
         });
       }
       return merged;
     });
-
     if (rehydrated.length > 0) {
       this.questions = this.normalizeQuestionsList(rehydrated);
       this._persistQuestionsSafe(this.questions);
     }
   }
-
   getActiveExamConfig() {
-    const merged = {
+    return {
       ...this.config,
-      ...(this.activeExamConfig || {})
+      ...this.activeExamConfig || {}
     };
-    const stuSub = this.student && this.student.examConfig && this.student.examConfig.subject
-      ? String(this.student.examConfig.subject).trim()
-      : '';
-    if ((!this.activeExamConfig || !this.activeExamConfig.subject) && stuSub) {
-      merged.subject = stuSub;
-    }
-    return merged;
   }
-
-  _resolveAuthoritativeSubject(activeCfg, questionsList = []) {
-    const cfgSub = String((activeCfg && activeCfg.subject) || '').trim();
-    const list = Array.isArray(questionsList) ? questionsList : [];
-    const counts = new Map();
-    let totalNonUmum = 0;
-
-    list.forEach(q => {
-      if (!q || this.isPassageItem(q)) return;
-      const qs = String(q.subject || '').trim();
-      if (!qs || qs.toLowerCase() === 'umum' || qs === '-' || qs === '—') return;
-      totalNonUmum++;
-      const prev = counts.get(qs) || 0;
-      counts.set(qs, prev + 1);
-    });
-
-    if (totalNonUmum > 0 && counts.size > 0) {
-      let topSub = '';
-      let topCnt = 0;
-      for (const [sub, cnt] of counts.entries()) {
-        if (cnt > topCnt) {
-          topCnt = cnt;
-          topSub = sub;
-        }
-      }
-      if (topSub && topCnt * 2 > totalNonUmum) {
-        if (!cfgSub || cfgSub.toLowerCase() === 'umum' || !this.matchesSubject(cfgSub, topSub)) {
-          return topSub;
-        }
-      }
-    }
-    return cfgSub || 'Umum';
-  }
-
   getMaxAttemptsForSubject(subject, scheduleObj = null) {
-    const cleanSub = String(subject || '').trim().toLowerCase();
-    const map = (this.config && this.config.subjectMaxAttempts && typeof this.config.subjectMaxAttempts === 'object')
-      ? this.config.subjectMaxAttempts
-      : {};
-
+    var _a;
+    const cleanSub = String(subject || "").trim().toLowerCase();
+    const map = this.config && this.config.subjectMaxAttempts && typeof this.config.subjectMaxAttempts === "object" ? this.config.subjectMaxAttempts : {};
     for (const [k, v] of Object.entries(map)) {
-      if (String(k).trim().toLowerCase() === cleanSub || this.matchesSubject(k, subject)) {
+      if (String(k).trim().toLowerCase() === cleanSub) {
         const parsed = parseInt(v, 10);
         if (parsed >= 1) return parsed;
       }
     }
-
     if (scheduleObj && parseInt(scheduleObj.maxAttempts, 10) >= 1) {
       return parseInt(scheduleObj.maxAttempts, 10);
     }
-
-    return Math.max(1, parseInt(this.config?.maxAttempts, 10) || 1);
+    return Math.max(1, parseInt((_a = this.config) == null ? void 0 : _a.maxAttempts, 10) || 1);
   }
-
   setMaxAttemptsForSubject(subject, maxAttempts, skipCloudPush = false) {
-    const cleanSub = String(subject || '').trim();
+    const cleanSub = String(subject || "").trim();
     const val = Math.max(1, Math.min(20, parseInt(maxAttempts, 10) || 1));
     if (!cleanSub) return;
     const nextMap = {
-      ...(this.config.subjectMaxAttempts || {}),
+      ...this.config.subjectMaxAttempts || {},
       [cleanSub]: val
     };
     this.saveConfig({ subjectMaxAttempts: nextMap }, skipCloudPush);
   }
-
   async getStudentAttemptStats(nisn, subject) {
-    const targetNisn = String(nisn || '').trim().toUpperCase();
-    const targetSub = String(subject || '').trim().toLowerCase();
+    const targetNisn = String(nisn || "").trim().toUpperCase();
+    const targetSub = String(subject || "").trim().toLowerCase();
     if (!targetNisn || !targetSub) return { count: 0, records: [] };
-
     let localResults = [];
-    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function') {
-      localResults = window.supabaseSync.getCachedCloudResults();
-    } else {
-      try {
-        localResults = JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
-        if (!Array.isArray(localResults)) localResults = [];
-      } catch (e) {
-        localResults = [];
-      }
+    try {
+      localResults = JSON.parse(localStorage.getItem("cbt_exam_results") || "[]");
+      if (!Array.isArray(localResults)) localResults = [];
+    } catch (e) {
+      localResults = [];
     }
-
     let cloudResults = [];
     let cloudAuthoritative = false;
-    if (typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
-      if (typeof window.supabaseSync.fetchStudentAttemptsStatusFromCloud === 'function') {
+    if (typeof window !== "undefined" && window.supabaseSync && window.supabaseSync.isCloudConfigured()) {
+      if (typeof window.supabaseSync.fetchStudentAttemptsStatusFromCloud === "function") {
         const cloudRes = await window.supabaseSync.fetchStudentAttemptsStatusFromCloud(targetNisn);
         if (cloudRes && cloudRes.success) {
           cloudAuthoritative = true;
@@ -613,83 +597,79 @@ class ExamEngine {
         cloudResults = await window.supabaseSync.fetchStudentAttemptsFromCloud(targetNisn);
       }
     }
-
-    const pendingEntries = this.getPendingSubmissions().map(item => item && item.payload).filter(Boolean);
-    const matchingPendingIds = new Set();
-    pendingEntries.forEach(p => {
-      const pNisn = String(p?.student?.nisn || p?.student_nisn || '').trim().toUpperCase();
-      const pSub = String(p?.subject || '').trim().toLowerCase();
+    const pendingEntries = this.getPendingSubmissions().map((item) => item && item.payload).filter(Boolean);
+    const matchingPendingIds = /* @__PURE__ */ new Set();
+    pendingEntries.forEach((p) => {
+      var _a;
+      const pNisn = String(((_a = p == null ? void 0 : p.student) == null ? void 0 : _a.nisn) || (p == null ? void 0 : p.student_nisn) || "").trim().toUpperCase();
+      const pSub = String((p == null ? void 0 : p.subject) || "").trim().toLowerCase();
       if (pNisn === targetNisn && (pSub === targetSub || this.matchesSubject(pSub, targetSub))) {
         if (p.id) matchingPendingIds.add(String(p.id));
       }
     });
-
-    // Jika server Cloud merespons sukses, sinkronkan cache lokal HP siswa agar "Izinkan Ulang" dari Pengawas/Admin langsung berlaku
     if (cloudAuthoritative) {
-      const cloudMatchedIds = new Set();
-      cloudResults.forEach(c => {
-        const cNisn = String(c?.student?.nisn || c?.student_nisn || '').trim().toUpperCase();
-        const cSub = String(c?.subject || '').trim().toLowerCase();
+      const cloudMatchedIds = /* @__PURE__ */ new Set();
+      cloudResults.forEach((c) => {
+        var _a;
+        const cNisn = String(((_a = c == null ? void 0 : c.student) == null ? void 0 : _a.nisn) || (c == null ? void 0 : c.student_nisn) || "").trim().toUpperCase();
+        const cSub = String((c == null ? void 0 : c.subject) || "").trim().toLowerCase();
         if (cNisn === targetNisn && (cSub === targetSub || this.matchesSubject(cSub, targetSub))) {
           if (c.id) cloudMatchedIds.add(String(c.id));
           if (c._cloudRowId) cloudMatchedIds.add(String(c._cloudRowId));
         }
       });
-
-      const prunedLocal = localResults.filter(r => {
+      const prunedLocal = localResults.filter((r) => {
+        var _a;
         if (!r) return false;
-        const rNisn = String(r.student?.nisn || r.student_nisn || '').trim().toUpperCase();
-        const rSub = String(r.subject || '').trim().toLowerCase();
+        const rNisn = String(((_a = r.student) == null ? void 0 : _a.nisn) || r.student_nisn || "").trim().toUpperCase();
+        const rSub = String(r.subject || "").trim().toLowerCase();
         if (rNisn !== targetNisn || !(rSub === targetSub || this.matchesSubject(rSub, targetSub))) {
           return true;
         }
-        const rid = r.id ? String(r.id) : '';
+        const rid = r.id ? String(r.id) : "";
         return Boolean(rid && (cloudMatchedIds.has(rid) || matchingPendingIds.has(rid)));
       });
-
       if (prunedLocal.length !== localResults.length) {
         localResults = prunedLocal;
-        if (typeof window !== 'undefined' && window.supabaseSync && Array.isArray(window.supabaseSync._memoryCloudResults) && typeof window.supabaseSync.setCachedCloudResults === 'function') {
-          window.supabaseSync.setCachedCloudResults(prunedLocal);
-        } else {
-          try { localStorage.setItem('cbt_exam_results', JSON.stringify(prunedLocal)); } catch (e) {}
+        try {
+          localStorage.setItem("cbt_exam_results", JSON.stringify(prunedLocal));
+        } catch (e) {
         }
       }
     }
-
-    const combined = cloudAuthoritative
-      ? [...cloudResults, ...pendingEntries]
-      : [...cloudResults, ...localResults, ...pendingEntries];
-    const deduped = new Map();
-    combined.forEach(r => {
+    const combined = cloudAuthoritative ? [...cloudResults, ...pendingEntries] : [...cloudResults, ...localResults, ...pendingEntries];
+    const deduped = /* @__PURE__ */ new Map();
+    combined.forEach((r) => {
+      var _a;
       if (!r) return;
-      const rNisn = String(r.student?.nisn || r.student_nisn || '').trim().toUpperCase();
-      const rSub = String(r.subject || '').trim().toLowerCase();
+      const rNisn = String(((_a = r.student) == null ? void 0 : _a.nisn) || r.student_nisn || "").trim().toUpperCase();
+      const rSub = String(r.subject || "").trim().toLowerCase();
       if (rNisn !== targetNisn) return;
       if (!(rSub === targetSub || this.matchesSubject(rSub, targetSub))) return;
-
-      const sig = r.id ? String(r.id) : `${rNisn}__${rSub}__${r.completedAt || r.completed_at || ''}`;
+      const sig = r.id ? String(r.id) : `${rNisn}__${rSub}__${r.completedAt || r.completed_at || ""}`;
       if (!deduped.has(sig)) {
         deduped.set(sig, r);
       }
     });
-
     const records = Array.from(deduped.values());
     return { count: records.length, records };
   }
-
   loadConfig() {
-    const saved = localStorage.getItem('cbt_config');
+    let saved = null;
+    try {
+      saved = localStorage.getItem("cbt_config");
+    } catch (e) {
+    }
     if (saved) {
       try {
         let parsed = JSON.parse(saved);
-        if (parsed && 'adminPin' in parsed) {
+        if (parsed && "adminPin" in parsed) {
           delete parsed.adminPin;
         }
-        if (parsed.examTitle && parsed.examTitle.includes('TKA')) {
+        if (parsed.examTitle && parsed.examTitle.includes("TKA")) {
           parsed.examTitle = "Asesmen Sumatif Akhir Semester I";
         }
-        if (parsed.examToken && parsed.examToken.includes('TKA')) {
+        if (parsed.examToken && parsed.examToken.includes("TKA")) {
           parsed.examToken = "CBT80M";
         }
         parsed.showScoreToStudent = false;
@@ -697,7 +677,10 @@ class ExamEngine {
         const merged = { ...DEFAULT_EXAM_CONFIG, ...parsed };
         delete merged.adminPin;
         this.config = merged;
-        try { localStorage.setItem('cbt_config', JSON.stringify(merged)); } catch (e) {}
+        try {
+          localStorage.setItem("cbt_config", JSON.stringify(merged));
+        } catch (e) {
+        }
         return merged;
       } catch (e) {
         console.error("Gagal load config", e);
@@ -707,40 +690,41 @@ class ExamEngine {
     delete cleanDefault.adminPin;
     return cleanDefault;
   }
-
   saveConfig(newConfig, skipCloudPush = false) {
     const merged = { ...this.config, ...newConfig, showScoreToStudent: false };
     delete merged.adminPin;
     this.config = merged;
-    localStorage.setItem('cbt_config', JSON.stringify(this.config));
-    if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
-      window.supabaseSync.pushStateKey('cbt_config', this.config);
+    try {
+      localStorage.setItem("cbt_config", JSON.stringify(this.config));
+    } catch (e) {
+    }
+    if (!skipCloudPush && typeof window !== "undefined" && window.supabaseSync) {
+      window.supabaseSync.pushStateKey("cbt_config", this.config);
     }
   }
-
   normalizeQuestionsList(questionsList) {
     if (!Array.isArray(questionsList)) return [];
-    return questionsList.map(q => {
+    return questionsList.map((q) => {
       if (!q || !Array.isArray(q.options)) return q;
-      const ansKeys = Array.isArray(q.correctAnswer)
-        ? q.correctAnswer.map(k => String(k || '').trim().toUpperCase())
-        : [String(q.correctAnswer || '').trim().toUpperCase()];
-      const cleanedOpts = q.options.filter(opt => {
+      const ansKeys = Array.isArray(q.correctAnswer) ? q.correctAnswer.map((k) => String(k || "").trim().toUpperCase()) : [String(q.correctAnswer || "").trim().toUpperCase()];
+      const cleanedOpts = q.options.filter((opt) => {
         if (!opt) return false;
-        const k = String(opt.key || '').trim().toUpperCase();
-        const t = String(opt.text || '').trim();
-        if (k === 'E' && t === '' && !ansKeys.includes('E')) return false;
+        const k = String(opt.key || "").trim().toUpperCase();
+        const t = String(opt.text || "").trim();
+        if (k === "E" && t === "" && !ansKeys.includes("E")) return false;
         return true;
       });
       return cleanedOpts.length === q.options.length ? q : { ...q, options: cleanedOpts };
     });
   }
-
   loadQuestions() {
     const isStaff = this.isPrivilegedStaffMode();
-    const saved = localStorage.getItem('cbt_questions');
+    let saved = null;
+    try {
+      saved = localStorage.getItem("cbt_questions");
+    } catch (e) {
+    }
     let sourceList = null;
-
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -751,109 +735,97 @@ class ExamEngine {
         console.error("Gagal load questions", e);
       }
     }
-
     if (!sourceList) {
       sourceList = this.normalizeQuestionsList(
-        typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : []
+        typeof DEFAULT_QUESTIONS !== "undefined" && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : []
       );
     }
-
-    sourceList.forEach(q => _stashQuestionKey(q));
-    if (!(typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured())) {
+    sourceList.forEach((q) => _stashQuestionKey(q));
+    if (!(typeof window !== "undefined" && window.supabaseSync && window.supabaseSync.isCloudConfigured())) {
       _hydrateOfflineFallbackKeys();
     }
-
     const orderedSource = this.sortQuestionsByOrder(
       this.ensureQuestionsSortOrder(sourceList, { preserveExisting: true })
     );
-
     if (isStaff) {
       this._persistQuestionsSafe(orderedSource);
       return orderedSource;
     }
-
-    const stripped = orderedSource.map(q => this.stripQuestionKeys(q));
+    const stripped = orderedSource.map((q) => this.stripQuestionKeys(q));
     this._persistQuestionsSafe(stripped);
     return stripped;
   }
-
   _compactQuestionsForLocalStorage(arr) {
-    const stripLargeDataUri = (val) => (typeof val === 'string' && val.startsWith('data:') && val.length > 1024 ? '' : val);
-    return (Array.isArray(arr) ? arr : []).map(q => {
-      if (!q || typeof q !== 'object') return q;
+    const stripLargeDataUri = (val) => typeof val === "string" && val.startsWith("data:") && val.length > 1024 ? "" : val;
+    return (Array.isArray(arr) ? arr : []).map((q) => {
+      if (!q || typeof q !== "object") return q;
       const copy = { ...q, _mediaInIdb: true };
       if (copy.image) copy.image = stripLargeDataUri(copy.image);
       if (copy.passageImage) copy.passageImage = stripLargeDataUri(copy.passageImage);
       if (Array.isArray(copy.options)) {
-        copy.options = copy.options.map(o => (o && o.image ? { ...o, image: stripLargeDataUri(o.image) } : o));
+        copy.options = copy.options.map((o) => o && o.image ? { ...o, image: stripLargeDataUri(o.image) } : o);
       }
       return copy;
     });
   }
-
-  _persistQuestionsSafe(list, prioritySubject = '') {
+  _persistQuestionsSafe(list, prioritySubject = "") {
     const arr = Array.isArray(list) ? list : [];
     const isStaff = this.isPrivilegedStaffMode();
-    const idbKey = isStaff ? 'cbt_questions_full' : 'cbt_questions_stripped';
-    const hasIdb = typeof indexedDB !== 'undefined';
+    const idbKey = isStaff ? "cbt_questions_full" : "cbt_questions_stripped";
+    const hasIdb = typeof indexedDB !== "undefined";
     if (hasIdb) {
       this._idbPersistPromise = _idbPutValue(idbKey, arr);
       if (!isStaff) {
-        _idbDeleteValue('cbt_questions_full');
+        _idbDeleteValue("cbt_questions_full");
       }
     }
-
     const freeDuplicatePendingCache = () => {
       try {
-        const rawPending = localStorage.getItem('cbt_pending_question_sync');
+        const rawPending = localStorage.getItem("cbt_pending_question_sync");
         if (!rawPending) return false;
         const parsed = JSON.parse(rawPending);
         const upKeys = parsed && parsed.upserts ? Object.keys(parsed.upserts) : [];
-        if (upKeys.length > 0 && !localStorage.getItem('cbt_pending_question_ids_v1')) {
-          localStorage.setItem('cbt_pending_question_ids_v1', JSON.stringify(upKeys));
+        if (upKeys.length > 0 && !localStorage.getItem("cbt_pending_question_ids_v1")) {
+          localStorage.setItem("cbt_pending_question_ids_v1", JSON.stringify(upKeys));
         }
         const dels = parsed && parsed.deletes ? parsed.deletes : {};
         if (Object.keys(dels).length > 0) {
-          localStorage.setItem('cbt_pending_question_sync', JSON.stringify({ upserts: {}, deletes: dels }));
+          localStorage.setItem("cbt_pending_question_sync", JSON.stringify({ upserts: {}, deletes: dels }));
         } else {
-          localStorage.removeItem('cbt_pending_question_sync');
+          localStorage.removeItem("cbt_pending_question_sync");
         }
         return true;
       } catch (e) {
         return false;
       }
     };
-
     try {
-      localStorage.setItem('cbt_questions', JSON.stringify(arr));
-      localStorage.removeItem('cbt_questions_in_idb');
+      localStorage.setItem("cbt_questions", JSON.stringify(arr));
+      localStorage.removeItem("cbt_questions_in_idb");
       this.lastQuestionsPersistOk = true;
       return true;
     } catch (e) {
       if (freeDuplicatePendingCache()) {
         try {
-          localStorage.setItem('cbt_questions', JSON.stringify(arr));
-          localStorage.removeItem('cbt_questions_in_idb');
+          localStorage.setItem("cbt_questions", JSON.stringify(arr));
+          localStorage.removeItem("cbt_questions_in_idb");
           this.lastQuestionsPersistOk = true;
           return true;
-        } catch (eRetry) {}
+        } catch (eRetry) {
+        }
       }
-
-      // Jika gambar/media soal menyebabkan total > 5MB di localStorage:
-      // 1) IndexedDB sudah menyimpan seluruh soal + gambar penuh
-      // 2) Simpan salinan teks ringkas di localStorage agar jumlah & isi soal langsung tersedia saat boot
       try {
         const compactAll = this._compactQuestionsForLocalStorage(arr);
-        localStorage.setItem('cbt_questions', JSON.stringify(compactAll));
-        if (hasIdb) localStorage.setItem('cbt_questions_in_idb', '1');
+        localStorage.setItem("cbt_questions", JSON.stringify(compactAll));
+        if (hasIdb) localStorage.setItem("cbt_questions_in_idb", "1");
         this.lastQuestionsPersistOk = true;
         return true;
-      } catch (eCompact) {}
-
+      } catch (eCompact) {
+      }
       try {
-        const cleanPri = String(prioritySubject || '').trim();
+        const cleanPri = String(prioritySubject || "").trim();
         if (cleanPri) {
-          const compactOthers = arr.map(q => {
+          const compactOthers = arr.map((q) => {
             if (!q || this.matchesSubject(q.subject, cleanPri)) return q;
             const slim = { ...q };
             delete slim.image;
@@ -863,24 +835,25 @@ class ExamEngine {
             return slim;
           });
           try {
-            localStorage.setItem('cbt_questions', JSON.stringify(compactOthers));
+            localStorage.setItem("cbt_questions", JSON.stringify(compactOthers));
             this.lastQuestionsPersistOk = true;
             return true;
           } catch (e2) {
-            const priOnly = arr.filter(q => q && this.matchesSubject(q.subject, cleanPri));
+            const priOnly = arr.filter((q) => q && this.matchesSubject(q.subject, cleanPri));
             if (priOnly.length > 0) {
-              localStorage.setItem('cbt_questions', JSON.stringify(priOnly));
+              localStorage.setItem("cbt_questions", JSON.stringify(priOnly));
               this.lastQuestionsPersistOk = true;
               return true;
             }
           }
         }
-      } catch (e3) {}
-
+      } catch (e3) {
+      }
       if (hasIdb) {
         try {
-          localStorage.setItem('cbt_questions_in_idb', '1');
-        } catch (eFlag) {}
+          localStorage.setItem("cbt_questions_in_idb", "1");
+        } catch (eFlag) {
+        }
         this.lastQuestionsPersistOk = true;
         return true;
       }
@@ -888,25 +861,26 @@ class ExamEngine {
       return false;
     }
   }
-
   async hydrateQuestionsFromIdb() {
-    if (typeof indexedDB === 'undefined') return false;
+    if (typeof indexedDB === "undefined") return false;
     try {
       const isStaff = this.isPrivilegedStaffMode();
-      const idbKey = isStaff ? 'cbt_questions_full' : 'cbt_questions_stripped';
+      const idbKey = isStaff ? "cbt_questions_full" : "cbt_questions_stripped";
       const idbRows = await _idbGetValue(idbKey);
       if (!Array.isArray(idbRows) || idbRows.length === 0) return false;
-
       const cur = Array.isArray(this.questions) ? this.questions : [];
-      const localHadMediaStripped = cur.some(q => q && q._mediaInIdb);
+      const localHadMediaStripped = cur.some((q) => q && q._mediaInIdb);
       const localInIdbMode = (() => {
-        try { return localStorage.getItem('cbt_questions_in_idb') === '1'; } catch (e) { return false; }
+        try {
+          return localStorage.getItem("cbt_questions_in_idb") === "1";
+        } catch (e) {
+          return false;
+        }
       })();
-
       if (localHadMediaStripped || localInIdbMode || idbRows.length > cur.length) {
         const normalized = this.normalizeQuestionsList(idbRows);
-        normalized.forEach(q => _stashQuestionKey(q));
-        this.questions = isStaff ? normalized : normalized.map(q => this.stripQuestionKeys(q));
+        normalized.forEach((q) => _stashQuestionKey(q));
+        this.questions = isStaff ? normalized : normalized.map((q) => this.stripQuestionKeys(q));
         return true;
       }
       return false;
@@ -914,74 +888,62 @@ class ExamEngine {
       return false;
     }
   }
-
   async readFullQuestionsFromIdb() {
-    if (typeof indexedDB === 'undefined') return [];
+    if (typeof indexedDB === "undefined") return [];
     try {
-      const full = await _idbGetValue('cbt_questions_full');
+      const full = await _idbGetValue("cbt_questions_full");
       if (Array.isArray(full) && full.length > 0) {
         return this.normalizeQuestionsList(full);
       }
-      const stripped = await _idbGetValue('cbt_questions_stripped');
+      const stripped = await _idbGetValue("cbt_questions_stripped");
       return Array.isArray(stripped) ? this.normalizeQuestionsList(stripped) : [];
     } catch (e) {
       return [];
     }
   }
-
   isDefaultQuestionsOnly(list = null) {
-    const arr = Array.isArray(list) ? list : (Array.isArray(this.questions) ? this.questions : []);
+    const arr = Array.isArray(list) ? list : Array.isArray(this.questions) ? this.questions : [];
     if (arr.length === 0) return true;
-    const defList = (typeof DEFAULT_QUESTIONS !== 'undefined' && Array.isArray(DEFAULT_QUESTIONS)) ? DEFAULT_QUESTIONS : [];
-    const defIds = new Set(defList.map(q => String(q && q.id)));
+    const defList = typeof DEFAULT_QUESTIONS !== "undefined" && Array.isArray(DEFAULT_QUESTIONS) ? DEFAULT_QUESTIONS : [];
+    const defIds = new Set(defList.map((q) => String(q && q.id)));
     if (arr.length > Math.max(defList.length, 45)) return false;
-    return arr.every(q => {
-      if (!q || typeof q !== 'object') return false;
-      const idStr = String(q.id || '');
+    return arr.every((q) => {
+      if (!q || typeof q !== "object") return false;
+      const idStr = String(q.id || "");
       if (defIds.has(idStr)) return true;
-      if (q.isTrial === true || q.isTrial === 'true') return true;
-      return /^\[Soal\s+(?:Simulasi|Uji Coba)/i.test(String(q.question || '').trim());
+      if (q.isTrial === true || q.isTrial === "true") return true;
+      return /^\[Soal\s+(?:Simulasi|Uji Coba)/i.test(String(q.question || "").trim());
     });
   }
-
   generateUniqueQuestionId(existingList = null) {
-    const list = Array.isArray(existingList)
-      ? existingList
-      : (Array.isArray(this.questions) ? this.questions : []);
-    const used = new Set(list.map(q => (q && q.id !== undefined && q.id !== null ? String(q.id) : '')));
-    let candidate = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    const list = Array.isArray(existingList) ? existingList : Array.isArray(this.questions) ? this.questions : [];
+    const used = new Set(list.map((q) => q && q.id !== void 0 && q.id !== null ? String(q.id) : ""));
+    let candidate = Date.now() * 1e3 + Math.floor(Math.random() * 1e3);
     while (used.has(String(candidate))) {
       candidate += 1;
     }
     return candidate;
   }
-
   _parseValidSortOrder(q) {
-    if (!q || typeof q !== 'object') return NaN;
+    if (!q || typeof q !== "object") return NaN;
     const raw = q.sortOrder;
-    if (raw === undefined || raw === null || String(raw).trim() === '') return NaN;
+    if (raw === void 0 || raw === null || String(raw).trim() === "") return NaN;
     const n = Math.floor(Number(raw));
-    return (Number.isFinite(n) && n >= 1) ? n : NaN;
+    return Number.isFinite(n) && n >= 1 ? n : NaN;
   }
-
   ensureQuestionsSortOrder(questionsList, options = {}) {
     const arr = Array.isArray(questionsList) ? questionsList : [];
     const preserveExisting = options.preserveExisting !== false;
     const resequence = Boolean(options.resequence);
-
     if (resequence) {
       return arr.map((q, idx) => {
-        if (!q || typeof q !== 'object') return q;
-        return this._parseValidSortOrder(q) === (idx + 1) && q.sortOrder === (idx + 1)
-          ? q
-          : { ...q, sortOrder: idx + 1 };
+        if (!q || typeof q !== "object") return q;
+        return this._parseValidSortOrder(q) === idx + 1 && q.sortOrder === idx + 1 ? q : { ...q, sortOrder: idx + 1 };
       });
     }
-
-    const usedOrders = new Set();
+    const usedOrders = /* @__PURE__ */ new Set();
     let maxOrder = 0;
-    const keepIndexSet = new Set();
-
+    const keepIndexSet = /* @__PURE__ */ new Set();
     if (preserveExisting) {
       arr.forEach((q, idx) => {
         const s = this._parseValidSortOrder(q);
@@ -992,12 +954,10 @@ class ExamEngine {
         }
       });
     }
-
-    if (preserveExisting && keepIndexSet.size === arr.filter(q => q && typeof q === 'object').length) {
-      // Pastikan nilai sortOrder tersimpan sebagai integer bersih
+    if (preserveExisting && keepIndexSet.size === arr.filter((q) => q && typeof q === "object").length) {
       let changed = false;
       const cleaned = arr.map((q) => {
-        if (!q || typeof q !== 'object') return q;
+        if (!q || typeof q !== "object") return q;
         const s = this._parseValidSortOrder(q);
         if (q.sortOrder !== s) {
           changed = true;
@@ -1007,11 +967,9 @@ class ExamEngine {
       });
       return changed ? cleaned : arr;
     }
-
-    // Tetapkan nomor urut otomatis (1, 2, 3...) secara berurutan bagi soal baru/lama yang belum bernomor atau terduplikasi
     let cursor = maxOrder;
     return arr.map((q, idx) => {
-      if (!q || typeof q !== 'object') return q;
+      if (!q || typeof q !== "object") return q;
       if (preserveExisting && keepIndexSet.has(idx)) {
         const s = this._parseValidSortOrder(q);
         return q.sortOrder === s ? q : { ...q, sortOrder: s };
@@ -1024,7 +982,6 @@ class ExamEngine {
       return { ...q, sortOrder: cursor };
     });
   }
-
   sortQuestionsByOrder(questionsList) {
     const arr = Array.isArray(questionsList) ? [...questionsList] : [];
     return arr.sort((a, b) => {
@@ -1037,24 +994,20 @@ class ExamEngine {
       const na = Number(a && a.id);
       const nb = Number(b && b.id);
       if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
-      return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+      return String(a && a.id || "").localeCompare(String(b && b.id || ""));
     });
   }
-
   bindImplicitPassagesInOrder(rawList = []) {
     const arr = Array.isArray(rawList) ? rawList : [];
     if (arr.length === 0) return { list: [], changedItems: [] };
-
-    const cloned = arr.map(item => (item && typeof item === 'object' ? { ...item } : item));
-    const changedIndices = new Set();
-
+    const cloned = arr.map((item) => item && typeof item === "object" ? { ...item } : item);
+    const changedIndices = /* @__PURE__ */ new Set();
     cloned.forEach((p, idx) => {
       if (!this.isPassageItem(p)) return;
-      const explicitGid = p.passageGroupId ? String(p.passageGroupId).trim() : '';
-
+      const explicitGid = p.passageGroupId ? String(p.passageGroupId).trim() : "";
       if (explicitGid) {
-        const existingChildren = cloned.filter((cand, cIdx) =>
-          cIdx !== idx && cand && !this.isPassageItem(cand) && String(cand.passageGroupId || '').trim() === explicitGid
+        const existingChildren = cloned.filter(
+          (cand, cIdx) => cIdx !== idx && cand && !this.isPassageItem(cand) && String(cand.passageGroupId || "").trim() === explicitGid
         );
         if (existingChildren.length > 0) {
           existingChildren.forEach((child, cOrderIdx) => {
@@ -1067,41 +1020,36 @@ class ExamEngine {
           return;
         }
       }
-
       const span = Math.max(1, parseInt(p.passageSpan || p.passageGroupSize, 10) || 5);
-      const pSub = String(p.subject || '').trim();
+      const pSub = String(p.subject || "").trim();
       const targetIndices = [];
-
       for (let j = idx + 1; j < cloned.length && targetIndices.length < span; j++) {
         const cand = cloned[j];
         if (!cand) continue;
         if (this.isPassageItem(cand)) break;
-        const candSub = String(cand.subject || '').trim();
+        const candSub = String(cand.subject || "").trim();
         if (pSub && candSub && !this.matchesSubject(candSub, pSub)) {
           if (targetIndices.length > 0) break;
           continue;
         }
-        const candGid = String(cand.passageGroupId || '').trim();
+        const candGid = String(cand.passageGroupId || "").trim();
         if (candGid && candGid !== explicitGid) {
           if (targetIndices.length > 0) break;
           continue;
         }
         targetIndices.push(j);
       }
-
       if (targetIndices.length > 0) {
         const gid = explicitGid || `WACANA-${p.id || idx}`;
-        const pTitle = String(p.passageTitle || '').trim();
-        const pText = String(p.passageText || p.question || '').trim();
-        const pImg = p.passageImage || p.image || '';
+        const pTitle = String(p.passageTitle || "").trim();
+        const pText = String(p.passageText || p.question || "").trim();
+        const pImg = p.passageImage || p.image || "";
         const pTbl = p.passageTable || p.tableData || null;
         const pChart = p.passageChart || p.chartData || null;
-
         if (p.passageGroupId !== gid) {
           p.passageGroupId = gid;
           changedIndices.add(idx);
         }
-
         targetIndices.forEach((tIdx, orderIdx) => {
           const target = cloned[tIdx];
           if (!target) return;
@@ -1117,25 +1065,23 @@ class ExamEngine {
         });
       }
     });
-
-    const changedItems = Array.from(changedIndices).map(i => cloned[i]).filter(Boolean);
+    const changedItems = Array.from(changedIndices).map((i) => cloned[i]).filter(Boolean);
     return { list: cloned, changedItems };
   }
-
   applyRemoteQuestions(remoteQuestions) {
     if (!Array.isArray(remoteQuestions)) return this.questions;
     const isStaff = this.isPrivilegedStaffMode();
     const prevLocal = isStaff && Array.isArray(this.questions) ? [...this.questions] : [];
     if (isStaff) {
-      prevLocal.forEach(q => _stashQuestionKey(q));
+      prevLocal.forEach((q) => _stashQuestionKey(q));
     }
     let nextList = remoteQuestions;
-    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === 'function') {
+    if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === "function") {
       nextList = window.supabaseSync.applyPendingQuestionOverlay(remoteQuestions);
     }
-    if (isStaff && typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.remapMissingQuestionKeys === 'function') {
+    if (isStaff && typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.remapMissingQuestionKeys === "function") {
       const donorPool = [...prevLocal, ...Array.from(_questionKeyVault.values())];
-      if (donorPool.length > 0 && nextList.some(q => q && !_questionHasKeyMaterial(q))) {
+      if (donorPool.length > 0 && nextList.some((q) => q && !_questionHasKeyMaterial(q))) {
         const remapped = window.supabaseSync.remapMissingQuestionKeys(nextList, donorPool);
         if (remapped && Array.isArray(remapped.list)) {
           nextList = remapped.list;
@@ -1149,156 +1095,86 @@ class ExamEngine {
     }
     return this.questions;
   }
-
   mergeSubjectQuestions(subject, subjectRows = []) {
-    const cleanSub = String(subject || '').trim();
+    const cleanSub = String(subject || "").trim();
     if (!cleanSub) {
       return this.applyRemoteQuestions(subjectRows);
     }
     let nextSubjectRows = Array.isArray(subjectRows) ? subjectRows : [];
-    if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === 'function') {
+    if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.applyPendingQuestionOverlay === "function") {
       const overlaid = window.supabaseSync.applyPendingQuestionOverlay(nextSubjectRows);
-      nextSubjectRows = overlaid.filter(q => q && this.matchesSubject(q.subject, cleanSub));
+      nextSubjectRows = overlaid.filter((q) => q && this.matchesSubject(q.subject, cleanSub));
     }
-
     const existing = Array.isArray(this.questions) ? this.questions : [];
-    const subIdSet = new Set(nextSubjectRows.map(q => q && q.id !== undefined && q.id !== null ? String(q.id) : ''));
-    const preserved = existing.filter(q => {
+    const subIdSet = new Set(nextSubjectRows.map((q) => q && q.id !== void 0 && q.id !== null ? String(q.id) : ""));
+    const preserved = existing.filter((q) => {
       if (!q) return false;
-      if (q.id !== undefined && q.id !== null && subIdSet.has(String(q.id))) return false;
+      if (q.id !== void 0 && q.id !== null && subIdSet.has(String(q.id))) return false;
       return !this.matchesSubject(q.subject, cleanSub);
     });
-
     const combined = this.sortQuestionsByOrder([...preserved, ...nextSubjectRows]);
     const normalized = this.ensureQuestionsSortOrder(this.normalizeQuestionsList(combined), { preserveExisting: true });
-    normalized.forEach(q => _stashQuestionKey(q));
-
+    normalized.forEach((q) => _stashQuestionKey(q));
     if (this.isPrivilegedStaffMode()) {
       this.questions = normalized;
       this._persistQuestionsSafe(this.questions, cleanSub);
     } else {
-      this.questions = normalized.map(q => this.stripQuestionKeys(q));
+      this.questions = normalized.map((q) => this.stripQuestionKeys(q));
       this._persistQuestionsSafe(this.questions, cleanSub);
     }
     return this.questions;
   }
-
   saveQuestions(newQuestions, skipCloudPush = false) {
     const normalized = this.sortQuestionsByOrder(
       this.ensureQuestionsSortOrder(this.normalizeQuestionsList(newQuestions), { preserveExisting: true })
     );
-    normalized.forEach(q => _stashQuestionKey(q));
-
+    normalized.forEach((q) => _stashQuestionKey(q));
     if (this.isPrivilegedStaffMode()) {
       this.questions = normalized;
       this._persistQuestionsSafe(this.questions);
-      if (!skipCloudPush && typeof window !== 'undefined' && window.supabaseSync) {
-        if (typeof window.supabaseSync.upsertQuestionRows === 'function') {
+      if (!skipCloudPush && typeof window !== "undefined" && window.supabaseSync) {
+        if (typeof window.supabaseSync.upsertQuestionRows === "function") {
           window.supabaseSync.upsertQuestionRows(this.questions, { skipMigrationCheck: true });
         } else {
-          window.supabaseSync.pushStateKey('cbt_questions', this.questions);
+          window.supabaseSync.pushStateKey("cbt_questions", this.questions);
         }
       }
       return;
     }
-
-    this.questions = normalized.map(q => this.stripQuestionKeys(q));
+    this.questions = normalized.map((q) => this.stripQuestionKeys(q));
     this._persistQuestionsSafe(this.questions);
   }
-
-  _canonicalSubjectGroup(rawSub) {
-    const clean = String(rawSub || '')
-      .trim()
-      .toLowerCase()
-      .replace(/&/g, ' dan ')
-      .replace(/[.,:/()\-]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!clean || clean === 'umum') return '';
-    if (
-      clean === 'paibp' ||
-      clean === 'pai' ||
-      clean === 'agama' ||
-      clean === 'agama islam' ||
-      /^pendidikan agama(\s+islam)?(\s+dan|\s+budi|\s*$)/.test(clean)
-    ) {
-      return 'paibp';
-    }
-    if (
-      clean === 'ppkn' ||
-      clean === 'pkn' ||
-      /^pendidikan pancasila(\s+dan)?(\s+kewarganegaraan)?$/.test(clean) ||
-      clean === 'pendidikan kewarganegaraan'
-    ) {
-      return 'ppkn';
-    }
-    if (
-      clean === 'pjok' ||
-      clean === 'penjas' ||
-      clean === 'penjasorkes' ||
-      clean.startsWith('pendidikan jasmani')
-    ) {
-      return 'pjok';
-    }
-    if (clean === 'ipa' || clean.includes('ilmu pengetahuan alam')) return 'ipa';
-    if (clean === 'ips' || clean.includes('ilmu pengetahuan sosial')) return 'ips';
-    if (
-      clean === 'bahasa indonesia' ||
-      clean === 'b indonesia' ||
-      clean === 'b indo' ||
-      clean === 'bindo' ||
-      clean === 'bin'
-    ) {
-      return 'bindo';
-    }
-    if (clean === 'bahasa inggris' || clean === 'b inggris' || clean === 'bing') return 'bing';
-    if (clean === 'bahasa jawa' || clean === 'b jawa' || clean === 'basa jawa') return 'bjawa';
-    if (clean === 'matematika' || clean === 'mtk') return 'mtk';
-    if (clean === 'informatika' || clean === 'tik') return 'informatika';
-    if (clean === 'seni budaya' || clean === 'sbk') return 'seni_budaya';
-    return '';
-  }
-
   matchesSubject(qSub, targetSub) {
-    const a = String(qSub || '').trim().toLowerCase();
-    const b = String(targetSub || '').trim().toLowerCase();
-    if (!a || !b || a === '-' || b === '-' || a === '—' || b === '—') return false;
+    const a = String(qSub || "").trim().toLowerCase();
+    const b = String(targetSub || "").trim().toLowerCase();
+    if (!a || !b || a === "-" || b === "-" || a === "\u2014" || b === "\u2014") return false;
     if (a === b) return true;
-    const grpA = this._canonicalSubjectGroup(a);
-    const grpB = this._canonicalSubjectGroup(b);
-    if (grpA && grpB && grpA === grpB) return true;
-    // Cocokkan akronim resmi dalam tanda kurung (mis. "Ilmu Pengetahuan Alam (IPA)" <-> "IPA")
-    const acronymA = (a.match(/\(([^)]+)\)/) || [])[1] || '';
-    const acronymB = (b.match(/\(([^)]+)\)/) || [])[1] || '';
+    const acronymA = (a.match(/\(([^)]+)\)/) || [])[1] || "";
+    const acronymB = (b.match(/\(([^)]+)\)/) || [])[1] || "";
     if (acronymA && acronymA.trim() === b) return true;
     if (acronymB && acronymB.trim() === a) return true;
-    // Cocokkan tanpa suffix dalam kurung, misal "IPS" <-> "Ilmu Pengetahuan Sosial (IPS)" hanya jika kata lengkap
-    const baseA = a.replace(/\s*\([^)]*\)/g, '').trim();
-    const baseB = b.replace(/\s*\([^)]*\)/g, '').trim();
+    const baseA = a.replace(/\s*\([^)]*\)/g, "").trim();
+    const baseB = b.replace(/\s*\([^)]*\)/g, "").trim();
     if (baseA && baseB && baseA === baseB) return true;
-    // Dukungan backward-compatibility untuk singkatan umum atau prefix terpisah batas kata (bukan sekadar substring acak)
-    const esc = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (b.length >= 4 && new RegExp(`(^|[\\s\\(/\\-])${esc(b)}($|[\\s\\)/\\-])`, 'i').test(a)) return true;
-    if (a.length >= 4 && new RegExp(`(^|[\\s\\(/\\-])${esc(a)}($|[\\s\\)/\\-])`, 'i').test(b)) return true;
+    const esc = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (b.length >= 4 && new RegExp(`(^|[\\s\\(/\\-])${esc(b)}($|[\\s\\)/\\-])`, "i").test(a)) return true;
+    if (a.length >= 4 && new RegExp(`(^|[\\s\\(/\\-])${esc(a)}($|[\\s\\)/\\-])`, "i").test(b)) return true;
     return false;
   }
-
   _replaceRomanPrefix(str) {
-    let s = String(str || '').trim().toUpperCase();
+    let s = String(str || "").trim().toUpperCase();
     const romanPrefixes = [
-      ['XII', '12'],
-      ['XI', '11'],
-      ['VIII', '8'],
-      ['VII', '7'],
-      ['VI', '6'],
-      ['IX', '9'],
-      ['IV', '4'],
-      ['X', '10']
+      ["XII", "12"],
+      ["XI", "11"],
+      ["VIII", "8"],
+      ["VII", "7"],
+      ["VI", "6"],
+      ["IX", "9"],
+      ["IV", "4"],
+      ["X", "10"]
     ];
     for (const [rom, dig] of romanPrefixes) {
-      const pattern = rom === 'X'
-        ? new RegExp(`^${rom}(?=$|[^A-Z])`, 'i')
-        : new RegExp(`^${rom}(?=$|[^A-Z]|[A-Z]{1,2}$)`, 'i');
+      const pattern = rom === "X" ? new RegExp(`^${rom}(?=$|[^A-Z])`, "i") : new RegExp(`^${rom}(?=$|[^A-Z]|[A-Z]{1,2}$)`, "i");
       const m = s.match(pattern);
       if (m) {
         s = dig + s.slice(rom.length);
@@ -1307,62 +1183,47 @@ class ExamEngine {
     }
     return s;
   }
-
   normalizeClassToken(rawToken) {
-    let s = String(rawToken || '').trim().toUpperCase();
-    s = s.replace(/\b(?:KELAS|TINGKAT|KLS)\b/gi, '').trim();
-    if (!s) return '';
+    let s = String(rawToken || "").trim().toUpperCase();
+    s = s.replace(/\b(?:KELAS|TINGKAT|KLS)\b/gi, "").trim();
+    if (!s) return "";
     s = this._replaceRomanPrefix(s);
-    s = s.replace(/[\s\-_]+/g, '');
+    s = s.replace(/[\s\-_]+/g, "");
     return this._replaceRomanPrefix(s);
   }
-
   _expandClassTokensList(rawClassStr) {
-    let clean = String(rawClassStr || '').trim().toUpperCase();
+    let clean = String(rawClassStr || "").trim().toUpperCase();
     if (!clean) return [];
-    clean = clean
-      .replace(/\bKELAS\b/gi, '')
-      .replace(/\bTINGKAT\b/gi, '')
-      .replace(/\s+(?:DAN|&)\s+/gi, ',')
-      .replace(/\s*(?:S\/D|SD|TO)\s*/gi, '-');
-
+    clean = clean.replace(/\bKELAS\b/gi, "").replace(/\bTINGKAT\b/gi, "").replace(/\s+(?:DAN|&)\s+/gi, ",").replace(/\s*(?:S\/D|SD|TO)\s*/gi, "-");
     const tokens = [];
-    clean.split(/[,;/]+/).forEach(rawPart => {
+    clean.split(/[,;/]+/).forEach((rawPart) => {
       let part = rawPart.trim();
       if (!part) return;
-      // Ubah romawi di tiap segmen rentang, misal "VII-IX" -> "7-9", "VII-a" -> "7-a"
-      part = part.split('-').map(seg => this._replaceRomanPrefix(seg.trim())).join('-');
-      const compactRange = part.replace(/\s+/g, '');
-
-      // Rentang angka seperti 7-8-9 atau 7-9
+      part = part.split("-").map((seg) => this._replaceRomanPrefix(seg.trim())).join("-");
+      const compactRange = part.replace(/\s+/g, "");
       if (/^\d+(?:-\d+)+$/.test(compactRange)) {
-        const nums = compactRange.split('-').map(n => parseInt(n, 10)).filter(Number.isFinite);
-        if (nums.length === 2 && nums[0] <= nums[1] && (nums[1] - nums[0]) <= 6) {
+        const nums = compactRange.split("-").map((n) => parseInt(n, 10)).filter(Number.isFinite);
+        if (nums.length === 2 && nums[0] <= nums[1] && nums[1] - nums[0] <= 6) {
           for (let n = nums[0]; n <= nums[1]; n++) tokens.push(String(n));
         } else {
-          nums.forEach(n => tokens.push(String(n)));
+          nums.forEach((n) => tokens.push(String(n)));
         }
         return;
       }
-
       const norm = this.normalizeClassToken(part);
       if (norm) tokens.push(norm);
     });
-
     return [...new Set(tokens)];
   }
-
   matchesClassLevel(qClass, targetClass) {
-    const qcRaw = String(qClass || '').trim().toUpperCase();
-    const tcRaw = String(targetClass || '').trim().toUpperCase();
-    if (!qcRaw || qcRaw === 'SEMUA' || qcRaw === 'SEMUA KELAS' || qcRaw === 'ALL' || qcRaw.includes('SEMUA')) return true;
-    if (!tcRaw || tcRaw === 'SEMUA' || tcRaw === 'SEMUA KELAS' || tcRaw === 'ALL' || tcRaw.includes('SEMUA')) return true;
-
+    const qcRaw = String(qClass || "").trim().toUpperCase();
+    const tcRaw = String(targetClass || "").trim().toUpperCase();
+    if (!qcRaw || qcRaw === "SEMUA" || qcRaw === "SEMUA KELAS" || qcRaw === "ALL" || qcRaw.includes("SEMUA")) return true;
+    if (!tcRaw || tcRaw === "SEMUA" || tcRaw === "SEMUA KELAS" || tcRaw === "ALL" || tcRaw.includes("SEMUA")) return true;
     const qTokens = this._expandClassTokensList(qcRaw);
     const tTokens = this._expandClassTokensList(tcRaw);
     if (qTokens.length === 0 || tTokens.length === 0) return true;
-
-    return qTokens.some(qc => tTokens.some(tc => {
+    return qTokens.some((qc) => tTokens.some((tc) => {
       if (qc === tc) return true;
       const qcGrade = (qc.match(/^(\d+)/) || [])[1];
       const tcGrade = (tc.match(/^(\d+)/) || [])[1];
@@ -1372,58 +1233,53 @@ class ExamEngine {
       return false;
     }));
   }
-
   normalizeQuestionCategory(category) {
-    const val = String(category || 'ALL').trim().toLowerCase();
-    if (val === 'trial' || val === 'simulasi' || val === 'simulation' || val === 'ujicoba' || val === 'uji_coba') return 'trial';
-    if (val === 'exam' || val === 'real' || val === 'asli') return 'exam';
-    return 'ALL';
+    const val = String(category || "ALL").trim().toLowerCase();
+    if (val === "trial" || val === "simulasi" || val === "simulation" || val === "ujicoba" || val === "uji_coba") return "trial";
+    if (val === "exam" || val === "real" || val === "asli") return "exam";
+    return "ALL";
   }
-
   isTrialQuestion(q) {
-    if (!q || typeof q !== 'object') return false;
-    if (q.isTrial === false || q.isTrial === 'false') return false;
-    if (q.isTrial === true || q.isTrial === 'true') return true;
-    return /^\[Soal\s+(?:Simulasi|Uji Coba)/i.test(String(q.question || '').trim());
+    if (!q || typeof q !== "object") return false;
+    if (q.isTrial === false || q.isTrial === "false") return false;
+    if (q.isTrial === true || q.isTrial === "true") return true;
+    return /^\[Soal\s+(?:Simulasi|Uji Coba)/i.test(String(q.question || "").trim());
   }
-
   isPassageItem(q) {
-    return Boolean(q && String(q.type || '').trim().toLowerCase() === 'passage');
+    return Boolean(q && String(q.type || "").trim().toLowerCase() === "passage");
   }
-
   isEmptyOptionsQuestion(q) {
-    if (!q || typeof q !== 'object') return false;
-    const type = String(q.type || 'single').trim().toLowerCase();
-    if (type !== 'single' && type !== 'multiple') return false;
+    if (!q || typeof q !== "object") return false;
+    const type = String(q.type || "single").trim().toLowerCase();
+    if (type !== "single" && type !== "multiple") return false;
     const rawOpts = Array.isArray(q.options) ? q.options : [];
-    const optTables = (q.optionTables && typeof q.optionTables === 'object') ? q.optionTables : {};
-    const hasAnyOptionContent = rawOpts.some(opt => {
+    const optTables = q.optionTables && typeof q.optionTables === "object" ? q.optionTables : {};
+    const hasAnyOptionContent = rawOpts.some((opt) => {
       if (!opt) return false;
-      const k = String(opt.key || '').trim().toUpperCase();
-      const hasTxt = String(opt.text || '').trim() !== '';
+      const k = String(opt.key || "").trim().toUpperCase();
+      const hasTxt = String(opt.text || "").trim() !== "";
       const hasTbl = Boolean(optTables[k] && Array.isArray(optTables[k].rows) && optTables[k].rows.length > 0);
       return hasTxt || hasTbl;
     });
-    const textContent = String(q.question || q.passageText || '').trim();
+    const textContent = String(q.question || q.passageText || "").trim();
     return !hasAnyOptionContent && textContent.length > 0;
   }
-
   groupPassageQuestionsOrder(list = []) {
     if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? list : [];
     const baseSorted = this.sortQuestionsByOrder(list);
-    const groupedBuckets = new Map();
-    baseSorted.forEach(q => {
-      const gid = q && q.passageGroupId ? String(q.passageGroupId).trim() : '';
+    const groupedBuckets = /* @__PURE__ */ new Map();
+    baseSorted.forEach((q) => {
+      const gid = q && q.passageGroupId ? String(q.passageGroupId).trim() : "";
       if (gid) {
         if (!groupedBuckets.has(gid)) groupedBuckets.set(gid, []);
         groupedBuckets.get(gid).push(q);
       }
     });
     if (groupedBuckets.size === 0) return baseSorted;
-    groupedBuckets.forEach(bucket => {
+    groupedBuckets.forEach((bucket) => {
       bucket.sort((a, b) => {
-        const oa = this.isPassageItem(a) ? -1 : (Number(a.passageOrder) || 0);
-        const ob = this.isPassageItem(b) ? -1 : (Number(b.passageOrder) || 0);
+        const oa = this.isPassageItem(a) ? -1 : Number(a.passageOrder) || 0;
+        const ob = this.isPassageItem(b) ? -1 : Number(b.passageOrder) || 0;
         if (oa !== ob) return oa - ob;
         const sa = Number(a && a.sortOrder);
         const sb = Number(b && b.sortOrder);
@@ -1431,10 +1287,10 @@ class ExamEngine {
         return 0;
       });
     });
-    const emitted = new Set();
+    const emitted = /* @__PURE__ */ new Set();
     const ordered = [];
-    baseSorted.forEach(q => {
-      const gid = q && q.passageGroupId ? String(q.passageGroupId).trim() : '';
+    baseSorted.forEach((q) => {
+      const gid = q && q.passageGroupId ? String(q.passageGroupId).trim() : "";
       if (!gid) {
         ordered.push(q);
       } else if (!emitted.has(gid)) {
@@ -1444,41 +1300,36 @@ class ExamEngine {
     });
     return ordered;
   }
-
   resolvePassagesIntoQuestions(rawList = [], options = {}) {
     const keepUnattachedPassages = Boolean(options && options.keepUnattachedPassages);
     const ordered = this.groupPassageQuestionsOrder(Array.isArray(rawList) ? rawList : []);
     if (ordered.length === 0) return [];
-
-    const cloned = ordered.map(item => (item && typeof item === 'object' ? { ...item } : item));
-    const attachedPassageIndices = new Set();
-
+    const cloned = ordered.map((item) => item && typeof item === "object" ? { ...item } : item);
+    const attachedPassageIndices = /* @__PURE__ */ new Set();
     cloned.forEach((p, idx) => {
       if (!this.isPassageItem(p)) return;
-      const pTitle = String(p.passageTitle || '').trim();
-      const pText = String(p.passageText || p.question || '').trim();
-      const pImg = p.passageImage || p.image || '';
+      const pTitle = String(p.passageTitle || "").trim();
+      const pText = String(p.passageText || p.question || "").trim();
+      const pImg = p.passageImage || p.image || "";
       const pTbl = p.passageTable || p.tableData || null;
       const pChart = p.passageChart || p.chartData || null;
-      const explicitGid = p.passageGroupId ? String(p.passageGroupId).trim() : '';
+      const explicitGid = p.passageGroupId ? String(p.passageGroupId).trim() : "";
       const gid = explicitGid || `WACANA-BLK-${p.id || idx}`;
       const span = Math.max(1, parseInt(p.passageSpan || p.passageGroupSize, 10) || 5);
-
       let targetIndices = [];
       if (explicitGid) {
         cloned.forEach((cand, cIdx) => {
-          if (cIdx !== idx && cand && !this.isPassageItem(cand) && String(cand.passageGroupId || '').trim() === explicitGid) {
+          if (cIdx !== idx && cand && !this.isPassageItem(cand) && String(cand.passageGroupId || "").trim() === explicitGid) {
             targetIndices.push(cIdx);
           }
         });
       }
-
       if (targetIndices.length === 0) {
         for (let j = idx + 1; j < cloned.length && targetIndices.length < span; j++) {
           const cand = cloned[j];
           if (!cand) continue;
           if (this.isPassageItem(cand)) break;
-          const candGid = String(cand.passageGroupId || '').trim();
+          const candGid = String(cand.passageGroupId || "").trim();
           if (candGid && candGid !== gid) {
             if (targetIndices.length > 0) break;
             continue;
@@ -1486,7 +1337,6 @@ class ExamEngine {
           targetIndices.push(j);
         }
       }
-
       if (targetIndices.length > 0) {
         attachedPassageIndices.add(idx);
         targetIndices.forEach((tIdx, orderIdx) => {
@@ -1503,113 +1353,95 @@ class ExamEngine {
         });
       }
     });
-
     return cloned.filter((item, idx) => {
       if (!item) return false;
       if (!this.isPassageItem(item)) return true;
       return keepUnattachedPassages && !attachedPassageIndices.has(idx);
     });
   }
-
   getQuestionsForExam(subjectOverride = null, classOverride = null, categoryOverride = null) {
-    const targetSubject = subjectOverride || (this.config && this.config.subject) || '';
-    const targetClass = classOverride || (this.student && this.student.class) || (this.config && this.config.targetClass) || 'Semua Kelas';
+    const targetSubject = subjectOverride || this.config && this.config.subject || "";
+    const targetClass = classOverride || this.student && this.student.class || this.config && this.config.targetClass || "Semua Kelas";
     const effectiveCategory = this.normalizeQuestionCategory(
-      categoryOverride !== null && categoryOverride !== undefined
-        ? categoryOverride
-        : ((this.activeExamConfig && this.activeExamConfig.questionCategory) || (this.config && this.config.questionCategory) || 'ALL')
+      categoryOverride !== null && categoryOverride !== void 0 ? categoryOverride : this.activeExamConfig && this.activeExamConfig.questionCategory || this.config && this.config.questionCategory || "ALL"
     );
-
     const matchesCategory = (q) => {
-      if (effectiveCategory === 'trial') return this.isTrialQuestion(q);
-      if (effectiveCategory === 'exam') return !this.isTrialQuestion(q);
+      if (effectiveCategory === "trial") return this.isTrialQuestion(q);
+      if (effectiveCategory === "exam") return !this.isTrialQuestion(q);
       return true;
     };
-
-    const matched = this.questions.filter(q => {
-      const qSub = String(q.subject || '').trim();
-      if (!qSub || qSub.toLowerCase() === 'umum') return false;
+    const matched = this.questions.filter((q) => {
+      const qSub = String(q.subject || "").trim();
+      if (!qSub || qSub.toLowerCase() === "umum") return false;
       if (!this.matchesSubject(qSub, targetSubject)) return false;
       if (!matchesCategory(q)) return false;
-      return this.matchesClassLevel(q.classLevel || 'Semua Kelas', targetClass);
+      return this.matchesClassLevel(q.classLevel || "Semua Kelas", targetClass);
     });
-
     const resolvedMatched = this.resolvePassagesIntoQuestions(matched, { keepUnattachedPassages: false });
     if (resolvedMatched.length > 0) {
       return { questions: resolvedMatched, isFallback: false, category: effectiveCategory };
     }
-
-    const subjectOnly = this.questions.filter(q => {
-      const qSub = String(q.subject || '').trim();
-      if (!qSub || qSub.toLowerCase() === 'umum') return false;
+    const subjectOnly = this.questions.filter((q) => {
+      const qSub = String(q.subject || "").trim();
+      if (!qSub || qSub.toLowerCase() === "umum") return false;
       if (!matchesCategory(q)) return false;
       return this.matchesSubject(qSub, targetSubject);
     });
-
     const resolvedSubjectOnly = this.resolvePassagesIntoQuestions(subjectOnly, { keepUnattachedPassages: false });
     if (resolvedSubjectOnly.length > 0) {
       return { questions: resolvedSubjectOnly, isFallback: false, category: effectiveCategory };
     }
-
-    if (effectiveCategory !== 'ALL') {
+    if (effectiveCategory !== "ALL") {
       return { questions: [], isFallback: true, emptyForCategory: true, category: effectiveCategory };
     }
-
-    const cleanTargetSub = String(targetSubject || '').trim().toLowerCase();
-    if (cleanTargetSub && cleanTargetSub !== 'umum') {
-      const umumOnly = this.questions.filter(q => String(q?.subject || '').trim().toLowerCase() === 'umum');
+    const cleanTargetSub = String(targetSubject || "").trim().toLowerCase();
+    if (cleanTargetSub && cleanTargetSub !== "umum") {
+      const umumOnly = this.questions.filter((q) => String((q == null ? void 0 : q.subject) || "").trim().toLowerCase() === "umum");
       if (umumOnly.length > 0) {
         return {
           questions: this.resolvePassagesIntoQuestions(umumOnly, { keepUnattachedPassages: false }),
           isFallback: true,
-          category: 'ALL'
+          category: "ALL"
         };
       }
-      return { questions: [], isFallback: true, category: 'ALL' };
+      return { questions: [], isFallback: true, category: "ALL" };
     }
-
     return {
       questions: this.resolvePassagesIntoQuestions([...this.questions], { keepUnattachedPassages: false }),
       isFallback: true,
-      category: 'ALL'
+      category: "ALL"
     };
   }
-
   getExamQuestions() {
     if (Array.isArray(this.activeQuestions) && this.activeQuestions.length > 0) {
       return this.activeQuestions;
     }
     const activeCfg = this.getActiveExamConfig();
-    return this.getQuestionsForExam(activeCfg.subject, activeCfg.targetClass, activeCfg.questionCategory || 'ALL').questions;
+    return this.getQuestionsForExam(activeCfg.subject, activeCfg.targetClass, activeCfg.questionCategory || "ALL").questions;
   }
-
   _validateAndNormalizeSessionData(data) {
+    var _a;
     if (!data || !data.isExamActive || !data.student || !data.student.nisn) return null;
     const now = Date.now();
     let tampered = false;
-    const durationSec = Number(data.durationSeconds || ((data.activeExamConfig?.durationMinutes || this.config.durationMinutes || 80) * 60));
-    const startedAtMs = Number(data.startedAtMs || Date.parse(data.startedAtIso || '') || now);
-    const deadlineMs = Number(data.deadlineEpochMs || (startedAtMs + durationSec * 1000));
+    const durationSec = Number(data.durationSeconds || (((_a = data.activeExamConfig) == null ? void 0 : _a.durationMinutes) || this.config.durationMinutes || 80) * 60);
+    const startedAtMs = Number(data.startedAtMs || Date.parse(data.startedAtIso || "") || now);
+    const deadlineMs = Number(data.deadlineEpochMs || startedAtMs + durationSec * 1e3);
     const lastTickMs = Number(data.lastTickEpochMs || now);
-
     const expectedSig = _computeSessionSig({
       ...data,
       startedAtMs,
       durationSeconds: durationSec,
       deadlineEpochMs: deadlineMs
     });
-
     if (!data.sessionSig || data.sessionSig !== expectedSig) {
       tampered = true;
     }
-
-    const wallRemaining = Math.max(0, Math.ceil((deadlineMs - now) / 1000));
+    const wallRemaining = Math.max(0, Math.ceil((deadlineMs - now) / 1e3));
     const storedRem = Math.max(0, Number(data.remainingSeconds || 0));
-
-    if (storedRem > wallRemaining + 5 || storedRem > durationSec || lastTickMs > now + 10000) {
+    if (storedRem > wallRemaining + 5 || storedRem > durationSec || lastTickMs > now + 1e4) {
       tampered = true;
     }
-
     const clampedRem = Math.min(storedRem, wallRemaining, durationSec);
     if (clampedRem > 0 || wallRemaining <= 0) {
       return {
@@ -1625,9 +1457,8 @@ class ExamEngine {
     }
     return null;
   }
-
   checkActiveSession() {
-    const session = localStorage.getItem('cbt_active_session');
+    const session = localStorage.getItem("cbt_active_session");
     if (session) {
       try {
         const data = JSON.parse(session);
@@ -1639,17 +1470,17 @@ class ExamEngine {
     }
     return null;
   }
-
   async recoverActiveSessionFromIdb() {
-    if (typeof indexedDB === 'undefined') return null;
+    if (typeof indexedDB === "undefined") return null;
     try {
-      const backup = await _idbGetValue('cbt_active_session_backup');
-      if (!backup || typeof backup !== 'object') return null;
+      const backup = await _idbGetValue("cbt_active_session_backup");
+      if (!backup || typeof backup !== "object") return null;
       const validated = this._validateAndNormalizeSessionData(backup);
       if (validated) {
         try {
-          localStorage.setItem('cbt_active_session', JSON.stringify(backup));
-        } catch (e) {}
+          localStorage.setItem("cbt_active_session", JSON.stringify(backup));
+        } catch (e) {
+        }
         return validated;
       }
       return null;
@@ -1657,18 +1488,15 @@ class ExamEngine {
       return null;
     }
   }
-
   rehydrateActiveQuestionsFromBank() {
     if (!this.isExamActive || !Array.isArray(this.activeQuestions) || this.activeQuestions.length === 0) return false;
     const bank = Array.isArray(this.questions) ? this.questions : [];
     if (bank.length === 0) return false;
-
-    const bankById = new Map(bank.filter(q => q && q.id !== undefined).map(q => [String(q.id), q]));
+    const bankById = new Map(bank.filter((q) => q && q.id !== void 0).map((q) => [String(q.id), q]));
     let changed = false;
     const isStaff = this.isPrivilegedStaffMode();
-
     const updated = this.activeQuestions.map((curQ) => {
-      if (!curQ || curQ.id === undefined) return curQ;
+      if (!curQ || curQ.id === void 0) return curQ;
       const fresh = bankById.get(String(curQ.id));
       if (!fresh) return curQ;
       const resolvedFresh = isStaff ? fresh : this.stripQuestionKeys(fresh);
@@ -1684,43 +1512,41 @@ class ExamEngine {
       }
       return merged;
     });
-
     if (changed) {
       this.activeQuestions = updated;
     }
     return changed;
   }
-
   async acquireScreenLock() {
-    document.body.classList.add('exam-locked');
+    document.body.classList.add("exam-locked");
     try {
-      if ('wakeLock' in navigator && !this.wakeLock) {
-        this.wakeLock = await navigator.wakeLock.request('screen');
+      if ("wakeLock" in navigator && !this.wakeLock) {
+        this.wakeLock = await navigator.wakeLock.request("screen");
       }
-    } catch (e) {}
+    } catch (e) {
+    }
   }
-
   releaseScreenLock() {
-    document.body.classList.remove('exam-locked');
+    document.body.classList.remove("exam-locked");
     try {
       if (this.wakeLock) {
-        this.wakeLock.release().catch(() => {});
+        this.wakeLock.release().catch(() => {
+        });
         this.wakeLock = null;
       }
-    } catch (e) {}
+    } catch (e) {
+    }
   }
-
   async syncLiveStudentProgress(force = false) {
-    if (this._isFinishing || !this.isExamActive || !this.student || typeof window === 'undefined' || !window.supabaseSync) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (this._isFinishing || !this.isExamActive || !this.student || typeof window === "undefined" || !window.supabaseSync) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
       this._needsProgressSync = true;
-      this.setConnectionState('offline', { reason: 'browser_offline' });
+      this.setConnectionState("offline", { reason: "browser_offline" });
       return;
     }
     const now = Date.now();
-    if (!force && now - this.lastHeartbeatAt < 4000) return;
+    if (!force && now - this.lastHeartbeatAt < 4e3) return;
     this.lastHeartbeatAt = now;
-
     const activeCfg = this.getActiveExamConfig();
     const summary = this.getAnswerSummary();
     try {
@@ -1728,9 +1554,9 @@ class ExamEngine {
         nisn: this.student.nisn,
         name: this.student.name,
         class: this.student.class,
-        examRoom: this.student.examRoom || '',
+        examRoom: this.student.examRoom || "",
         subject: activeCfg.subject,
-        status: 'in_progress',
+        status: "in_progress",
         attemptNumber: this.attemptNumber || 1,
         answeredCount: summary.answered + summary.doubt,
         totalQuestions: summary.total,
@@ -1740,25 +1566,23 @@ class ExamEngine {
         lastViolationAt: this.lastViolationAt || null,
         cheatLogs: this.cheatLogs || [],
         deviceId: this.getDeviceId(),
-        startedAt: this.startedAtIso || new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        startedAt: this.startedAtIso || (/* @__PURE__ */ new Date()).toISOString(),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
-
-      const isCloudCfg = typeof window.supabaseSync.isCloudConfigured === 'function' && window.supabaseSync.isCloudConfigured();
+      const isCloudCfg = typeof window.supabaseSync.isCloudConfigured === "function" && window.supabaseSync.isCloudConfigured();
       if (res && res.success && !(res.localOnly && isCloudCfg)) {
         this._needsProgressSync = false;
         this.lastSuccessfulSyncAt = Date.now();
-        this.setConnectionState('online', { synced: true });
-      } else if (res && (res.networkError || (res.localOnly && isCloudCfg) || !res.success)) {
+        this.setConnectionState("online", { synced: true });
+      } else if (res && (res.networkError || res.localOnly && isCloudCfg || !res.success)) {
         this._needsProgressSync = true;
-        this.setConnectionState('offline', { reason: res.message || 'network_error' });
+        this.setConnectionState("offline", { reason: res.message || "network_error" });
       }
     } catch (e) {
       this._needsProgressSync = true;
-      this.setConnectionState('offline', { reason: e && e.message ? e.message : 'network_error' });
+      this.setConnectionState("offline", { reason: e && e.message ? e.message : "network_error" });
     }
   }
-
   startExam(studentData, examOverride = null) {
     this._isFinishing = false;
     this._cheatLimitReached = false;
@@ -1767,8 +1591,8 @@ class ExamEngine {
     this._heartbeatIntervalSec = 15 + Math.floor(Math.random() * 5);
     this._heartbeatPhaseOffset = Math.floor(Math.random() * this._heartbeatIntervalSec);
     this.student = studentData;
-    this.activeExamConfig = examOverride ? { ...examOverride } : (studentData && studentData.examConfig ? { ...studentData.examConfig } : null);
-    this.attemptNumber = (studentData && parseInt(studentData.attemptNumber, 10)) || 1;
+    this.activeExamConfig = examOverride ? { ...examOverride } : studentData && studentData.examConfig ? { ...studentData.examConfig } : null;
+    this.attemptNumber = studentData && parseInt(studentData.attemptNumber, 10) || 1;
     this.startedAtMs = Date.now();
     this.startedAtIso = new Date(this.startedAtMs).toISOString();
     this.answers = {};
@@ -1778,55 +1602,42 @@ class ExamEngine {
     this.lastViolationReason = null;
     this.lastViolationAt = null;
     this.isExamActive = true;
-
     const activeCfg = this.getActiveExamConfig();
     this.durationSeconds = Math.max(60, (activeCfg.durationMinutes || 80) * 60);
-    this.deadlineEpochMs = this.startedAtMs + (this.durationSeconds * 1000);
+    this.deadlineEpochMs = this.startedAtMs + this.durationSeconds * 1e3;
     this.lastTickEpochMs = this.startedAtMs;
     this.remainingSeconds = this.durationSeconds;
-
-    const targetClass = (studentData && studentData.class) || activeCfg.targetClass || 'Semua Kelas';
-    const examQResult = this.getQuestionsForExam(activeCfg.subject, targetClass, activeCfg.questionCategory || 'ALL');
+    const targetClass = studentData && studentData.class || activeCfg.targetClass || "Semua Kelas";
+    const examQResult = this.getQuestionsForExam(activeCfg.subject, targetClass, activeCfg.questionCategory || "ALL");
     const selectedRaw = Array.isArray(examQResult.questions) ? examQResult.questions : [];
-    const authSubStart = this._resolveAuthoritativeSubject(activeCfg, selectedRaw);
-    if (authSubStart) {
-      if (!this.activeExamConfig) this.activeExamConfig = { ...activeCfg };
-      this.activeExamConfig.subject = authSubStart;
-      if (this.student && this.student.examConfig) {
-        this.student.examConfig.subject = authSubStart;
-      }
-    }
-    selectedRaw.forEach(q => _stashQuestionKey(q));
-    if (!(typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured())) {
+    selectedRaw.forEach((q) => _stashQuestionKey(q));
+    if (!(typeof window !== "undefined" && window.supabaseSync && window.supabaseSync.isCloudConfigured())) {
       _hydrateOfflineFallbackKeys();
     }
-
     if (!this.isPrivilegedStaffMode()) {
       _sealKvToSession(selectedRaw);
-      this.activeQuestions = selectedRaw.map(q => this.stripQuestionKeys(q));
+      this.activeQuestions = selectedRaw.map((q) => this.stripQuestionKeys(q));
       this.enterStudentPrivacyMode();
     } else {
       this.activeQuestions = selectedRaw;
     }
-
-    this.activeQuestions.forEach(q => {
-      const type = q.type || 'single';
-      if (type === 'multiple') {
+    this.activeQuestions.forEach((q) => {
+      const type = q.type || "single";
+      if (type === "multiple") {
         this.answers[q.id] = { answer: [], doubt: false };
-      } else if (type === 'true_false') {
+      } else if (type === "true_false") {
         this.answers[q.id] = { answer: {}, doubt: false };
       } else {
         this.answers[q.id] = { answer: null, doubt: false };
       }
     });
-
     this.acquireScreenLock();
     this.saveSession(true);
     this.syncLiveStudentProgress(true);
     this.startTimer();
   }
-
   resumeSession(sessionData) {
+    var _a;
     this._isFinishing = false;
     this._cheatLimitReached = false;
     this._lastScreenshotKeyAt = 0;
@@ -1835,74 +1646,54 @@ class ExamEngine {
     this._heartbeatPhaseOffset = Math.floor(Math.random() * this._heartbeatIntervalSec);
     _unsealKvFromSession();
     this.student = sessionData.student;
-    this.activeExamConfig = sessionData.activeExamConfig || (sessionData.student && sessionData.student.examConfig) || null;
-    this.attemptNumber = sessionData.attemptNumber || (sessionData.student && sessionData.student.attemptNumber) || 1;
-    this.startedAtIso = sessionData.startedAtIso || new Date().toISOString();
+    this.activeExamConfig = sessionData.activeExamConfig || sessionData.student && sessionData.student.examConfig || null;
+    this.attemptNumber = sessionData.attemptNumber || sessionData.student && sessionData.student.attemptNumber || 1;
+    this.startedAtIso = sessionData.startedAtIso || (/* @__PURE__ */ new Date()).toISOString();
     const activeCfg = this.getActiveExamConfig();
-    this.durationSeconds = Number(sessionData.durationSeconds || ((activeCfg.durationMinutes || 80) * 60));
+    this.durationSeconds = Number(sessionData.durationSeconds || (activeCfg.durationMinutes || 80) * 60);
     this.startedAtMs = Number(sessionData.startedAtMs || Date.parse(this.startedAtIso) || Date.now());
-    this.deadlineEpochMs = Number(sessionData.deadlineEpochMs || (this.startedAtMs + this.durationSeconds * 1000));
+    this.deadlineEpochMs = Number(sessionData.deadlineEpochMs || this.startedAtMs + this.durationSeconds * 1e3);
     this.lastTickEpochMs = Date.now();
     this.answers = sessionData.answers || {};
     this.currentQuestionIndex = sessionData.currentQuestionIndex || 0;
     this.cheatCount = Number(sessionData.cheatCount || 0);
     this.cheatLogs = Array.isArray(sessionData.cheatLogs) ? sessionData.cheatLogs : [];
-    this.remainingSeconds = Math.max(0, Number(sessionData.remainingSeconds ?? Math.ceil((this.deadlineEpochMs - Date.now()) / 1000)));
+    this.remainingSeconds = Math.max(0, Number((_a = sessionData.remainingSeconds) != null ? _a : Math.ceil((this.deadlineEpochMs - Date.now()) / 1e3)));
     this.isExamActive = true;
-
     let restoredList = [];
     if (Array.isArray(sessionData.activeQuestionIds) && sessionData.activeQuestionIds.length > 0) {
-      const freshPool = this.getQuestionsForExam(activeCfg.subject, this.student && this.student.class, activeCfg.questionCategory || 'ALL').questions;
-      const restored = sessionData.activeQuestionIds
-        .map(id => freshPool.find(q => q.id === id) || this.questions.find(q => q.id === id))
-        .filter(q => Boolean(q) && !this.isPassageItem(q));
-      restoredList = restored.length > 0
-        ? restored
-        : freshPool;
+      const freshPool = this.getQuestionsForExam(activeCfg.subject, this.student && this.student.class, activeCfg.questionCategory || "ALL").questions;
+      const restored = sessionData.activeQuestionIds.map((id) => freshPool.find((q) => q.id === id) || this.questions.find((q) => q.id === id)).filter((q) => Boolean(q) && !this.isPassageItem(q));
+      restoredList = restored.length > 0 ? restored : freshPool;
     } else {
-      restoredList = this.getQuestionsForExam(activeCfg.subject, this.student && this.student.class, activeCfg.questionCategory || 'ALL').questions;
+      restoredList = this.getQuestionsForExam(activeCfg.subject, this.student && this.student.class, activeCfg.questionCategory || "ALL").questions;
     }
-
-    const authSubResume = this._resolveAuthoritativeSubject(activeCfg, restoredList);
-    if (authSubResume) {
-      if (!this.activeExamConfig) this.activeExamConfig = { ...activeCfg };
-      this.activeExamConfig.subject = authSubResume;
-      if (this.student && this.student.examConfig) {
-        this.student.examConfig.subject = authSubResume;
-      }
-    }
-
     if (!this.isPrivilegedStaffMode()) {
-      this.activeQuestions = restoredList.map(q => this.stripQuestionKeys(q));
+      this.activeQuestions = restoredList.map((q) => this.stripQuestionKeys(q));
       this.enterStudentPrivacyMode();
     } else {
       this.activeQuestions = restoredList;
     }
-
     this.acquireScreenLock();
     this.saveSession(true);
     this.syncLiveStudentProgress(true);
-
     if (sessionData._tampered) {
       setTimeout(() => {
         if (this.isExamActive) {
-          this.recordViolation('Terdeteksi manipulasi waktu atau data sesi ujian di browser!');
+          this.recordViolation("Terdeteksi manipulasi waktu atau data sesi ujian di browser!");
         }
       }, 450);
     }
-
     if (sessionData._expired || this.remainingSeconds <= 0) {
       setTimeout(() => {
         if (this.isExamActive) {
-          this.finishExam('Waktu Ujian Habis! Sistem otomatis mengumpulkan lembar jawaban.');
+          this.finishExam("Waktu Ujian Habis! Sistem otomatis mengumpulkan lembar jawaban.");
         }
       }, 300);
       return;
     }
-
     this.startTimer();
   }
-
   saveSession(forceIdb = false) {
     if (!this.isExamActive) return;
     const now = Date.now();
@@ -1918,7 +1709,7 @@ class ExamEngine {
       deviceId: this.getDeviceId(),
       answers: this.answers,
       currentQuestionIndex: this.currentQuestionIndex,
-      activeQuestionIds: this.getExamQuestions().map(q => q.id),
+      activeQuestionIds: this.getExamQuestions().map((q) => q.id),
       remainingSeconds: this.remainingSeconds,
       cheatCount: this.cheatCount,
       cheatLogs: this.cheatLogs,
@@ -1927,31 +1718,29 @@ class ExamEngine {
     basePayload.sessionSig = _computeSessionSig(basePayload);
     const serialized = JSON.stringify(basePayload);
     try {
-      localStorage.setItem('cbt_active_session', serialized);
+      localStorage.setItem("cbt_active_session", serialized);
     } catch (e) {
-      const activeSub = (this.activeExamConfig && this.activeExamConfig.subject) || (this.config && this.config.subject) || '';
+      const activeSub = this.activeExamConfig && this.activeExamConfig.subject || this.config && this.config.subject || "";
       this._persistQuestionsSafe(this.questions, activeSub);
       try {
-        localStorage.setItem('cbt_active_session', serialized);
-      } catch (e2) {}
+        localStorage.setItem("cbt_active_session", serialized);
+      } catch (e2) {
+      }
     }
-
-    if (forceIdb || now - this._lastIdbSessionSaveAt >= 4000) {
+    if (forceIdb || now - this._lastIdbSessionSaveAt >= 4e3) {
       this._lastIdbSessionSaveAt = now;
-      _idbPutValue('cbt_active_session_backup', basePayload);
+      _idbPutValue("cbt_active_session_backup", basePayload);
     }
-
-    if (forceIdb && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('cbt-session-saved', {
+    if (forceIdb && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("cbt-session-saved", {
         detail: {
           savedAt: now,
           savedCount: this.getSavedAnswersCount(),
-          online: this.connectionState !== 'offline'
+          online: this.connectionState !== "offline"
         }
       }));
     }
   }
-
   clearSession() {
     this.isExamActive = false;
     this._needsProgressSync = false;
@@ -1960,14 +1749,16 @@ class ExamEngine {
     this.releaseScreenLock();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.timerInterval = null;
-    localStorage.removeItem('cbt_active_session');
-    _idbDeleteValue('cbt_active_session_backup');
+    try {
+      localStorage.removeItem("cbt_active_session");
+    } catch (e) {
+    }
+    _idbDeleteValue("cbt_active_session_backup");
     _clearKvSeal();
     if (!this.isPrivilegedStaffMode()) {
       _questionKeyVault.clear();
     }
   }
-
   startTimer() {
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.timerInterval = setInterval(() => {
@@ -1976,55 +1767,46 @@ class ExamEngine {
         this.timerInterval = null;
         return;
       }
-
       const now = Date.now();
-      const wallRem = this.deadlineEpochMs > 0
-        ? Math.max(0, Math.ceil((this.deadlineEpochMs - now) / 1000))
-        : Math.max(0, this.remainingSeconds - 1);
-
+      const wallRem = this.deadlineEpochMs > 0 ? Math.max(0, Math.ceil((this.deadlineEpochMs - now) / 1e3)) : Math.max(0, this.remainingSeconds - 1);
       const nextRem = Math.min(Math.max(0, this.remainingSeconds - 1), wallRem);
       this.remainingSeconds = nextRem;
       this.lastTickEpochMs = now;
-
       if (this.remainingSeconds > 0) {
         if (this.remainingSeconds % 5 === 0) {
           this.saveSession(false);
         }
         const hbInterval = this._heartbeatIntervalSec || 30;
         const hbOffset = this._heartbeatPhaseOffset || 0;
-        if ((this.remainingSeconds + hbOffset) % hbInterval === 0 || (this._needsProgressSync && this.remainingSeconds % 10 === 0 && (typeof navigator === 'undefined' || navigator.onLine !== false))) {
+        if ((this.remainingSeconds + hbOffset) % hbInterval === 0 || this._needsProgressSync && this.remainingSeconds % 10 === 0 && (typeof navigator === "undefined" || navigator.onLine !== false)) {
           this.syncLiveStudentProgress(true);
         }
-        window.dispatchEvent(new CustomEvent('cbt-timer-tick', {
+        window.dispatchEvent(new CustomEvent("cbt-timer-tick", {
           detail: { remainingSeconds: this.remainingSeconds }
         }));
       } else {
         clearInterval(this.timerInterval);
         this.timerInterval = null;
         this.saveSession();
-        this.finishExam('Waktu Ujian Habis! Sistem otomatis mengumpulkan lembar jawaban.');
+        this.finishExam("Waktu Ujian Habis! Sistem otomatis mengumpulkan lembar jawaban.");
       }
-    }, 1000);
+    }, 1e3);
   }
-
   formatTime(seconds) {
     const safeSec = Math.max(0, parseInt(seconds, 10) || 0);
     const hrs = Math.floor(safeSec / 3600);
-    const mins = Math.floor((safeSec % 3600) / 60);
+    const mins = Math.floor(safeSec % 3600 / 60);
     const secs = safeSec % 60;
-    const pad = (n) => String(n).padStart(2, '0');
+    const pad = (n) => String(n).padStart(2, "0");
     return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
   }
-
   getCurrentQuestion() {
     const activeQs = this.getExamQuestions();
     return activeQs[this.currentQuestionIndex];
   }
-
   selectSingleAnswer(optionKey) {
     const q = this.getCurrentQuestion();
     if (!q) return;
-
     if (!this.answers[q.id]) {
       this.answers[q.id] = { answer: null, doubt: false };
     }
@@ -2032,18 +1814,15 @@ class ExamEngine {
     this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
-
   toggleMultipleAnswer(optionKey) {
     const q = this.getCurrentQuestion();
     if (!q) return;
-
     if (!this.answers[q.id]) {
       this.answers[q.id] = { answer: [], doubt: false };
     }
     if (!Array.isArray(this.answers[q.id].answer)) {
       this.answers[q.id].answer = [];
     }
-
     const currentArr = this.answers[q.id].answer;
     const index = currentArr.indexOf(optionKey);
     if (index > -1) {
@@ -2055,27 +1834,22 @@ class ExamEngine {
     this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
-
   selectTrueFalseAnswer(statementId, value) {
     const q = this.getCurrentQuestion();
     if (!q) return;
-
     if (!this.answers[q.id]) {
       this.answers[q.id] = { answer: {}, doubt: false };
     }
-    if (typeof this.answers[q.id].answer !== 'object' || Array.isArray(this.answers[q.id].answer)) {
+    if (typeof this.answers[q.id].answer !== "object" || Array.isArray(this.answers[q.id].answer)) {
       this.answers[q.id].answer = {};
     }
-
     this.answers[q.id].answer[statementId] = value;
     this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
-
   toggleDoubt() {
     const q = this.getCurrentQuestion();
     if (!q) return;
-
     if (!this.answers[q.id]) {
       this.answers[q.id] = { answer: null, doubt: false };
     }
@@ -2083,7 +1857,6 @@ class ExamEngine {
     this.saveSession(true);
     this.syncLiveStudentProgress(false);
   }
-
   goToQuestion(index) {
     const activeQs = this.getExamQuestions();
     if (index >= 0 && index < activeQs.length) {
@@ -2091,7 +1864,6 @@ class ExamEngine {
       this.saveSession(true);
     }
   }
-
   nextQuestion() {
     const activeQs = this.getExamQuestions();
     if (this.currentQuestionIndex < activeQs.length - 1) {
@@ -2101,7 +1873,6 @@ class ExamEngine {
     }
     return false;
   }
-
   prevQuestion() {
     if (this.currentQuestionIndex > 0) {
       this.currentQuestionIndex--;
@@ -2110,34 +1881,29 @@ class ExamEngine {
     }
     return false;
   }
-
   isQuestionAnswered(q) {
     const ansData = this.answers[q.id];
-    if (!ansData || ansData.answer === null || ansData.answer === undefined) return false;
-
-    const type = q.type || 'single';
-    if (type === 'single') {
+    if (!ansData || ansData.answer === null || ansData.answer === void 0) return false;
+    const type = q.type || "single";
+    if (type === "single") {
       return ansData.answer !== null;
-    } else if (type === 'multiple') {
+    } else if (type === "multiple") {
       return Array.isArray(ansData.answer) && ansData.answer.length > 0;
-    } else if (type === 'true_false') {
+    } else if (type === "true_false") {
       const statements = q.statements || [];
       const given = ansData.answer || {};
-      return statements.length > 0 && statements.every(s => given[s.id] !== undefined);
+      return statements.length > 0 && statements.every((s) => given[s.id] !== void 0);
     }
     return false;
   }
-
   getAnswerSummary() {
     const activeQs = this.getExamQuestions();
     let answered = 0;
     let doubt = 0;
     let unanswered = 0;
-
-    activeQs.forEach(q => {
+    activeQs.forEach((q) => {
       const ans = this.answers[q.id];
       const hasAnswer = this.isQuestionAnswered(q);
-
       if (ans && ans.doubt) {
         doubt++;
       } else if (hasAnswer) {
@@ -2146,7 +1912,6 @@ class ExamEngine {
         unanswered++;
       }
     });
-
     return {
       total: activeQs.length,
       answered,
@@ -2154,30 +1919,28 @@ class ExamEngine {
       unanswered
     };
   }
-
   changeFontSize(direction) {
-    if (direction === 'increase' && this.fontScaleLevel < 2) {
+    if (direction === "increase" && this.fontScaleLevel < 2) {
       this.fontScaleLevel++;
-    } else if (direction === 'decrease' && this.fontScaleLevel > 0) {
+    } else if (direction === "decrease" && this.fontScaleLevel > 0) {
       this.fontScaleLevel--;
-    } else if (direction === 'reset') {
+    } else if (direction === "reset") {
       this.fontScaleLevel = 1;
     }
-    document.documentElement.style.setProperty('--font-scale', this.fontScales[this.fontScaleLevel]);
+    document.documentElement.style.setProperty("--font-scale", this.fontScales[this.fontScaleLevel]);
     return this.fontScaleLevel;
   }
-
   playAlarmSound() {
     try {
       if (!this.audioCtx) {
         this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       }
-      if (this.audioCtx.state === 'suspended') {
+      if (this.audioCtx.state === "suspended") {
         this.audioCtx.resume();
       }
       const osc = this.audioCtx.createOscillator();
       const gain = this.audioCtx.createGain();
-      osc.type = 'sawtooth';
+      osc.type = "sawtooth";
       osc.frequency.setValueAtTime(880, this.audioCtx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(440, this.audioCtx.currentTime + 0.3);
       gain.gain.setValueAtTime(0.3, this.audioCtx.currentTime);
@@ -2186,57 +1949,45 @@ class ExamEngine {
       gain.connect(this.audioCtx.destination);
       osc.start();
       osc.stop(this.audioCtx.currentTime + 0.3);
-    } catch (e) {}
+    } catch (e) {
+    }
   }
-
   triggerPrivacyShield(reason) {
     if (!this.isExamActive) return;
-    window.dispatchEvent(new CustomEvent('cbt-privacy-shield', {
-      detail: { reason: reason || 'Layar dikunci untuk mencegah tangkapan layar atau perpindahan aplikasi.' }
+    window.dispatchEvent(new CustomEvent("cbt-privacy-shield", {
+      detail: { reason: reason || "Layar dikunci untuk mencegah tangkapan layar atau perpindahan aplikasi." }
     }));
   }
-
   initSecurity() {
-    document.addEventListener('contextmenu', (e) => {
+    document.addEventListener("contextmenu", (e) => {
       if (this.isExamActive) e.preventDefault();
     });
-
-    ['copy', 'cut', 'paste', 'dragstart'].forEach((evt) => {
+    ["copy", "cut", "paste", "dragstart"].forEach((evt) => {
       document.addEventListener(evt, (e) => {
         if (this.isExamActive) e.preventDefault();
       });
     });
-
     const isPrintScreenKey = (e) => {
       if (!e) return false;
-      return (
-        e.key === 'PrintScreen' ||
-        e.code === 'PrintScreen' ||
-        e.key === 'Snapshot' ||
-        e.key === 'Print' ||
-        e.keyCode === 44
-      );
+      return e.key === "PrintScreen" || e.code === "PrintScreen" || e.key === "Snapshot" || e.key === "Print" || e.keyCode === 44;
     };
-
     const isCoarseTouchDevice = () => {
       try {
-        return (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
-          (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024);
+        return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches || typeof navigator !== "undefined" && (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024;
       } catch (e) {
         return false;
       }
     };
-
     const triggerScreenshotOrFocusViolation = (shieldReason, violationReason, category) => {
       if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
       const now = Date.now();
-      if (category === 'keyboard') {
-        if (now - this._lastScreenshotKeyAt < 1000) {
+      if (category === "keyboard") {
+        if (now - this._lastScreenshotKeyAt < 1e3) {
           this.triggerPrivacyShield(shieldReason);
           return;
         }
         this._lastScreenshotKeyAt = now;
-      } else if (category === 'focus') {
+      } else if (category === "focus") {
         if (now - this._lastFocusViolationAt < 1200) {
           this.triggerPrivacyShield(shieldReason);
           return;
@@ -2246,72 +1997,54 @@ class ExamEngine {
       this.triggerPrivacyShield(shieldReason);
       this.recordViolation(violationReason);
     };
-
     const clearClipboardSilently = () => {
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText('').catch(() => {});
+          navigator.clipboard.writeText("").catch(() => {
+          });
         }
-      } catch (err) {}
+      } catch (err) {
+      }
     };
-
     const handleBlockedKeys = (e) => {
       if (!this.isExamActive) return;
-
       const isPrintScreen = isPrintScreenKey(e);
-      const isOsScreenshot =
-        (e.metaKey && e.shiftKey && ['S', 's', '3', '4', '5', '6'].includes(e.key)) ||
-        (e.ctrlKey && e.shiftKey && (e.key === 'S' || e.key === 's')) ||
-        (e.ctrlKey && (e.key === 'p' || e.key === 'P')) ||
-        (e.metaKey && (e.key === 'p' || e.key === 'P'));
-
+      const isOsScreenshot = e.metaKey && e.shiftKey && ["S", "s", "3", "4", "5", "6"].includes(e.key) || e.ctrlKey && e.shiftKey && (e.key === "S" || e.key === "s") || e.ctrlKey && (e.key === "p" || e.key === "P") || e.metaKey && (e.key === "p" || e.key === "P");
       if (isPrintScreen || isOsScreenshot) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof e.preventDefault === "function") e.preventDefault();
         clearClipboardSilently();
         triggerScreenshotOrFocusViolation(
-          'Tangkapan layar / pencetakan layar diblokir selama ujian berlangsung!',
-          isPrintScreen
-            ? 'Terdeteksi menekan tombol PrintScreen (percobaan tangkapan layar)!'
-            : 'Terdeteksi shortcut tangkapan layar / cetak layar!',
-          'keyboard'
+          "Tangkapan layar / pencetakan layar diblokir selama ujian berlangsung!",
+          isPrintScreen ? "Terdeteksi menekan tombol PrintScreen (percobaan tangkapan layar)!" : "Terdeteksi shortcut tangkapan layar / cetak layar!",
+          "keyboard"
         );
         return;
       }
-
-      if (
-        e.key === 'F12' ||
-        (e.ctrlKey && e.shiftKey && ['I', 'i', 'J', 'j', 'C', 'c'].includes(e.key)) ||
-        (e.metaKey && e.altKey && ['I', 'i', 'J', 'j', 'C', 'c'].includes(e.key)) ||
-        ((e.ctrlKey || e.metaKey) && ['u', 'U', 's', 'S'].includes(e.key))
-      ) {
+      if (e.key === "F12" || e.ctrlKey && e.shiftKey && ["I", "i", "J", "j", "C", "c"].includes(e.key) || e.metaKey && e.altKey && ["I", "i", "J", "j", "C", "c"].includes(e.key) || (e.ctrlKey || e.metaKey) && ["u", "U", "s", "S"].includes(e.key)) {
         e.preventDefault();
-        this.recordViolation('Mencoba membuka inspect element / devtools');
+        this.recordViolation("Mencoba membuka inspect element / devtools");
         return;
       }
-
-      if ((e.ctrlKey || e.metaKey) && ['a', 'A', 'c', 'C', 'v', 'V', 'x', 'X'].includes(e.key)) {
+      if ((e.ctrlKey || e.metaKey) && ["a", "A", "c", "C", "v", "V", "x", "X"].includes(e.key)) {
         e.preventDefault();
       }
     };
-
-    document.addEventListener('keydown', handleBlockedKeys);
-    document.addEventListener('keyup', (e) => {
+    document.addEventListener("keydown", handleBlockedKeys);
+    document.addEventListener("keyup", (e) => {
       if (!this.isExamActive) return;
       if (isPrintScreenKey(e)) {
         handleBlockedKeys(e);
       }
     });
-
-    window.addEventListener('beforeprint', () => {
+    window.addEventListener("beforeprint", () => {
       if (this.isExamActive) {
         triggerScreenshotOrFocusViolation(
-          'Pencetakan halaman diblokir selama ujian berlangsung!',
-          'Terdeteksi percobaan mencetak halaman soal!',
-          'keyboard'
+          "Pencetakan halaman diblokir selama ujian berlangsung!",
+          "Terdeteksi percobaan mencetak halaman soal!",
+          "keyboard"
         );
       }
     });
-
     let pendingBlurTimer = null;
     const cancelPendingBlurCheck = () => {
       if (pendingBlurTimer) {
@@ -2319,100 +2052,89 @@ class ExamEngine {
         pendingBlurTimer = null;
       }
     };
-
-    document.addEventListener('visibilitychange', () => {
-      if (this.isExamActive && (document.visibilityState === 'hidden' || document.hidden)) {
+    document.addEventListener("visibilitychange", () => {
+      if (this.isExamActive && (document.visibilityState === "hidden" || document.hidden)) {
         cancelPendingBlurCheck();
         triggerScreenshotOrFocusViolation(
-          'Layar soal disembunyikan karena visibilitas halaman berubah atau Anda meninggalkan layar ujian.',
-          'Terdeteksi perubahan visibilityState (hidden) / berpindah tab / meminimalkan browser!',
-          'focus'
+          "Layar soal disembunyikan karena visibilitas halaman berubah atau Anda meninggalkan layar ujian.",
+          "Terdeteksi perubahan visibilityState (hidden) / berpindah tab / meminimalkan browser!",
+          "focus"
         );
-      } else if (this.isExamActive && document.visibilityState === 'visible' && !document.hidden) {
+      } else if (this.isExamActive && document.visibilityState === "visible" && !document.hidden) {
         cancelPendingBlurCheck();
         this.acquireScreenLock();
       }
     });
-
-    window.addEventListener('focus', cancelPendingBlurCheck);
-
-    window.addEventListener('blur', () => {
+    window.addEventListener("focus", cancelPendingBlurCheck);
+    window.addEventListener("blur", () => {
       if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
       cancelPendingBlurCheck();
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (document.hidden || document.visibilityState === "hidden") {
         triggerScreenshotOrFocusViolation(
-          'Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.',
-          'Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!',
-          'focus'
+          "Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.",
+          "Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!",
+          "focus"
         );
         return;
       }
-      // Tunda singkat 450ms agar keyboard HP / dialog sistem sesaat tidak memicu pelanggaran palsu
       pendingBlurTimer = setTimeout(() => {
         pendingBlurTimer = null;
         if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
-        const stillUnfocused = document.hidden || document.visibilityState === 'hidden' || (typeof document.hasFocus === 'function' && !document.hasFocus());
+        const stillUnfocused = document.hidden || document.visibilityState === "hidden" || typeof document.hasFocus === "function" && !document.hasFocus();
         if (stillUnfocused) {
           triggerScreenshotOrFocusViolation(
-            'Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.',
-            'Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!',
-            'focus'
+            "Layar soal dikunci sementara karena fokus layar berpindah / percobaan tangkapan layar.",
+            "Terdeteksi kehilangan fokus layar (blur) / percobaan tangkapan layar!",
+            "focus"
           );
         }
       }, 450);
     });
-
-    window.addEventListener('pagehide', () => {
+    window.addEventListener("pagehide", () => {
       if (this.isExamActive) {
         cancelPendingBlurCheck();
         this.saveSession(true);
         this.syncLiveStudentProgress(true);
         triggerScreenshotOrFocusViolation(
-          'Layar soal dikunci karena halaman ujian ditinggalkan.',
-          'Terdeteksi meninggalkan halaman ujian (pagehide)!',
-          'focus'
+          "Layar soal dikunci karena halaman ujian ditinggalkan.",
+          "Terdeteksi meninggalkan halaman ujian (pagehide)!",
+          "focus"
         );
       }
     });
-
-    document.addEventListener('fullscreenchange', () => {
+    document.addEventListener("fullscreenchange", () => {
       if (this.isExamActive && !document.fullscreenElement) {
         if (isCoarseTouchDevice()) {
-          this.triggerPrivacyShield('Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).');
+          this.triggerPrivacyShield("Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).");
         } else {
           triggerScreenshotOrFocusViolation(
-            'Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).',
-            'Keluar dari mode Layar Penuh (Fullscreen)!',
-            'focus'
+            "Ujian wajib berjalan dalam mode Layar Penuh (Fullscreen).",
+            "Keluar dari mode Layar Penuh (Fullscreen)!",
+            "focus"
           );
         }
       }
     });
   }
-
   recordViolation(reason) {
     if (!this.isExamActive || this._isFinishing || this._cheatLimitReached) return;
-
-    const maxViolations = Math.max(1, Number((this.config && this.config.maxCheatViolations) || 3));
+    const maxViolations = Math.max(1, Number(this.config && this.config.maxCheatViolations || 3));
     this.cheatCount++;
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString('id-ID');
+    const now = /* @__PURE__ */ new Date();
+    const timeStr = now.toLocaleTimeString("id-ID");
     this.lastViolationReason = reason;
     this.lastViolationAt = now.toISOString();
     this.cheatLogs.push({ time: timeStr, reason });
     this.saveSession();
-
     this.playAlarmSound();
     this.syncLiveStudentProgress(true);
-
-    window.dispatchEvent(new CustomEvent('cbt-cheat-warning', {
+    window.dispatchEvent(new CustomEvent("cbt-cheat-warning", {
       detail: {
         count: this.cheatCount,
         max: maxViolations,
-        reason: reason
+        reason
       }
     }));
-
     if (this.cheatCount >= maxViolations) {
       this._cheatLimitReached = true;
       setTimeout(() => {
@@ -2422,13 +2144,10 @@ class ExamEngine {
       }, 1200);
     }
   }
-
   _buildRedactedReceipt(record) {
-    const hasScore = record && record.finalScore !== undefined && record.finalScore !== null;
-    const isRem = typeof record?.isRemedial === 'boolean'
-      ? record.isRemedial
-      : (hasScore ? Number(record.finalScore) < 75 : null);
-    const remStatus = record?.remedialStatus || (isRem === null ? null : (isRem ? 'Remedial' : 'Tidak Remedial'));
+    const hasScore = record && record.finalScore !== void 0 && record.finalScore !== null;
+    const isRem = typeof (record == null ? void 0 : record.isRemedial) === "boolean" ? record.isRemedial : hasScore ? Number(record.finalScore) < 75 : null;
+    const remStatus = (record == null ? void 0 : record.remedialStatus) || (isRem === null ? null : isRem ? "Remedial" : "Tidak Remedial");
     return {
       id: record.id,
       student: record.student,
@@ -2443,80 +2162,70 @@ class ExamEngine {
       remedialStatus: remStatus
     };
   }
-
   _saveStudentReceiptLocal(receiptOrRecord, isStaff) {
     try {
-      const allResults = (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.getCachedCloudResults === 'function')
-        ? window.supabaseSync.getCachedCloudResults()
-        : JSON.parse(localStorage.getItem('cbt_exam_results') || '[]');
+      const allResults = JSON.parse(localStorage.getItem("cbt_exam_results") || "[]");
       const list = Array.isArray(allResults) ? allResults : [];
       const toStore = isStaff ? receiptOrRecord : this._buildRedactedReceipt(receiptOrRecord);
-      const filtered = list.filter(r => r && String(r.id) !== String(toStore.id));
+      const filtered = list.filter((r) => r && String(r.id) !== String(toStore.id));
       filtered.unshift(toStore);
-      if (isStaff && typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.setCachedCloudResults === 'function') {
-        window.supabaseSync.setCachedCloudResults(filtered);
-      } else {
-        localStorage.setItem('cbt_exam_results', JSON.stringify(filtered));
-      }
-    } catch (e) {}
+      localStorage.setItem("cbt_exam_results", JSON.stringify(filtered));
+    } catch (e) {
+    }
   }
-
   _resolveKeyForQuestion(q) {
-    const kv = q && q.id !== undefined && q.id !== null ? _questionKeyVault.get(String(q.id)) : null;
+    const kv = q && q.id !== void 0 && q.id !== null ? _questionKeyVault.get(String(q.id)) : null;
     if (!kv) return q;
     const merged = { ...q };
-    if (merged.correctAnswer === undefined && kv.correctAnswer !== undefined) {
+    if (merged.correctAnswer === void 0 && kv.correctAnswer !== void 0) {
       merged.correctAnswer = kv.correctAnswer;
     }
     if (Array.isArray(merged.statements) && Array.isArray(kv.statements)) {
-      const stmtMap = new Map(kv.statements.map(s => [String(s.id), s.correct]));
-      merged.statements = merged.statements.map(s => ({
+      const stmtMap = new Map(kv.statements.map((s) => [String(s.id), s.correct]));
+      merged.statements = merged.statements.map((s) => ({
         ...s,
-        correct: s.correct !== undefined ? s.correct : stmtMap.get(String(s.id))
+        correct: s.correct !== void 0 ? s.correct : stmtMap.get(String(s.id))
       }));
     }
     return merged;
   }
-
   _hasAnyKeyMaterialForQuestions(questionsList = []) {
     if (!Array.isArray(questionsList) || questionsList.length === 0) return false;
-    return questionsList.some(q => {
+    return questionsList.some((q) => {
       if (!q) return false;
       const resolved = this._resolveKeyForQuestion(q);
       return _questionHasKeyMaterial(resolved);
     });
   }
-
   getPendingSubmissions() {
     try {
-      const raw = JSON.parse(localStorage.getItem(_CBT_PENDING_SUBMISSIONS_KEY) || '[]');
-      return Array.isArray(raw) ? raw.filter(item => item && item.payload && item.payload.id) : [];
+      const raw = JSON.parse(localStorage.getItem(_CBT_PENDING_SUBMISSIONS_KEY) || "[]");
+      return Array.isArray(raw) ? raw.filter((item) => item && item.payload && item.payload.id) : [];
     } catch (e) {
       return [];
     }
   }
-
   savePendingSubmissions(list) {
     try {
       const clean = Array.isArray(list) ? list : [];
       if (clean.length === 0) {
         localStorage.removeItem(_CBT_PENDING_SUBMISSIONS_KEY);
-        _idbDeleteValue('cbt_pending_submissions_backup');
+        _idbDeleteValue("cbt_pending_submissions_backup");
       } else {
         localStorage.setItem(_CBT_PENDING_SUBMISSIONS_KEY, JSON.stringify(clean));
-        _idbPutValue('cbt_pending_submissions_backup', clean);
+        _idbPutValue("cbt_pending_submissions_backup", clean);
       }
-    } catch (e) {}
+    } catch (e) {
+    }
   }
-
   async hydratePendingSubmissionsFromIdb() {
-    if (typeof indexedDB === 'undefined') return;
+    if (typeof indexedDB === "undefined") return;
     try {
-      const idbList = await _idbGetValue('cbt_pending_submissions_backup');
+      const idbList = await _idbGetValue("cbt_pending_submissions_backup");
       if (!Array.isArray(idbList) || idbList.length === 0) return;
       const localList = this.getPendingSubmissions();
-      const map = new Map();
-      [...idbList, ...localList].forEach(item => {
+      const map = /* @__PURE__ */ new Map();
+      [...idbList, ...localList].forEach((item) => {
         if (item && item.payload && item.payload.id) {
           map.set(String(item.payload.id), item);
         }
@@ -2525,61 +2234,60 @@ class ExamEngine {
       if (merged.length > localList.length) {
         this.savePendingSubmissions(merged);
       }
-      if (merged.length > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-        setTimeout(() => { this.flushPendingSubmissions(); }, 1000);
+      if (merged.length > 0 && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+        setTimeout(() => {
+          this.flushPendingSubmissions();
+        }, 1e3);
       }
-    } catch (e) {}
+    } catch (e) {
+    }
   }
-
   startPendingSyncWorker() {
-    if (typeof window === 'undefined' || this._pendingSyncTimer) return;
+    if (typeof window === "undefined" || this._pendingSyncTimer) return;
     this._pendingSyncTimer = setInterval(() => {
       try {
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
         if (this.getPendingSubmissions().length > 0) {
           this.flushPendingSubmissions();
         }
-      } catch (e) {}
-    }, 12000);
+      } catch (e) {
+      }
+    }, 12e3);
   }
-
   enqueuePendingSubmission(payload, receiptMeta = {}) {
     if (!payload || !payload.id) return;
-    const list = this.getPendingSubmissions().filter(item => String(item.payload.id) !== String(payload.id));
+    const list = this.getPendingSubmissions().filter((item) => String(item.payload.id) !== String(payload.id));
     list.push({
       id: String(payload.id),
-      queuedAt: new Date().toISOString(),
+      queuedAt: (/* @__PURE__ */ new Date()).toISOString(),
       receiptMeta,
       payload
     });
     this.savePendingSubmissions(list);
   }
-
   async flushPendingSubmissions() {
     if (this._flushPendingPromise) return this._flushPendingPromise;
-    if (typeof window === 'undefined' || !window.supabaseSync || !window.supabaseSync.isCloudConfigured()) {
+    if (typeof window === "undefined" || !window.supabaseSync || !window.supabaseSync.isCloudConfigured()) {
       return { flushed: 0, remaining: this.getPendingSubmissions().length };
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
       return { flushed: 0, remaining: this.getPendingSubmissions().length };
     }
-
     const queue = this.getPendingSubmissions();
     if (queue.length === 0) return { flushed: 0, remaining: 0 };
-
     this._flushPendingPromise = (async () => {
+      var _a;
       let flushed = 0;
       const stillPending = [];
       const syncedReceipts = [];
       const isStaff = this.isPrivilegedStaffMode();
-
       for (const entry of queue) {
         if (!entry || !entry.payload) continue;
         try {
           const rpcRes = await window.supabaseSync.gradeAndSubmitExamRpc(entry.payload);
           if (rpcRes && rpcRes.success && rpcRes.receipt) {
             flushed++;
-            const isRem = typeof rpcRes.receipt.isRemedial === 'boolean' ? rpcRes.receipt.isRemedial : null;
+            const isRem = typeof rpcRes.receipt.isRemedial === "boolean" ? rpcRes.receipt.isRemedial : null;
             const receipt = {
               id: rpcRes.receipt.id || entry.payload.id,
               student: rpcRes.receipt.student || entry.payload.student,
@@ -2587,11 +2295,11 @@ class ExamEngine {
               subject: rpcRes.receipt.subject || entry.payload.subject,
               attemptNumber: rpcRes.receipt.attemptNumber || entry.payload.attemptNumber || 1,
               completedAt: rpcRes.receipt.completedAt || entry.payload.completedAt,
-              totalQuestions: rpcRes.receipt.totalQuestions || (entry.receiptMeta?.totalQuestions || (entry.payload.questionIds || []).length),
-              cheatCount: rpcRes.receipt.cheatCount !== undefined ? rpcRes.receipt.cheatCount : (entry.payload.cheatCount || 0),
+              totalQuestions: rpcRes.receipt.totalQuestions || (((_a = entry.receiptMeta) == null ? void 0 : _a.totalQuestions) || (entry.payload.questionIds || []).length),
+              cheatCount: rpcRes.receipt.cheatCount !== void 0 ? rpcRes.receipt.cheatCount : entry.payload.cheatCount || 0,
               finishReason: rpcRes.receipt.finishReason || entry.payload.finishReason,
               isRemedial: isRem,
-              remedialStatus: rpcRes.receipt.remedialStatus || (isRem === null ? null : (isRem ? 'Remedial' : 'Tidak Remedial')),
+              remedialStatus: rpcRes.receipt.remedialStatus || (isRem === null ? null : isRem ? "Remedial" : "Tidak Remedial"),
               pendingUpload: false
             };
             this._saveStudentReceiptLocal(receipt, isStaff);
@@ -2603,55 +2311,43 @@ class ExamEngine {
           stillPending.push(entry);
         }
       }
-
       this.savePendingSubmissions(stillPending);
-      if (flushed > 0 && typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('cbt-pending-submissions-synced', {
+      if (flushed > 0 && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("cbt-pending-submissions-synced", {
           detail: { flushed, remaining: stillPending.length, receipts: syncedReceipts }
         }));
       }
       return { flushed, remaining: stillPending.length, receipts: syncedReceipts };
     })();
-
     try {
       return await this._flushPendingPromise;
     } finally {
       this._flushPendingPromise = null;
     }
   }
-
   async finishExam(reason = null) {
     if (!this.isExamActive || this._isFinishing) return null;
     this._isFinishing = true;
-
     try {
       _unsealKvFromSession();
-
       const activeQs = this.getExamQuestions();
       const activeCfg = this.getActiveExamConfig();
-      const authoritativeSub = this._resolveAuthoritativeSubject(activeCfg, activeQs);
-      if (authoritativeSub) {
-        activeCfg.subject = authoritativeSub;
-        if (this.activeExamConfig) this.activeExamConfig.subject = authoritativeSub;
-      }
-      const completedAtStr = new Date().toLocaleString('id-ID');
-      const finishReasonText = reason || 'Selesai mandiri oleh peserta';
-      const totalSec = this.durationSeconds || ((activeCfg.durationMinutes || 80) * 60);
+      const completedAtStr = (/* @__PURE__ */ new Date()).toLocaleString("id-ID");
+      const finishReasonText = reason || "Selesai mandiri oleh peserta";
+      const totalSec = this.durationSeconds || (activeCfg.durationMinutes || 80) * 60;
       const durationUsedSeconds = Math.max(0, totalSec - this.remainingSeconds);
-      const studentSnap = this.student ? { ...this.student } : { nisn: '-', name: 'Peserta', class: 'Umum' };
+      const studentSnap = this.student ? { ...this.student } : { nisn: "-", name: "Peserta", class: "Umum" };
       const answersSnap = JSON.parse(JSON.stringify(this.answers || {}));
       const attemptSnap = this.attemptNumber || 1;
       const cheatCountSnap = this.cheatCount || 0;
       const cheatLogsSnap = Array.isArray(this.cheatLogs) ? [...this.cheatLogs] : [];
       const remainingSnap = this.remainingSeconds;
-      const startedAtIsoSnap = this.startedAtIso || new Date().toISOString();
+      const startedAtIsoSnap = this.startedAtIso || (/* @__PURE__ */ new Date()).toISOString();
       const isStaff = this.isPrivilegedStaffMode();
-      const isCloud = Boolean(typeof window !== 'undefined' && window.supabaseSync && window.supabaseSync.isCloudConfigured());
-      const uniqueResultId = 'RES_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6).toUpperCase();
-
-      // Mode Server-Side Grading v3.38+ (Supabase RPC SECURITY DEFINER) dengan Retry & Antrean Aman
+      const isCloud = Boolean(typeof window !== "undefined" && window.supabaseSync && window.supabaseSync.isCloudConfigured());
+      const uniqueResultId = "RES_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6).toUpperCase();
       let lastRpcRes = null;
-      const canUseServerGradingRpc = isCloud && !window.supabaseSync.securityRpcMissing && typeof window.supabaseSync.gradeAndSubmitExamRpc === 'function';
+      const canUseServerGradingRpc = isCloud && !window.supabaseSync.securityRpcMissing && typeof window.supabaseSync.gradeAndSubmitExamRpc === "function";
       if (canUseServerGradingRpc) {
         const rpcPayload = {
           id: uniqueResultId,
@@ -2659,7 +2355,7 @@ class ExamEngine {
             nisn: studentSnap.nisn,
             name: studentSnap.name,
             class: studentSnap.class,
-            examRoom: studentSnap.examRoom || ''
+            examRoom: studentSnap.examRoom || ""
           },
           examTitle: activeCfg.examTitle,
           subject: activeCfg.subject,
@@ -2673,19 +2369,18 @@ class ExamEngine {
           lastViolationReason: this.lastViolationReason || null,
           finishReason: finishReasonText,
           deviceId: this.getDeviceId(),
-          questionIds: activeQs.map(q => q.id),
+          questionIds: activeQs.map((q) => q.id),
           answers: answersSnap
         };
-
         const retryDelays = [0, 600, 1400];
         for (let attemptIdx = 0; attemptIdx < retryDelays.length; attemptIdx++) {
           if (retryDelays[attemptIdx] > 0) {
-            await new Promise(resolve => setTimeout(resolve, retryDelays[attemptIdx]));
+            await new Promise((resolve) => setTimeout(resolve, retryDelays[attemptIdx]));
           }
           const rpcRes = await window.supabaseSync.gradeAndSubmitExamRpc(rpcPayload);
           lastRpcRes = rpcRes;
           if (rpcRes && rpcRes.success && rpcRes.receipt) {
-            const isRem = typeof rpcRes.receipt.isRemedial === 'boolean' ? rpcRes.receipt.isRemedial : null;
+            const isRem = typeof rpcRes.receipt.isRemedial === "boolean" ? rpcRes.receipt.isRemedial : null;
             const receipt = {
               id: rpcRes.receipt.id || rpcPayload.id,
               student: rpcRes.receipt.student || rpcPayload.student,
@@ -2694,22 +2389,21 @@ class ExamEngine {
               attemptNumber: rpcRes.receipt.attemptNumber || attemptSnap,
               completedAt: rpcRes.receipt.completedAt || completedAtStr,
               totalQuestions: rpcRes.receipt.totalQuestions || activeQs.length,
-              cheatCount: rpcRes.receipt.cheatCount !== undefined ? rpcRes.receipt.cheatCount : cheatCountSnap,
+              cheatCount: rpcRes.receipt.cheatCount !== void 0 ? rpcRes.receipt.cheatCount : cheatCountSnap,
               finishReason: rpcRes.receipt.finishReason || finishReasonText,
               isRemedial: isRem,
-              remedialStatus: rpcRes.receipt.remedialStatus || (isRem === null ? null : (isRem ? 'Remedial' : 'Tidak Remedial')),
+              remedialStatus: rpcRes.receipt.remedialStatus || (isRem === null ? null : isRem ? "Remedial" : "Tidak Remedial"),
               pendingUpload: false
             };
-
-            const answeredCntRpc = activeQs.filter(q => q && q.type !== 'passage' && answersSnap[q.id] !== undefined && answersSnap[q.id] !== null && answersSnap[q.id] !== '').length;
-            if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === 'function') {
+            const answeredCntRpc = activeQs.filter((q) => q && q.type !== "passage" && answersSnap[q.id] !== void 0 && answersSnap[q.id] !== null && answersSnap[q.id] !== "").length;
+            if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === "function") {
               window.supabaseSync.saveLocalStudentSession({
                 nisn: studentSnap.nisn,
                 name: studentSnap.name,
                 class: studentSnap.class,
-                examRoom: studentSnap.examRoom || '',
+                examRoom: studentSnap.examRoom || "",
                 subject: activeCfg.subject,
-                status: 'completed',
+                status: "completed",
                 attemptNumber: attemptSnap,
                 answeredCount: answeredCntRpc,
                 totalQuestions: activeQs.length,
@@ -2720,15 +2414,13 @@ class ExamEngine {
                 deviceId: this.getDeviceId(),
                 startedAt: startedAtIsoSnap,
                 completedAt: completedAtStr,
-                updatedAt: new Date().toISOString()
+                updatedAt: (/* @__PURE__ */ new Date()).toISOString()
               });
             }
-
             this._saveStudentReceiptLocal(receipt, isStaff);
             this.clearSession();
             if (!isStaff) this.enterStudentPrivacyMode();
-
-            window.dispatchEvent(new CustomEvent('cbt-exam-finished', {
+            window.dispatchEvent(new CustomEvent("cbt-exam-finished", {
               detail: {
                 result: receipt,
                 showScore: false
@@ -2736,28 +2428,21 @@ class ExamEngine {
             }));
             return receipt;
           }
-
-          // Jangan retry ulang jika memang RPC belum ada / brankas kunci belum di-seed / ditolak aturan batas ujian
-          const msgLower = String(rpcRes?.message || '').toLowerCase();
-          if (rpcRes?.rpcUnavailable || rpcRes?.not_seeded || msgLower.includes('batas maksimal') || msgLower.includes('ditolak')) {
+          const msgLower = String((rpcRes == null ? void 0 : rpcRes.message) || "").toLowerCase();
+          if ((rpcRes == null ? void 0 : rpcRes.rpcUnavailable) || (rpcRes == null ? void 0 : rpcRes.not_seeded) || msgLower.includes("batas maksimal") || msgLower.includes("ditolak")) {
             break;
           }
         }
-
         const hasLocalKeys = this._hasAnyKeyMaterialForQuestions(activeQs);
         const allowLegacyFallback = Boolean(
           lastRpcRes && (lastRpcRes.rpcUnavailable || lastRpcRes.not_seeded) && (hasLocalKeys || isStaff)
         );
-
-        // KRITIS: Jika siswa mode Cloud tanpa kunci lokal dan server sedang sibuk/terputus,
-        // JANGAN koreksi di browser (yang akan menghasilkan nilai 0!), simpan ke antrean pending lokal.
         if (!allowLegacyFallback && !hasLocalKeys) {
           this.enqueuePendingSubmission(rpcPayload, {
             totalQuestions: activeQs.length,
             examTitle: activeCfg.examTitle,
             completedAt: completedAtStr
           });
-
           const pendingReceipt = {
             id: rpcPayload.id,
             student: rpcPayload.student,
@@ -2769,19 +2454,18 @@ class ExamEngine {
             cheatCount: cheatCountSnap,
             finishReason: finishReasonText,
             isRemedial: null,
-            remedialStatus: 'Menunggu Sinkron Server',
+            remedialStatus: "Menunggu Sinkron Server",
             pendingUpload: true
           };
-
-          if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === 'function') {
-            const answeredCntPending = activeQs.filter(q => q && q.type !== 'passage' && answersSnap[q.id] !== undefined && answersSnap[q.id] !== null && answersSnap[q.id] !== '').length;
+          if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === "function") {
+            const answeredCntPending = activeQs.filter((q) => q && q.type !== "passage" && answersSnap[q.id] !== void 0 && answersSnap[q.id] !== null && answersSnap[q.id] !== "").length;
             window.supabaseSync.saveLocalStudentSession({
               nisn: studentSnap.nisn,
               name: studentSnap.name,
               class: studentSnap.class,
-              examRoom: studentSnap.examRoom || '',
+              examRoom: studentSnap.examRoom || "",
               subject: activeCfg.subject,
-              status: 'completed',
+              status: "completed",
               attemptNumber: attemptSnap,
               answeredCount: answeredCntPending,
               totalQuestions: activeQs.length,
@@ -2792,27 +2476,23 @@ class ExamEngine {
               deviceId: this.getDeviceId(),
               startedAt: startedAtIsoSnap,
               completedAt: completedAtStr,
-              updatedAt: new Date().toISOString()
+              updatedAt: (/* @__PURE__ */ new Date()).toISOString()
             });
           }
-
           this._saveStudentReceiptLocal(pendingReceipt, isStaff);
           this.clearSession();
           if (!isStaff) this.enterStudentPrivacyMode();
-
-          window.dispatchEvent(new CustomEvent('cbt-exam-finished', {
+          window.dispatchEvent(new CustomEvent("cbt-exam-finished", {
             detail: {
               result: pendingReceipt,
               showScore: false,
               pendingUpload: true,
-              pendingReason: (lastRpcRes && lastRpcRes.message) || 'Koneksi ke server sedang sibuk.'
+              pendingReason: lastRpcRes && lastRpcRes.message || "Koneksi ke server sedang sibuk."
             }
           }));
           return pendingReceipt;
         }
       }
-
-      // Mode Kompatibilitas Pra-SQL / Mode Offline
       if (!isCloud) {
         _hydrateOfflineFallbackKeys();
       }
@@ -2821,116 +2501,103 @@ class ExamEngine {
       let correctCount = 0;
       let incorrectCount = 0;
       let unattemptedCount = 0;
-
       const detailedAnswers = activeQs.map((rawQ, qIdx) => {
         const q = this._resolveKeyForQuestion(rawQ);
-        const type = q.type || 'single';
+        const type = q.type || "single";
         const weight = q.weight || 10;
         maxPossiblePoints += weight;
-
         const studentAnsData = answersSnap[q.id];
-        const studentAns = studentAnsData?.answer;
+        const studentAns = studentAnsData == null ? void 0 : studentAnsData.answer;
         let earned = 0;
         let isFullyCorrect = false;
-        let status = 'unattempted';
-        let studentAnswerDisplay = '-';
-        let correctAnswerDisplay = '-';
-
-        if (type === 'single') {
-          correctAnswerDisplay = q.correctAnswer || '-';
-          studentAnswerDisplay = studentAns || '-';
-        } else if (type === 'multiple') {
-          const correctKeys = Array.isArray(q.correctAnswer) ? q.correctAnswer : (q.correctAnswer ? [q.correctAnswer] : []);
+        let status = "unattempted";
+        let studentAnswerDisplay = "-";
+        let correctAnswerDisplay = "-";
+        if (type === "single") {
+          correctAnswerDisplay = q.correctAnswer || "-";
+          studentAnswerDisplay = studentAns || "-";
+        } else if (type === "multiple") {
+          const correctKeys = Array.isArray(q.correctAnswer) ? q.correctAnswer : q.correctAnswer ? [q.correctAnswer] : [];
           const studentKeys = Array.isArray(studentAns) ? studentAns : [];
-          correctAnswerDisplay = correctKeys.join(',');
-          studentAnswerDisplay = studentKeys.length > 0 ? studentKeys.join(',') : '-';
-        } else if (type === 'true_false') {
+          correctAnswerDisplay = correctKeys.join(",");
+          studentAnswerDisplay = studentKeys.length > 0 ? studentKeys.join(",") : "-";
+        } else if (type === "true_false") {
           const statements = q.statements || [];
-          const given = (studentAns && typeof studentAns === 'object' && !Array.isArray(studentAns)) ? studentAns : {};
-          correctAnswerDisplay = statements.map(s => s.correct).join(',');
-          const givenArr = statements.map(s => given[s.id] || '-');
-          studentAnswerDisplay = givenArr.some(v => v !== '-') ? givenArr.join(',') : '-';
+          const given = studentAns && typeof studentAns === "object" && !Array.isArray(studentAns) ? studentAns : {};
+          correctAnswerDisplay = statements.map((s) => s.correct).join(",");
+          const givenArr = statements.map((s) => given[s.id] || "-");
+          studentAnswerDisplay = givenArr.some((v) => v !== "-") ? givenArr.join(",") : "-";
         }
-
         if (!this.isQuestionAnswered(q)) {
           unattemptedCount++;
-          status = 'unattempted';
-        } else if (type === 'single') {
+          status = "unattempted";
+        } else if (type === "single") {
           if (studentAns === q.correctAnswer) {
             earned = weight;
             isFullyCorrect = true;
             correctCount++;
-            status = 'correct';
+            status = "correct";
           } else {
             incorrectCount++;
-            status = 'incorrect';
+            status = "incorrect";
           }
-        } else if (type === 'multiple') {
-          const correctKeys = Array.isArray(q.correctAnswer) ? q.correctAnswer : (q.correctAnswer ? [q.correctAnswer] : []);
+        } else if (type === "multiple") {
+          const correctKeys = Array.isArray(q.correctAnswer) ? q.correctAnswer : q.correctAnswer ? [q.correctAnswer] : [];
           const studentKeys = Array.isArray(studentAns) ? studentAns : [];
-
-          const correctSelected = studentKeys.filter(k => correctKeys.includes(k)).length;
-          const incorrectSelected = studentKeys.filter(k => !correctKeys.includes(k)).length;
-
+          const correctSelected = studentKeys.filter((k) => correctKeys.includes(k)).length;
+          const incorrectSelected = studentKeys.filter((k) => !correctKeys.includes(k)).length;
           if (correctKeys.length > 0 && correctSelected === correctKeys.length && incorrectSelected === 0) {
             earned = weight;
             isFullyCorrect = true;
             correctCount++;
-            status = 'correct';
+            status = "correct";
           } else if (correctKeys.length > 0 && correctSelected > 0 && incorrectSelected === 0) {
-            earned = Math.round((correctSelected / correctKeys.length) * weight);
-            if (earned > 0) correctCount++; else incorrectCount++;
-            status = 'incorrect';
+            earned = Math.round(correctSelected / correctKeys.length * weight);
+            if (earned > 0) correctCount++;
+            else incorrectCount++;
+            status = "incorrect";
           } else {
             incorrectCount++;
-            status = 'incorrect';
+            status = "incorrect";
           }
-        } else if (type === 'true_false') {
+        } else if (type === "true_false") {
           const statements = q.statements || [];
           const given = studentAns || {};
           let stmtCorrect = 0;
-
-          statements.forEach(stmt => {
+          statements.forEach((stmt) => {
             if (given[stmt.id] === stmt.correct) {
               stmtCorrect++;
             }
           });
-
           if (statements.length > 0) {
-            earned = Math.round((stmtCorrect / statements.length) * weight);
+            earned = Math.round(stmtCorrect / statements.length * weight);
             if (stmtCorrect === statements.length) {
               isFullyCorrect = true;
               correctCount++;
-              status = 'correct';
+              status = "correct";
             } else {
               incorrectCount++;
-              status = 'incorrect';
+              status = "incorrect";
             }
           }
         }
-
         totalPointsEarned += earned;
-
         return {
           questionNumber: qIdx + 1,
           questionId: q.id,
-          type: type,
+          type,
           questionText: q.question,
           studentAnswer: studentAns,
-          correctAnswer: type === 'true_false' ? correctAnswerDisplay : q.correctAnswer,
+          correctAnswer: type === "true_false" ? correctAnswerDisplay : q.correctAnswer,
           studentAnswerDisplay,
           correctAnswerDisplay,
           status,
           earnedScore: earned,
           maxScore: weight,
-          isFullyCorrect: isFullyCorrect
+          isFullyCorrect
         };
       });
-
-      const finalScore = maxPossiblePoints > 0
-        ? Math.round((totalPointsEarned / maxPossiblePoints) * 100)
-        : 0;
-
+      const finalScore = maxPossiblePoints > 0 ? Math.round(totalPointsEarned / maxPossiblePoints * 100) : 0;
       const resultRecord = {
         id: uniqueResultId,
         student: studentSnap,
@@ -2951,16 +2618,15 @@ class ExamEngine {
         finishReason: finishReasonText,
         detailedAnswers
       };
-
-      if (isCloud && typeof window.supabaseSync !== 'undefined') {
+      if (isCloud && typeof window.supabaseSync !== "undefined") {
         await window.supabaseSync.submitExamResult(resultRecord);
         await window.supabaseSync.upsertStudentSession({
           nisn: studentSnap.nisn,
           name: studentSnap.name,
           class: studentSnap.class,
-          examRoom: studentSnap.examRoom || '',
+          examRoom: studentSnap.examRoom || "",
           subject: activeCfg.subject,
-          status: 'completed',
+          status: "completed",
           attemptNumber: attemptSnap,
           answeredCount: activeQs.length - unattemptedCount,
           totalQuestions: activeQs.length,
@@ -2972,18 +2638,18 @@ class ExamEngine {
           deviceId: this.getDeviceId(),
           startedAt: startedAtIsoSnap,
           completedAt: completedAtStr,
-          updatedAt: new Date().toISOString()
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         });
       } else {
         _appendOfflineResultToVault(resultRecord);
-        if (typeof window !== 'undefined' && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === 'function') {
+        if (typeof window !== "undefined" && window.supabaseSync && typeof window.supabaseSync.saveLocalStudentSession === "function") {
           window.supabaseSync.saveLocalStudentSession({
             nisn: studentSnap.nisn,
             name: studentSnap.name,
             class: studentSnap.class,
-            examRoom: studentSnap.examRoom || '',
+            examRoom: studentSnap.examRoom || "",
             subject: activeCfg.subject,
-            status: 'completed',
+            status: "completed",
             attemptNumber: attemptSnap,
             answeredCount: activeQs.length - unattemptedCount,
             totalQuestions: activeQs.length,
@@ -2995,29 +2661,24 @@ class ExamEngine {
             deviceId: this.getDeviceId(),
             startedAt: startedAtIsoSnap,
             completedAt: completedAtStr,
-            updatedAt: new Date().toISOString()
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
           });
         }
       }
-
       const publicViewRecord = isStaff ? resultRecord : this._buildRedactedReceipt(resultRecord);
       this._saveStudentReceiptLocal(resultRecord, isStaff);
-
       this.clearSession();
       if (!isStaff) this.enterStudentPrivacyMode();
-
-      window.dispatchEvent(new CustomEvent('cbt-exam-finished', {
+      window.dispatchEvent(new CustomEvent("cbt-exam-finished", {
         detail: {
           result: publicViewRecord,
           showScore: false
         }
       }));
-
       return publicViewRecord;
     } finally {
       this._isFinishing = false;
     }
   }
 }
-
 window.examEngine = new ExamEngine();

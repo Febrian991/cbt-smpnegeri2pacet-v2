@@ -1060,10 +1060,26 @@ function rpcVerifyTeacherLogin(store, identifier, pin) {
   };
 }
 
+function cleanMockNisn(raw) {
+  return String(raw ?? "")
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "")
+    .trim()
+    .replace(/^'+/, "")
+    .replace(/\.0+$/, "")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase();
+}
+
+function cleanMockStudentPassword(raw) {
+  return String(raw ?? "")
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "")
+    .trim();
+}
+
 function rpcVerifyStudentLogin(store, nisn, password) {
-  const cleanNisn = String(nisn || "").trim().replace(/\s+/g, "");
+  const cleanNisn = cleanMockNisn(nisn);
   const noZero = cleanNisn.replace(/^0+/, "");
-  const cleanPass = String(password || "").trim();
+  const cleanPass = cleanMockStudentPassword(password);
   if (!cleanNisn || !cleanPass) {
     return {
       success: false,
@@ -1075,16 +1091,36 @@ function rpcVerifyStudentLogin(store, nisn, password) {
     return { success: false, not_seeded: true };
   }
 
-  const normNisn = (s) =>
-    String(s?.nisn || "").trim().replace(/\s+/g, "").toUpperCase();
+  const exactMatches = students.filter(
+    (s) => s && cleanMockNisn(s.nisn) === cleanNisn
+  );
   let stu =
-    students.find((s) => s && normNisn(s) === cleanNisn.toUpperCase()) || null;
+    exactMatches.find(
+      (s) => (cleanMockStudentPassword(s.password) || "123") === cleanPass
+    ) ||
+    exactMatches[0] ||
+    null;
 
   if (!stu && noZero) {
     const matches = students.filter(
-      (s) => s && normNisn(s).replace(/^0+/, "") === noZero.toUpperCase()
+      (s) => s && cleanMockNisn(s.nisn).replace(/^0+/, "") === noZero
     );
-    if (matches.length === 1) stu = matches[0];
+    if (matches.length === 1) {
+      stu = matches[0];
+    } else if (matches.length > 1) {
+      const passMatches = matches.filter(
+        (s) => (cleanMockStudentPassword(s.password) || "123") === cleanPass
+      );
+      if (passMatches.length >= 1) {
+        stu = passMatches[0];
+      } else {
+        return {
+          success: false,
+          message:
+            "Password akun siswa salah! Silakan periksa kartu peserta ujian Anda.",
+        };
+      }
+    }
   }
 
   if (!stu) {
@@ -1094,7 +1130,7 @@ function rpcVerifyStudentLogin(store, nisn, password) {
     };
   }
 
-  const expectedPass = String(stu.password || "").trim() || "123";
+  const expectedPass = cleanMockStudentPassword(stu.password) || "123";
   if (expectedPass !== cleanPass) {
     return {
       success: false,
@@ -1118,21 +1154,19 @@ function rpcVerifyStudentLogin(store, nisn, password) {
 }
 
 function rpcLookupStudentHint(store, nisn) {
-  const cleanNisn = String(nisn || "").trim().replace(/\s+/g, "");
+  const cleanNisn = cleanMockNisn(nisn);
   const noZero = cleanNisn.replace(/^0+/, "");
   if (cleanNisn.length < 4) return { found: false };
 
   const students = getStateValue(store, "cbt_students_list");
   if (!Array.isArray(students)) return { found: false };
 
-  const normNisn = (s) =>
-    String(s?.nisn || "").trim().replace(/\s+/g, "").toUpperCase();
   let stu =
-    students.find((s) => s && normNisn(s) === cleanNisn.toUpperCase()) || null;
+    students.find((s) => s && cleanMockNisn(s.nisn) === cleanNisn) || null;
 
   if (!stu && noZero.length >= 4) {
     const matches = students.filter(
-      (s) => s && normNisn(s).replace(/^0+/, "") === noZero.toUpperCase()
+      (s) => s && cleanMockNisn(s.nisn).replace(/^0+/, "") === noZero
     );
     if (matches.length === 1) stu = matches[0];
   }

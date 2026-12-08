@@ -314,8 +314,7 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
           to_regprocedure('public.cbt_verify_exam_token(text,text,text)') AS fn_tok,
           to_regprocedure('public.cbt_migrate_and_remap_question_keys(text,text,boolean)') AS fn_mig,
           to_regprocedure('public.cbt_reset_student_attempt_by_staff(text,text,text)') AS fn_reset,
-          to_regprocedure('public.cbt_notify_realtime_event()') AS fn_notify,
-          to_regprocedure('public.cbt_repair_mislabeled_exam_results()') AS fn_repair
+          to_regprocedure('public.cbt_notify_realtime_event()') AS fn_notify
       `);
       const row = checkRes.rows?.[0] || {};
       if (
@@ -328,8 +327,7 @@ export async function ensurePgSchemaInitialized(forceRun = false) {
         row.fn_tok &&
         row.fn_mig &&
         row.fn_reset &&
-        row.fn_notify &&
-        row.fn_repair
+        row.fn_notify
       ) {
         const verRes = await pool
           .query(
@@ -2250,17 +2248,6 @@ export async function handlePgRestRequest({
           return r.rows?.[0]?.result || { success: true };
         });
         res.status(200).json({ ok: true, action: "repair_question_keys_mirror", result: remapRes });
-        return;
-      }
-
-      if (action === "repair_mislabeled_results") {
-        const repairRes = await runWithPool(async (pool) => {
-          const r = await pool.query(
-            "SELECT public.cbt_repair_mislabeled_exam_results() AS result"
-          );
-          return r.rows?.[0]?.result || { success: true, repairedCount: 0, checkedCount: 0 };
-        });
-        res.status(200).json({ ok: true, action: "repair_mislabeled_results", ...repairRes });
         return;
       }
 

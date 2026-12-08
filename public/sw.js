@@ -3,14 +3,15 @@ const CACHE_NAME = 'cbt-pwa-v4.60';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/tailwind-built.css?v=4.60',
-  './css/styles.css?v=4.60',
+  './css/tailwind-built.css?v=4.57',
+  './css/styles.css?v=4.59',
+  './js/supabase-umd-compat.js?v=4.58',
   './js/default-questions.js?v=3.51',
   './js/default-teachers.js?v=4.07',
-  './js/default-students.js?v=4.51',
+  './js/default-students.js?v=4.60',
   './js/supabase-config.js?v=4.60',
-  './js/exam-engine.js?v=4.60',
-  './js/admin.js?v=4.60',
+  './js/exam-engine.js?v=4.58',
+  './js/admin.js?v=4.59',
   './js/app.js?v=4.60',
   './manifest.json',
   './icons/icon.svg',
@@ -20,7 +21,7 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(
+      Promise.all(
         ASSETS_TO_CACHE.map((assetUrl) =>
           fetch(new Request(assetUrl, { cache: 'no-cache' }))
             .then((res) => {
@@ -45,6 +46,7 @@ self.addEventListener('activate', (event) => {
           if (key !== CACHE_NAME) {
             return caches.delete(key);
           }
+          return null;
         })
       );
     })

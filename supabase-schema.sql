@@ -511,6 +511,22 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION cbt_normalize_nisn(p_raw TEXT)
+RETURNS TEXT
+LANGUAGE SQL
+IMMUTABLE
+AS $$
+  SELECT UPPER(
+    regexp_replace(
+      regexp_replace(
+        translate(BTRIM(COALESCE(p_raw, '')), chr(8203) || chr(8204) || chr(8205) || chr(65279) || chr(160), ''),
+        '\.0+$', ''
+      ),
+      '[^A-Za-z0-9]', '', 'g'
+    )
+  );
+$$;
+
 -- RPC 2: Verifikasi Login Siswa (hanya mengembalikan 1 profil siswa tanpa password & tanpa daftar 250 siswa lainnya)
 CREATE OR REPLACE FUNCTION cbt_verify_student_login(p_nisn TEXT, p_password TEXT)
 RETURNS JSONB
@@ -519,17 +535,20 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_nisn TEXT := BTRIM(COALESCE(p_nisn, ''));
-  v_pass TEXT := BTRIM(COALESCE(p_password, ''));
+  v_nisn TEXT := cbt_normalize_nisn(p_nisn);
+  v_nisn_nozero TEXT := NULLIF(LTRIM(v_nisn, '0'), '');
+  v_pass TEXT := BTRIM(translate(COALESCE(p_password, ''), chr(8203) || chr(8204) || chr(8205) || chr(65279) || chr(160), ''));
   v_students JSONB;
   v_stu JSONB;
+  v_nozero_cnt INTEGER := 0;
+  v_nozero_pass_cnt INTEGER := 0;
 BEGIN
   IF v_nisn = '' OR v_pass = '' THEN
     RETURN jsonb_build_object('success', false, 'message', 'Harap lengkapi NISN dan kata sandi!');
   END IF;
 
   SELECT value INTO v_students FROM cbt_school_state WHERE key = 'cbt_students_list' LIMIT 1;
-  IF v_students IS NULL THEN
+  IF v_students IS NULL OR jsonb_typeof(v_students) <> 'array' OR jsonb_array_length(v_students) = 0 THEN
     SELECT raw_data INTO v_students
     FROM cbt_exam_results
     WHERE student_nisn = '__CBT_STATE__' AND student_name = 'cbt_students_list'
@@ -542,14 +561,43 @@ BEGIN
 
   SELECT s INTO v_stu
   FROM jsonb_array_elements(v_students) s
-  WHERE BTRIM(COALESCE(s->>'nisn', '')) = v_nisn
+  WHERE cbt_normalize_nisn(s->>'nisn') = v_nisn
+  ORDER BY (CASE WHEN BTRIM(translate(COALESCE(NULLIF(s->>'password', ''), '123'), chr(8203) || chr(8204) || chr(8205) || chr(65279) || chr(160), '')) = v_pass THEN 0 ELSE 1 END) ASC
   LIMIT 1;
+
+  IF v_stu IS NULL AND v_nisn_nozero IS NOT NULL THEN
+    SELECT COUNT(*)::integer INTO v_nozero_cnt
+    FROM jsonb_array_elements(v_students) s
+    WHERE NULLIF(LTRIM(cbt_normalize_nisn(s->>'nisn'), '0'), '') = v_nisn_nozero;
+
+    IF v_nozero_cnt = 1 THEN
+      SELECT s INTO v_stu
+      FROM jsonb_array_elements(v_students) s
+      WHERE NULLIF(LTRIM(cbt_normalize_nisn(s->>'nisn'), '0'), '') = v_nisn_nozero
+      LIMIT 1;
+    ELSIF v_nozero_cnt > 1 THEN
+      SELECT COUNT(*)::integer INTO v_nozero_pass_cnt
+      FROM jsonb_array_elements(v_students) s
+      WHERE NULLIF(LTRIM(cbt_normalize_nisn(s->>'nisn'), '0'), '') = v_nisn_nozero
+        AND BTRIM(translate(COALESCE(NULLIF(s->>'password', ''), '123'), chr(8203) || chr(8204) || chr(8205) || chr(65279) || chr(160), '')) = v_pass;
+
+      IF v_nozero_pass_cnt >= 1 THEN
+        SELECT s INTO v_stu
+        FROM jsonb_array_elements(v_students) s
+        WHERE NULLIF(LTRIM(cbt_normalize_nisn(s->>'nisn'), '0'), '') = v_nisn_nozero
+          AND BTRIM(translate(COALESCE(NULLIF(s->>'password', ''), '123'), chr(8203) || chr(8204) || chr(8205) || chr(65279) || chr(160), '')) = v_pass
+        LIMIT 1;
+      ELSE
+        RETURN jsonb_build_object('success', false, 'message', 'Password akun siswa salah! Silakan periksa kartu peserta ujian Anda.');
+      END IF;
+    END IF;
+  END IF;
 
   IF v_stu IS NULL THEN
     RETURN jsonb_build_object('success', false, 'message', 'NISN tidak terdaftar di pangkalan data SMP NEGERI 2 PACET!');
   END IF;
 
-  IF BTRIM(COALESCE(NULLIF(v_stu->>'password', ''), '123')) <> v_pass THEN
+  IF BTRIM(translate(COALESCE(NULLIF(v_stu->>'password', ''), '123'), chr(8203) || chr(8204) || chr(8205) || chr(65279) || chr(160), '')) <> v_pass THEN
     RETURN jsonb_build_object('success', false, 'message', 'Password akun siswa salah! Silakan periksa kartu peserta ujian Anda.');
   END IF;
 
@@ -573,30 +621,45 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_nisn TEXT := BTRIM(COALESCE(p_nisn, ''));
+  v_nisn TEXT := cbt_normalize_nisn(p_nisn);
+  v_nisn_nozero TEXT := NULLIF(LTRIM(v_nisn, '0'), '');
   v_students JSONB;
   v_stu JSONB;
+  v_nozero_cnt INTEGER := 0;
 BEGIN
   IF LENGTH(v_nisn) < 4 THEN
     RETURN jsonb_build_object('found', false);
   END IF;
 
   SELECT value INTO v_students FROM cbt_school_state WHERE key = 'cbt_students_list' LIMIT 1;
-  IF v_students IS NULL THEN
+  IF v_students IS NULL OR jsonb_typeof(v_students) <> 'array' OR jsonb_array_length(v_students) = 0 THEN
     SELECT raw_data INTO v_students
     FROM cbt_exam_results
     WHERE student_nisn = '__CBT_STATE__' AND student_name = 'cbt_students_list'
     ORDER BY id DESC LIMIT 1;
   END IF;
 
-  IF v_students IS NULL OR jsonb_typeof(v_students) <> 'array' THEN
+  IF v_students IS NULL OR jsonb_typeof(v_students) <> 'array' OR jsonb_array_length(v_students) = 0 THEN
     RETURN jsonb_build_object('found', false);
   END IF;
 
   SELECT s INTO v_stu
   FROM jsonb_array_elements(v_students) s
-  WHERE BTRIM(COALESCE(s->>'nisn', '')) = v_nisn
+  WHERE cbt_normalize_nisn(s->>'nisn') = v_nisn
   LIMIT 1;
+
+  IF v_stu IS NULL AND v_nisn_nozero IS NOT NULL AND LENGTH(v_nisn_nozero) >= 4 THEN
+    SELECT COUNT(*)::integer INTO v_nozero_cnt
+    FROM jsonb_array_elements(v_students) s
+    WHERE NULLIF(LTRIM(cbt_normalize_nisn(s->>'nisn'), '0'), '') = v_nisn_nozero;
+
+    IF v_nozero_cnt = 1 THEN
+      SELECT s INTO v_stu
+      FROM jsonb_array_elements(v_students) s
+      WHERE NULLIF(LTRIM(cbt_normalize_nisn(s->>'nisn'), '0'), '') = v_nisn_nozero
+      LIMIT 1;
+    END IF;
+  END IF;
 
   IF v_stu IS NULL THEN
     RETURN jsonb_build_object('found', false);
