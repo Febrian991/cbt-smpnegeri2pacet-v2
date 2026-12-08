@@ -118,24 +118,27 @@ ALTER TABLE cbt_questions REPLICA IDENTITY FULL;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'cbt_questions'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE cbt_questions;
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND tablename = 'cbt_questions'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE cbt_questions;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND tablename = 'cbt_student_sessions'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE cbt_student_sessions;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND tablename = 'cbt_exam_results'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE cbt_exam_results;
+    END IF;
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'cbt_student_sessions'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE cbt_student_sessions;
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'cbt_exam_results'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE cbt_exam_results;
-  END IF;
+EXCEPTION WHEN undefined_object OR insufficient_privilege THEN NULL;
 END $$;
 
 -- =========================================================================
@@ -153,7 +156,11 @@ CREATE TABLE IF NOT EXISTS cbt_question_keys (
 
 -- RLS Aktif TANPA policy publik: Siswa/anon sama sekali tidak bisa SELECT kunci jawaban!
 ALTER TABLE cbt_question_keys ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE cbt_question_keys FROM anon, authenticated;
+DO $$
+BEGIN
+  EXECUTE 'REVOKE ALL ON TABLE cbt_question_keys FROM anon, authenticated';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
 
 -- Brankas Token Ujian Terpisah (v3.57): Token hanya di server & dibaca Admin/Guru/Pengawas via RPC terautentikasi!
 CREATE TABLE IF NOT EXISTS cbt_exam_tokens (
@@ -163,7 +170,11 @@ CREATE TABLE IF NOT EXISTS cbt_exam_tokens (
 );
 
 ALTER TABLE cbt_exam_tokens ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE cbt_exam_tokens FROM anon, authenticated;
+DO $$
+BEGIN
+  EXECUTE 'REVOKE ALL ON TABLE cbt_exam_tokens FROM anon, authenticated';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
 
 -- Helper Internal: Hapus field sensitif (token / adminPin) dari cbt_exam_schedules / cbt_config
 CREATE OR REPLACE FUNCTION cbt_strip_schedule_tokens(p_schedules JSONB)
